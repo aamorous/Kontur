@@ -1,0 +1,10 @@
+/lang/kontur
+/lang/kontur.exe
+/kontur
+/kontur.exe
+/hello
+/hello.exe
+/.build/
+**/.kontur/
+**/.build/
+/lang/docs/kontur-web.js

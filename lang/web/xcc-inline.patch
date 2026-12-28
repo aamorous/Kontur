@@ -1,0 +1,16 @@
+diff --git a/src/cc/frontend/fe_misc.c b/src/cc/frontend/fe_misc.c
+--- a/src/cc/frontend/fe_misc.c
++++ b/src/cc/frontend/fe_misc.c
+@@ -383,4 +383,12 @@ void propagate_var_used(void) {
+     VarInfo *varinfo = global_scope->vars->data[i];
+     const Type *type = varinfo->type;
+     if (type->kind == TY_FUNC) {
++      // is_function_omitted also keeps extern inline definitions. Register
++      // their static data before assigning addresses, even if VS_STATIC is
++      // set as well (e.g. an inline function with a goto label).
++      if (varinfo->global.func != NULL &&
++          (varinfo->storage & (VS_INLINE | VS_EXTERN)) == (VS_INLINE | VS_EXTERN)) {
++        vec_push(&unchecked, varinfo);
++        continue;
++      }
+       Function *func = varinfo->global.func;

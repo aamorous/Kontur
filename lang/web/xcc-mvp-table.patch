@@ -1,0 +1,18 @@
+diff --git a/src/wcc/gen_wasm_expr.c b/src/wcc/gen_wasm_expr.c
+index bf1d1f46..e3bce676 100644
+--- a/src/wcc/gen_wasm_expr.c
++++ b/src/wcc/gen_wasm_expr.c
+@@ -444,11 +444,7 @@ static inline void gen_funcall_indirect(Expr *func) {
+   }
+   {
+     TableInfo *ti = getsert_indirect_function_table();
+-    RelocInfo *ri = calloc_or_die(sizeof(*ri));
+-    ri->type = R_WASM_TABLE_NUMBER_LEB;
+-    ri->index = ti->symbol_index;
+-    ri->offset = code->len;
+-    vec_push(extra->reloc_code, ri);
+-    ADD_VARUINT32(ti->index);  // table index
++    assert(ti->index == 0);
++    ADD_CODE(0);  // The only indirect function table, with an MVP-compatible encoding.
+   }
+ }

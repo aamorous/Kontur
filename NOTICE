@@ -1,0 +1,7 @@
+Kontur
+Copyright the Kontur contributors
+
+Original Kontur code is licensed under the Apache License, Version 2.0.
+Embedded third-party code and assets retain their respective licenses.
+See third_party/ for notices and license texts, and the original notices
+within lang/kontur.c.

@@ -1,0 +1,4 @@
+/lang/kontur.c text eol=lf whitespace=-blank-at-eol
+/source/** whitespace=-blank-at-eol,-blank-at-eof
+/lang/web/*.patch whitespace=-blank-at-eol
+/third_party/** -whitespace
