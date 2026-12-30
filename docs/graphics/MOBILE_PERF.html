@@ -1,0 +1,583 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Производительность на мобильных устройствах · Контур</title><link rel="stylesheet" href="../reference.css"></head><body id="top"><header><nav><a href="../index.html#top">Kontur</a><a href="../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<h1 id="производительность-на-мобильных-устройствах">Производительность на мобильных устройствах</h1>
+<details><summary>На этой странице</summary><ul><li><a href="#с-чего-начать">С чего начать</a></li><li><a href="#canvas">Canvas</a></li><li><a href="#автоматическое-объединение-canvas-пакетов">Автоматическое объединение Canvas-пакетов</a></li><li><a href="#прямая-запись-native-streaming-buffers">Прямая запись native streaming buffers</a></li><li><a href="#общие-sampler-объекты-canvas">Общие sampler-объекты Canvas</a></li><li><a href="#opengl-33--gles-30--webgl-2">OpenGL 3.3 / GLES 3.0 / WebGL 2</a></li><li><a href="#vulkan">Vulkan</a></li><li><a href="#d3d12">D3D12</a></li><li><a href="#webgpu">WebGPU</a></li><li><a href="#подготовка-draw-команд-и-сортировка">Подготовка draw-команд и сортировка</a></li><li><a href="#3d-проход">3D-проход</a></li><li><a href="#удаление-render-target-при-незавершённом-кадре">Удаление render target при незавершённом кадре</a></li><li><a href="#3d-и-ui-в-одном-проходе">3D и UI в одном проходе</a></li><li><a href="#android-эмулятор-и-проверка-открытия-файлов">Android-эмулятор и проверка открытия файлов</a></li></ul></details>
+<p><a>Руководство по измерениям в игре</a> связывает показания профайлера с задержками при движении камеры и загрузке ресурсов.</p>
+<h2 id="с-чего-начать">С чего начать</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Сцена</th>
+<th>Что включить</th>
+<th>Что измерять</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Редактор или CAD в покое</td>
+<td><code>event_driven: true</code> в <code>system.run</code></td>
+<td>Кадры в секунду без ввода, пробуждения CPU</td>
+</tr>
+<tr class="even">
+<td>Анимация с ограничением частоты</td>
+<td><code>max_fps: 60</code></td>
+<td>Время кадра на устройстве, нагрев</td>
+</tr>
+<tr class="odd">
+<td>Дорогие пиксельные эффекты</td>
+<td><code>model.set_dynamic_resolution(60)</code></td>
+<td>Масштаб сцены и время GPU</td>
+</tr>
+<tr class="even">
+<td>Стены и помещения</td>
+<td><code>model.occluder</code> перед скрытыми объектами</td>
+<td><code>model.stats().culled</code> и время подготовки</td>
+</tr>
+<tr class="odd">
+<td>Большой статичный меш</td>
+<td><code>model.meshlets</code> при загрузке</td>
+<td>Время GPU и число групп в кадре</td>
+</tr>
+<tr class="even">
+<td>Много копий одной детали</td>
+<td>Обычный <code>model.draw</code> с общим мешем</td>
+<td>Число экземпляров и команд</td>
+</tr>
+</tbody>
+</table>
+<p>В статичном приложении попросите новый кадр через <code>system.request_frame()</code> после изменения данных. Для отложенного обновления используйте <code>system.request_frame_after(0.5)</code>. Ввод и изменение размеров обрабатываются движком. Смотрите <a href="../index.html#mobile-scene">готовое приложение с кубом</a>.</p>
+<h3 id="готовый-профиль-для-телефона">Готовый профиль для телефона</h3>
+<p>В <a>примере с кубом</a> в <code>config.game</code> заданы 60 кадров/с, снижение до 30 при перегреве, масштаб 3D до 0.75, бюджет потоковых текстур 96 МиБ и подготовка вариантов шейдеров при старте. Это отправные значения для замера на устройстве. В <a href="../graphics/tools/builder/MANIFEST.html#управление-производительностью-в-maink">таблице настроек</a> перечислены значения по умолчанию и допустимые диапазоны.</p>
+<p>Для редактора сначала включите событийный режим. Если всё ещё тратится батарея, проверьте, кто запрашивает новый кадр в покое. Для игры во время движения по сцене смотрите сразу на время GPU и на задержки CPU. Снижать масштаб имеет смысл при дорогой отрисовке пикселей. При загрузке текстур сначала проверьте размер и число отправок за кадр.</p>
+<h3 id="динамическое-разрешение">Динамическое разрешение</h3>
+<p>Для настройки из кода вызовите функцию один раз в <code>init</code> после открытия сцены. Если масштаб уже задан через <code>performance.min_render_scale</code>, этот вызов можно пропустить.</p>
+<pre class="kontur"><code>if !model.set_dynamic_resolution(60, minimum: 0.75) {
+    model.set_scale(1)
+}</code></pre>
+<p>Значение 60 задаёт целевое время GPU около 16,7 мс. Допустимы 15–240 кадров в секунду и минимум от 0,5 до 1. При 0,75 по каждой оси сцена занимает 56,25 % исходных пикселей. Интерфейс рисуется в разрешении экрана. Масштаб можно прочитать через <code>model.scene_scale()</code>, вернуть ручной режим через <code>model.set_scale(1)</code>. Для явного рендерера есть <code>model.dynamic_resolution(*r, 60)</code> и <code>model.current_scale(&amp;r)</code>.</p>
+<p>Движок читает только завершённые измерения GPU, без ожидания и повторного учёта одного кадра. Шесть измерений выше 105 % бюджета понижают масштаб на 1/16. Девяносто измерений ниже 70 % повышают его на 1/16. После изменения есть пауза в 24 измерения. Если таймер недоступен, включение возвращает <code>false</code>. В ручном режиме обратная связь выключена. При смене размера возможна пересборка целевых текстур, а при масштабе ниже единицы нужен проход масштабирования. Для сцены с упором в CPU сначала измерьте время подготовки.</p>
+<h3 id="отсечение-невидимых-частей">Отсечение невидимых частей</h3>
+<p>Для сплошной непрозрачной стены в перспективной камере передайте <code>model.occluder(*r, centre, u, v)</code> до объектов за ней. Векторы <code>u</code> и <code>v</code> задают половины сторон. Каждый кадр после <code>model.begin</code> заполняйте только реально нарисованные стены. Проём разделяет стену на несколько панелей.</p>
+<p>Сетка 40 × 24 хранит консервативные оценки обратной глубины. Ячейки объединены в 60 групп по 4 × 4. Оценка группы действует, только если непрозрачная панель закрыла её целиком. Если закрыты все группы, минимум их оценок даёт границу для всего экрана. Для объекта целиком за этой границей можно пропустить вычисление экранного прямоугольника.</p>
+<p>Если остался проём или объект ближе этой границы, движок проверяет проекцию объекта. Одна маска <code>u64</code> отмечает столбцы и строки, в которых есть хотя бы одна закрытая ячейка. Если проекция пересекает пустую полосу, объект сразу остаётся видимым. Скрыть его по одной маске нельзя. Для площади от 32 ячеек сначала проверяются группы. В каждой группе с неопределённой глубиной проверяются только ячейки внутри проекции.</p>
+<p>Маска занимает 8 байт на рендерер, а дополнительные 61 значение <code>f32</code> занимают 244 байта в общей сетке. В кадре без перекрытий сетка не создаётся. Тени проверяются отдельно.</p>
+<p>Если модель состоит из тысяч треугольников, отсортированных по близости в пространстве, при загрузке можно заменить <code>model.mesh</code> следующим вызовом.</p>
+<pre class="kontur"><code>terrain := model.meshlets(&amp;vertices, &amp;indices, triangles: 128)?</code></pre>
+<p>Сохраните ручку и рисуйте через <code>model.draw(terrain)?</code>. Группа включает 16–1024 подряд идущих треугольников. Последняя группа может быть короче. Для обычных мешей план групп не создаётся. При хаотичном порядке индексов проверьте пользу на устройстве. Слишком большие границы групп снижают эффект.</p>
+<ul>
+<li>Vulkan при наличии вычислений в графической очереди, <code>multiDrawIndirect</code> и хотя бы 32 групп проверяет границы на GPU. Один запуск <code>@compute</code> на подходящую сетку выставляет число экземпляров каждой группы в 0 или 1. Затем <code>vkCmdDrawIndexedIndirect</code> читает команды без возврата данных на CPU. На одну группу приходится 64 байта на каждый кадр в полёте, на экземпляр передаётся 192 байта плоскостей. Есть затраты на диспетчеризацию и барьер.</li>
+<li>При <code>gpu: false</code>, неподходящем устройстве или активной сетке перекрытий CPU пропускает невидимые группы с краёв. Внутренние промежутки остаются в одной команде. Для нестандартных материалов, прозрачности, деформаций, одновременной отрисовки нескольких экземпляров, теней, зеркал и лупы сохраняется обычный путь.</li>
+<li><code>indirect_draws</code> считает косвенные вызовы. <code>trimmed_triangles</code> учитывает треугольники, снятые на CPU. Точное число видимых на GPU треугольников движок не читает обратно.</li>
+</ul>
+<h3 id="готовая-сетка-из-buildk">Готовая сетка из build.k</h3>
+<p>Если рельеф известен заранее, один раз упакуйте вершины и постройте дерево границ при сборке проекта. Пример <a>рельефа на Контуре</a> делит 2048 треугольников на 64 участка. Из корня воркспейса запустите <code>kontur build lang/dev/graphics/examples/baked</code>.</p>
+<p>В <code>build.k</code> подготовьте два списка и запишите результат в файл.</p>
+<pre class="kontur"><code>resource := model.bake_meshlets(&amp;vertices, &amp;indices, triangles: 32, reorder: true)?
+os.write_atomic(&quot;.build/terrain.kmb&quot;, &amp;resource)?</code></pre>
+<p>В <code>main.k</code> подключите <code>std:embed</code> и <code>engine:model</code>. Вызовите <code>load_meshlets</code> при открытии сцены. Сохраните ручку до закрытия сцены.</p>
+<pre class="kontur"><code>terrain = model.load_meshlets(embed.file(&quot;.build/terrain.kmb&quot;))?</code></pre>
+<p>В кадре достаточно <code>model.draw(terrain)?</code>. При загрузке остаются проверка ресурса, выделение памяти, передача буферов на GPU и при необходимости подготовка косвенных вызовов. Упаковка вершин и построение дерева уже выполнены. CRC32 обнаруживает случайное повреждение файла. Загружайте ресурсы, подготовленные вашим проектом. Лимит <code>max_bytes</code> по умолчанию равен 128 МиБ.</p>
+<p>Вершины располагаются в порядке первого обращения. Совпадающие позиции с разными UV и нормалями остаются разными вершинами. По умолчанию <code>reorder: false</code> сохраняет порядок треугольников. Для непрозрачного меша можно включить <code>reorder: true</code>. Сборщик переставляет грани внутри группы, когда на модели кеша из 16 вершин уменьшается число повторных загрузок. Это оценка, реальный выигрыш зависит от GPU. Для прозрачности и диапазонов <code>submesh</code>, которым важны номера граней, оставьте порядок по умолчанию.</p>
+<h3 id="только-компактное-освещение">Только компактное освещение</h3>
+<p>Если <strong>все</strong> сцены проекта используют простое освещение, добавьте <code>defines: {"model_compact_only=true"}</code> в <code>config.game</code> или передайте <code>-Dmodel_compact_only=true</code> при сборке. По умолчанию флаг выключен. Он действует сразу на все вызовы <code>model.open</code>, включая встроенную сцену.</p>
+<p>Компилятор оставляет компактное освещение, тени, небо и совмещение поверхностей. Полное освещение, редакторская сетка и два варианта свечения исключаются на этапе <code>when</code>. На устройстве переключать наборы не приходится. Если нужна вода, снег, сетка, свечение или расширенные материалы, сохраните обычную сборку. Для отдельной сцены можно передать <code>compact: true</code> в <code>model.open</code>.</p>
+<p>Проверить вклад шейдеров можно через <code>kontur c</code> с одинаковым <code>-Drenderer=gles</code>, <code>gl</code> или <code>vulkan</code>. В теле <code>model__shader_code</code> каждый уникальный массив <code>k_embed_*</code> считайте один раз. Размер этих массивов показывает объём шейдерных данных до сжатия пакета.</p>
+<h3 id="подготовка-кадра-и-срок-жизни-ресурсов">Подготовка кадра и срок жизни ресурсов</h3>
+<p>Обычный <code>model.open</code> создаёт две базовые поверхности, небо и совмещение. При первом использовании сетки, маски, двусторонней поверхности или теней может возникнуть разовая задержка создания конвейера. Проход теней требует источника тени и видимой поверхности, которая её принимает. Старая карта не используется, если проход пропущен. В очередь экземпляров попадают только объекты, нужные активным проходам.</p>
+<p>Освобождайте сетку через <code>model.free(*r, mesh)</code> после обработки очереди или при переходе к следующему кадру. Если сетка, её уровень детализации или сетка для тени ещё нужны, вызов вернёт ошибку. В этом случае <code>model.free_batch</code> оставляет всю партию доступной для повторной попытки. <code>model.free_asset</code> и <code>model.free_assembly</code> очищают владельца сразу. Нужные очереди буферы и текстуры движок держит до сброса очереди либо закрытия рендерера.</p>
+<p><a>Тест на CPU</a> измеряет 4096 вызовов за кадр, прогревается 10 кадров и выдаёт медиану и p95 по 101 кадру. <a>Тест на устройстве</a> сопоставляет команды Vulkan и переносимый путь. Запускайте из корня репозитория.</p>
+<pre class="sh"><code>kontur build lang/dev/graphics/bench/coverage/main.k -Drenderer=noop -o coverage
+./coverage
+kontur run lang/dev/graphics/tests/meshlets/main.k -Drenderer=vulkan -- --require-indirect</code></pre>
+<p>Для теста с <code>-Drenderer=noop</code> не нужен графический драйвер. Время включает <code>begin</code>, регистрацию панелей и добавление объектов в очередь. Тест проверяет число отсечённых объектов в каждом кадре. В сцене <code>mixed</code> чередуются две группы на разных глубинах. Стена должна скрыть ровно 2048 из 4096 объектов.</p>
+<h4 id="результаты-на-cpu">Результаты на CPU</h4>
+<p>Измерено на Linux x86-64, AMD EPYC 9V74, Clang 19, сборка release с <code>-Drenderer=noop</code>. В базовой версии проверялись отдельные ячейки 40 × 24. Во второй добавлены группы, общая граница глубины и маска занятых столбцов и строк. Остальной код движка и входные данные одинаковы.</p>
+<p>Каждая пара закреплена за одним логическим процессором. Порядок версий чередовался. На каждом из пяти процессоров выполнено по 21 паре запусков после прогрева. В таблице приведены медианы 105 значений p50 и 105 значений p95 для каждой версии, в миллисекундах за 4096 объектов.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Сценарий</th>
+<th style="text-align: right;">p50 до</th>
+<th style="text-align: right;">p50 после</th>
+<th style="text-align: right;">p95 до</th>
+<th style="text-align: right;">p95 после</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Крупные объекты за стеной (<code>large</code>)</td>
+<td style="text-align: right;">2,354</td>
+<td style="text-align: right;">0,298</td>
+<td style="text-align: right;">4,919</td>
+<td style="text-align: right;">1,151</td>
+</tr>
+<tr class="even">
+<td>Средние за стеной (<code>medium</code>)</td>
+<td style="text-align: right;">0,743</td>
+<td style="text-align: right;">0,292</td>
+<td style="text-align: right;">2,017</td>
+<td style="text-align: right;">0,952</td>
+</tr>
+<tr class="odd">
+<td>Мелкие за стеной (<code>small</code>)</td>
+<td style="text-align: right;">0,422</td>
+<td style="text-align: right;">0,289</td>
+<td style="text-align: right;">1,318</td>
+<td style="text-align: right;">0,961</td>
+</tr>
+<tr class="even">
+<td>Проём по центру (<code>gap</code>)</td>
+<td style="text-align: right;">0,635</td>
+<td style="text-align: right;">0,497</td>
+<td style="text-align: right;">1,921</td>
+<td style="text-align: right;">1,579</td>
+</tr>
+<tr class="odd">
+<td>Смещённый проём (<code>offset</code>)</td>
+<td style="text-align: right;">0,678</td>
+<td style="text-align: right;">0,501</td>
+<td style="text-align: right;">1,844</td>
+<td style="text-align: right;">1,498</td>
+</tr>
+<tr class="even">
+<td>Половина объектов за стеной (<code>mixed</code>)</td>
+<td style="text-align: right;">0,523</td>
+<td style="text-align: right;">0,488</td>
+<td style="text-align: right;">1,512</td>
+<td style="text-align: right;">1,559</td>
+</tr>
+<tr class="odd">
+<td>Узкая панель (<code>panel</code>)</td>
+<td style="text-align: right;">0,424</td>
+<td style="text-align: right;">0,428</td>
+<td style="text-align: right;">1,354</td>
+<td style="text-align: right;">1,345</td>
+</tr>
+<tr class="even">
+<td>Без стен (<code>no occluders</code>)</td>
+<td style="text-align: right;">0,393</td>
+<td style="text-align: right;">0,383</td>
+<td style="text-align: right;">1,286</td>
+<td style="text-align: right;">1,311</td>
+</tr>
+</tbody>
+</table>
+<p>Самый большой выигрыш даёт полное перекрытие крупных объектов. Для узкой панели и сцены без стен знак разницы по p50 менялся от ядра к ядру. В смешанной сцене медиана снизилась на 6,7 %, а p95 вырос на 3,2 %. Виртуальная машина даёт заметный разброс. Для прогноза времени кадра на конкретном телефоне измерьте сцену на самом устройстве.</p>
+<h4 id="замер-на-android">Замер на Android</h4>
+<p>Для замера на телефоне нужны Android NDK, доступный компилятору, и <code>adb</code> из Android SDK Platform Tools. Подключите устройство ARM64 с разрешённой отладкой. Команды выполняются из корня рабочего пространства.</p>
+<pre class="sh"><code>kontur build lang/dev/graphics/bench/coverage/main.k -Drenderer=noop --os android --arch arm64 -o coverage-arm64
+adb push coverage-arm64 /data/local/tmp/coverage-arm64
+adb shell chmod 700 /data/local/tmp/coverage-arm64
+adb shell /data/local/tmp/coverage-arm64</code></pre>
+<p>Значения <code>p50</code> и <code>p95</code> указаны в наносекундах за весь кадр подготовки. Разделите их на миллион для перевода в миллисекунды. Следите за нагревом телефона и чередуйте версии при сравнении. Стоимость работы GPU нужно измерять отдельно.</p>
+<h3 id="изменённые-буферы-и-кеш-на-диске">Изменённые буферы и кеш на диске</h3>
+<p>При обновлении части буфера меняйте только нужный диапазон. Для Vulkan, Metal и D3D12 движок ведёт список изменённых буферов отдельно для каждого кадра в полёте. Повторные изменения объединяются. Повторное использование слота обновляет только устаревшие данные. Удаление буфера убирает его из очередей. В OpenGL, D3D11 и WebGPU для таких обновлений можно обойтись без дополнительной полной копии на CPU.</p>
+<p>На поддерживаемых нативных устройствах OpenGL и Vulkan повторный запуск может использовать дисковый кеш. Укажите каталог приложения в <code>KONTUR_PIPELINE_CACHE</code>. По умолчанию движок ищет <code>$XDG_CACHE_HOME/kontur/pipelines</code>, затем <code>$HOME/.cache/kontur/pipelines</code>. Без доступного каталога кеш работает только в памяти. Пустое значение переменной отключает файлы кеша. Храните их в закрытом каталоге приложения.</p>
+<p>Vulkan проверяет заголовок, контрольную сумму, идентификаторы устройства и драйвера. Размер данных ограничен 16 МиБ. При несовпадении или повреждении файла создаётся пустой кеш. Сохранение выполняется при закрытии устройства. Для оценки отдельно измеряйте загрузку с новым каталогом и повторный старт с тем же каталогом, а затем время кадра после прогрева.</p>
+<h2 id="canvas">Canvas</h2>
+<p><code>stream.driver()</code> по умолчанию создаёт два flight-слота. Третий аргумент позволяет явно выбрать три: <code>stream.driver(true, gfx.Backend.Auto, 3)</code>. Общий <code>gfx.config()</code> остаётся прежним: три слота для произвольных GPU-команд. Два слота ограничивают очередь CPU/GPU; они не гарантируют нулевую задержку ввода. Present, compositor и дисплей добавляют собственную задержку.</p>
+<p><code>stream.frame_config()</code> оставляет 4 МиБ вершин, 1 МиБ индексов, 4096 команд и 256 ресурсов. Canvas загружает одну Camera (16 байт) и не использует instance stream: вместо 256 КиБ uniforms и 1 МиБ instances на слот резервируются 256 и 16 байт соответственно. Минимальные резервы учитывают выравнивание; лимиты геометрии не уменьшены. Произвольным instanced/uniform draws нужен собственный <code>gfx.Config</code>.</p>
+<p>Измерения QET/WASM в Chromium, desktop:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Резерв</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>CPU flight-арены, байт</td>
+<td style="text-align: right;">23 691 264</td>
+<td style="text-align: right;">13 173 280</td>
+</tr>
+<tr class="even">
+<td>Запрошенные GPU stream buffers, байт</td>
+<td style="text-align: right;">19 660 800</td>
+<td style="text-align: right;">10 486 304</td>
+</tr>
+</tbody>
+</table>
+<p>Первая строка взята из живого профайлера, вторая рассчитана по конфигурации создаваемых буферов. Суммарное сокращение этих резервов — около 18,78 МиБ. Это не замер RSS или физической GPU-памяти: сюда не входят выравнивание драйвера, attachments и небольшие таблицы кэшей. На UMA резервы CPU/GPU также нельзя автоматически считать независимыми физическими выделениями.</p>
+<h2 id="автоматическое-объединение-canvas-пакетов">Автоматическое объединение Canvas-пакетов</h2>
+<p><code>shape</code> сразу объединяет соседние совместимые примитивы. Перед отправкой кадра <code>render</code> дополнительно объединяет пакеты с одинаковыми texture/material/blend/ filter/scissor, если перенос через промежуточные группы не меняет наложение. Проверяются границы геометрии и не более 16 предыдущих групп. Перекрывающаяся группа, отдельный pass, shader effect или нечисловые координаты останавливают поиск. Для пакетов свыше 256 вершин или 768 индексов обход координат отключён: они становятся границами перестановки, сохраняя прежний путь проверки индексов. Один готовый пакет проходит без планирования и перепаковки.</p>
+<p>Исходные vertices/indices/batches скрипта остаются неизменными. Если найдено объединение, перепаковываются только индексы; вершины повторно не копируются. Общий диапазон вершин группы ограничен 65536 для прежнего u16 формата на GL2/GLES2/WebGL1. Scratch принадлежит renderer, растёт по необходимости и повторно используется; при отсутствии объединения индексы не копируются. Дополнительная память — таблицы границ/цепочек/групп и рабочий буфер u16-индексов. Их ёмкость сохраняется для следующих кадров; новых GPU buffers нет.</p>
+<p>Проверка 200 независимых чередующихся пакетов даёт 2 GPU draw-команды вместо 200. Перекрывающаяся последовательность A/B/A сохраняет три команды и исходное alpha-смешивание. Это уменьшение числа команд, а не измерение FPS: планирование требует CPU-времени, и выигрыш приложения зависит от цены вызовов драйвера. <code>lang/dev/graphics/tests/integration/batching</code> проверяет реальные pixels, clip, render target и 100 кадров без выделений после прогрева на GL/GLES/Vulkan/GL2/GLES2.</p>
+<p>В штатном 2D-примере Контура на Linux/Mesa число draw calls уменьшилось с 43 до 32. Снимки светлой и тёмной тем совпадают попиксельно, кроме чисел FPS/DC. ASan-проверка приложения на GL и Vulkan даёт 0 выделений за 100 кадров после прогрева; прежние подписи рамки и вкладки давали 9 выделений на кадр. Это проверка одного примера, а не гарантия такого же сокращения для любой сцены.</p>
+<p>Шейдеры, атласы и метрики шрифтов готовятся при сборке. Динамический порядок пакетов определяется во время кадра: компилятору неизвестны текущие камера, clip, строки и координаты фигур. Неизменный текст можно заранее подготовить через <code>font.layout</code> и рисовать через <code>font.draw_layout</code>. Текстовые функции сохраняют только изменяемый Material, без копирования всей Canvas State. Буквенные метки координатной рамки Контур берёт из строкового литерала, числовые — из временной памяти кадра; подписи вкладок и формата читаются как <code>&amp;</code>, без создания собственных копий строк при отрисовке.</p>
+<h2 id="прямая-запись-native-streaming-buffers">Прямая запись native streaming buffers</h2>
+<p>Vulkan, D3D12 и Metal записывают <code>gfx.upload/uniform</code> сразу в persistently mapped буферы текущего flight-слота. Вторая CPU-копия при submit удалена. Vulkan сохраняет flush для non-coherent memory, Metal — <code>didModifyRange</code> для managed buffers; D3D12 использует уже отображённый upload heap. Проверка fence/command completion по-прежнему предшествует begin: CPU не получает занятый слот для записи.</p>
+<p>Дублирующие staging-срезы исключены из CPU-арен этих executors. Команды, order и scratch остаются в фиксированной арене, размеры GPU buffers и лимиты uploads сохраняются. OpenGL/GLES/WebGL, WebGPU и D3D11 используют прежний staging path. Значения <code>arena_used/reserved/peak</code> теперь считают только собственную CPU-арену native executors; отображённые GPU buffers в них не входят. <code>upload_bytes</code> продолжает показывать логический размер переданных данных.</p>
+<p>Canvas с двумя слотами, 4096 командами, 4 МиБ vertex, 1 МиБ index, 256 байт uniform и 16 байт instance на слот:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Резерв</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>CPU flight-арены, байт</td>
+<td style="text-align: right;">13 173 280</td>
+<td style="text-align: right;">2 686 976</td>
+</tr>
+<tr class="even">
+<td>Логические GPU stream capacities, байт</td>
+<td style="text-align: right;">10 486 304</td>
+<td style="text-align: right;">10 486 304</td>
+</tr>
+</tbody>
+</table>
+<p>Убрано 10 486 304 байт (около 10 МиБ) дублирующего CPU-резерва. Новый размер измерен на настоящем X11/Vulkan device; fixtures D3D12/Metal проверяют ту же схему арены и совпадение staging pointers с native mapped buffers. Это размер запрошенных арен, не обещание такого же уменьшения RSS или физической GPU-памяти. Копирования внутри драйвера и передачи в дискретную GPU-память могут сохраняться.</p>
+<p><code>lang/dev/graphics/tests/device_native/portable.c</code> запускается в обоих staging modes под ASan/UBSan. Direct mode проверяет padding uniforms, неизменность mapped данных при 2000 попытках получить занятый GPU-слот, отказ upload вне кадра, cancellation, закрытие после частичного mapping failure и 2000 прогретых кадров без выделений программы. Реальные Vulkan/D3D12 pixel fixtures проверяют vertex/index/uniform/instance uploads, resize и readback; Metal проверяется на уровне строгой компиляции без Apple GPU. Call-site счётчик <code>memcpy</code> проверяет отсутствие повторного копирования в mapped streams при submit. В отдельном Vulkan кадре с тремя потоками по 16 байт счётчик показывает 48 → 0 байт; первоначальная запись исходных данных в <code>kg_upload</code> сохраняется. В полном приложении проверены Vulkan и автоматический fallback на GL. Новый 3D + Canvas проход после обновления main проходит 100 кадров без выделений программы как с direct Vulkan streams, так и с обычным GL staging.</p>
+<h2 id="общие-sampler-объекты-canvas">Общие sampler-объекты Canvas</h2>
+<p>Canvas использует clamp addressing и четыре сочетания <code>linear × mipmaps</code>. Теперь <code>backends/stream</code> лениво создаёт не более четырёх samplers на устройство и разделяет их между RGBA/R8 текстурами. Удаление изображения освобождает только его texture: общий sampler остаётся действительным для остальных изображений и незавершённых кадров. Samplers освобождаются при закрытии device; кэш очищается при закрытии и установке нового device, включая повторный запуск после ошибки init. Неудачное создание sampler не заполняет запись кэша, временная texture удаляется, а следующая попытка может повторить создание.</p>
+<p>На GL/GLES/Vulkan тест с 65 начальными текстурами создаёт 4 sampler-объекта вместо 65. В GL/GLES сцена из четырёх filter/mipmap режимов, белой служебной текстуры и 16 соседних изображений с одинаковой фильтрацией выполняет 6 <code>glBindSampler</code> за кадр вместо 21. Порядок draws и настройки фильтрации сохраняются. Размер resource pools не менялся; это счётчики объектов/API calls, не измерение RSS. При удалении всех изображений до закрытия устройства остаются максимум 4 samplers.</p>
+<p><code>lang/dev/graphics/tests/integration/stream_samplers</code> считает реальные вызовы, проверяет соответствие фильтра каждой GPU draw-команды, pixels после texture churn, повторное открытие устройства, ошибку создания sampler с успешным повтором и очистку после ошибки app.init. ASan/UBSan проверки пройдены на GL 3.3, GLES 3.0, GLES 2.0 и Vulkan; для Vulkan включены Khronos validation layers. GL/GLES тест включён в <code>lang/dev/graphics/tests/integration/device.py --runtime</code>, Vulkan вариант — в workflow движка.</p>
+<h2 id="opengl-33--gles-30--webgl-2">OpenGL 3.3 / GLES 3.0 / WebGL 2</h2>
+<p>Enabled vertex attributes и divisors задаются при создании каждого pipeline/flight VAO. В draw меняются только изменившиеся buffer pointers и offsets; неизменившийся <code>GL_ARRAY_BUFFER</code> повторно не привязывается. Blend/depth state сравнивается отдельно от shader program: смена материала с такими же настройками не повторяет эти вызовы. При начале pass учитываются сброшенные masks; VAO и программы по-прежнему выбираются для каждого действительно изменившегося pipeline.</p>
+<p>Во время submit используется таблица на 16 VAO. Она сохраняет vertex/instance handles, offsets и index buffer каждого pipeline при смене материалов и passes. Vertex- и instance-атрибуты обновляются независимо: новый instance offset не требует повторной настройки статических вершин. Коллизия таблицы вызывает обычную перепривязку; ранее настроенный VAO не переиспользуется с чужими параметрами. Таблица занимает 640 байт на стеке, не увеличивает resource pools и начинается заново на каждом submit, включая после внешних GL-вызовов.</p>
+<p>Измерено в Mesa GL 3.3 / GLES 3.0 перехватом настоящих API-вызовов; baseline <code>b00a695</code> проверен тем же pixel fixture под ASan/UBSan:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Вызовы GL во время submission</th>
+<th style="text-align: right;">До (<code>b00a695</code>)</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>glVertexAttribPointer</code>, 64 indexed draws двух материалов</td>
+<td style="text-align: right;">192</td>
+<td style="text-align: right;">6</td>
+</tr>
+<tr class="even">
+<td><code>glBindBuffer(GL_ELEMENT_ARRAY_BUFFER)</code>, те же draws</td>
+<td style="text-align: right;">64</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr class="odd">
+<td><code>glVertexAttribPointer</code>, 64 instance shifts + pass/buffer switches</td>
+<td style="text-align: right;">138</td>
+<td style="text-align: right;">69</td>
+</tr>
+</tbody>
+</table>
+<p>В последнем случае vertex-атрибут обновляется 3 раза вместо 69, instance-атрибут — 66 вместо 69. Неизменяемые enable/divisor по-прежнему не задаются при draw; 64 material draws сохраняют одну привязку <code>GL_ARRAY_BUFFER</code> и один <code>glDepthFunc</code>. Это количество API-вызовов, не замер FPS или энергии физического телефона.</p>
+<p><code>lang/dev/graphics/tests/integration/device.py --asan --runtime</code> проверяет реальные GL/GLES pixels, коллизии таблицы, все три flight slots, независимые stream changes, несколько passes, static/streamed vertex/instance/index buffers, повреждённый program cache, занятые fences и отсутствие выделений в прогретых кадрах. В каждом API выполняются также 100 Canvas/SDF кадров без выделений. <code>lang/dev/graphics/tests/integration/model.py --asan --backends gl,gles</code> проверяет 3D+UI, depth, instancing и 128 смен render scale с 32 ресурсами. Приложение, собранное в WASM с WebGL 2, проходит <code>projects/schema/dev/tests/web/check_app.cjs</code>: light/dark framebuffer, редактирование/сохранение, touch и мобильный DPR=2.</p>
+<p>Исправлен сопутствующий дефект: non-indexed draw не меняет element binding VAO, поэтому не должен заменять запись кэша о последнем index buffer. Иначе переход static indexed → non-indexed → streamed indexed мог повторно использовать старые индексы. Pixel regression воспроизводит ошибку на исходном <code>2da64e4</code> и проходит после исправления. Запись element binding теперь принадлежит соответствующему VAO, сохраняется при его повторном выборе и инвалидируется при коллизии таблицы.</p>
+<h2 id="vulkan">Vulkan</h2>
+<p>Для пересылки текстур есть три повторно используемых слота. При повторном использовании занятого слота движок ждёт связанный с ним сигнал завершения. Для разовой загрузки свыше 4 МиБ он освобождает временную память после завершения этой пересылки. Остановка всей очереди для каждой текстуры не требуется. На памяти без автоматической синхронизации диапазон записи расширяется до границ, которые требует устройство.</p>
+<p>Каждый flight-слот содержит фиксированную таблицу на 64 комбинации pipeline, texture/sampler handles и размеров uniform ranges. Descriptor sets неизменяемы: повторный draw использует готовый set, передавая свежие dynamic offsets. Записи сгруппированы по четыре: сначала проверяется прежний основной слот, затем остальные три позиции. Совпадение проверяет полный pipeline/texture/sampler handle и размеры ranges. Свободные позиции используются до вытеснения; заполненная группа выбирает замену по кругу. Для этого добавлено 16 байт в структуру слота — 48 байт на устройство с тремя зарезервированными слотами, без увеличения таблицы или GPU pool. Обычное попадание в основной слот по-прежнему требует одной проверки, поиск ограничен четырьмя позициями.</p>
+<p>Вытеснение заменяет только CPU-запись; ранее записанные GPU-команды сохраняют действующие sets. Pool сбрасывается после fence слота при исчерпании резерва или удалении pipeline/texture/sampler. Место для худшего случая резервируется до записи кадра; сброса посередине command buffer нет.</p>
+<p>Тест с тремя слотами, 120 кадрами и 240 draws на Mesa/llvmpipe:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Вызовы Vulkan</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>vkAllocateDescriptorSets</code></td>
+<td style="text-align: right;">240</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="even">
+<td><code>vkUpdateDescriptorSets</code></td>
+<td style="text-align: right;">240</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="odd">
+<td><code>vkResetDescriptorPool</code></td>
+<td style="text-align: right;">120</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>После прогрева всех трёх слотов повторные draws не выделяют/обновляют sets. Измеряемые кадры сохраняют 0 выделений кода программы и 0 ожиданий fence/queue/device. Readback, загрузка ресурсов и shutdown могут ждать GPU.</p>
+<p>Коллизии отдельно проверены настоящими Vulkan-вызовами на Mesa/llvmpipe: 12 кадров × 64 draws, четыре uniform ranges с одинаковым 6-битным хешем, разные dynamic offsets и три flight-слота. Baseline <code>0de138d</code>:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Вызовы Vulkan</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>vkAllocateDescriptorSets</code></td>
+<td style="text-align: right;">768</td>
+<td style="text-align: right;">12</td>
+</tr>
+<tr class="even">
+<td><code>vkUpdateDescriptorSets</code></td>
+<td style="text-align: right;">768</td>
+<td style="text-align: right;">12</td>
+</tr>
+<tr class="odd">
+<td>Новые sets за девять кадров после прогрева</td>
+<td style="text-align: right;">576</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td><code>vkResetDescriptorPool</code> после прогрева</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p><code>lang/dev/graphics/tests/integration/vulkan.py --asan --surface</code> подбирает пять реальных коллизий среди 257 допустимых ranges без зависимости от seed handles. Четыре используются для замера, пятый принудительно переполняет группу; пиксели и отсутствие сброса pool посередине command buffer проверяются отдельно. Сохранены проверки исчерпания всего pool, смены текстур/generations, layouts, targets и отложенного удаления. Включены ASan/UBSan и validation layers. Это сокращение descriptor API-вызовов при коллизиях, не замер FPS физического телефона.</p>
+<p>Swapchain запрашивает <code>frames</code> изображений, ограничивая число min/max поверхности, вместо прежнего <code>frames + 1</code>. FIFO/vsync сохраняется. На X11/Mesa минимум поверхности равен трём: два flight-слота по-прежнему получают три swapchain images. Количество изображений и глубина очереди CPU — разные ограничения.</p>
+<p>Внутри command buffer кэшируются vertex/instance buffers с offsets, index buffer с offset/type, descriptor set с layout и отдельным снимком dynamic offsets, итоговый scissor после ограничения viewport и размеры viewport. Кэш начинается заново при записи command buffer. Begin/end render pass сохраняют эти привязки; pipeline повторно выбирается при изменении handle или совместимости цветового формата/depth. Смена framebuffer сама по себе не требует перепривязки. <code>state_changes</code> учитывает фактически записанные команды.</p>
+<p>На 120 кадрах по 64 draws (7680 draws) с двумя uniform offsets на кадр:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Вызовы Vulkan</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>vkCmdBindVertexBuffers</code></td>
+<td style="text-align: right;">7680</td>
+<td style="text-align: right;">120</td>
+</tr>
+<tr class="even">
+<td><code>vkCmdBindDescriptorSets</code></td>
+<td style="text-align: right;">7680</td>
+<td style="text-align: right;">240</td>
+</tr>
+<tr class="odd">
+<td><code>vkCmdBindIndexBuffer</code></td>
+<td style="text-align: right;">3840</td>
+<td style="text-align: right;">60</td>
+</tr>
+<tr class="even">
+<td><code>vkCmdSetScissor</code></td>
+<td style="text-align: right;">7680</td>
+<td style="text-align: right;">120</td>
+</tr>
+</tbody>
+</table>
+<p>Descriptor allocations/updates остаются тремя, pool resets — нулём. Оба состояния uniforms передаются GPU: пропускаются только действительно повторные установки. Дополнительные pixel checks меняют buffer identities, offsets, u16/u32 indices, instance attributes, pipeline layouts и несколько passes. ASan/UBSan и Khronos validation layers не обнаружили ошибок; измеряемые кадры по-прежнему не выделяют память программы и не ждут fence/queue/device. Это счётчики команд, не замер FPS.</p>
+<p>Тест с 32 passes и неизменившимися bindings, Mesa/llvmpipe, baseline <code>2978336</code>:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Вызовы Vulkan на command buffer</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>vkCmdBindPipeline</code></td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="even">
+<td><code>vkCmdBindVertexBuffers</code></td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="odd">
+<td><code>vkCmdBindDescriptorSets</code></td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="even">
+<td><code>vkCmdBindIndexBuffer</code></td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="odd">
+<td><code>vkCmdSetScissor</code></td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="even">
+<td><code>vkCmdSetViewport</code></td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">1</td>
+</tr>
+</tbody>
+</table>
+<p>Все 32 render passes и draws остаются. Проверены три flight slots и повторное использование первого, LOAD после CLEAR, пиксели и нулевые выделения/ожидания в измеряемых кадрах. Отдельный тест меняет RGBA/sRGB и наличие depth, 64→32→64 viewport, static/streamed vertices, u16/u32 indices, uniform offsets/ranges и текстуры, затем читает оба offscreen результата в surface. Другой тест возвращает instanced pipeline после pipeline с динамическим UBO: descriptors/layout и vertex-input state восстанавливаются. ASan/UBSan и validation layers включены. Новых GPU/heap-ресурсов нет; этот замер не показывает FPS физического телефона.</p>
+<h2 id="d3d12">D3D12</h2>
+<p>Внутри кадра кэшируются неизменяемые SRV snapshots, sampler tables и последние root bindings. Resource barriers выполняются при каждом использовании текстуры, даже при попадании в кэш. Таблицы живут до fence слота, handles включают generation.</p>
+<p>Счётчики реальных COM-вызовов для 64 draws с одними texture/sampler и чередующимися uniform offsets, Wine/D3D12:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Вызовы D3D12</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CopyDescriptorsSimple</code>, дескрипторов</td>
+<td style="text-align: right;">520</td>
+<td style="text-align: right;">16</td>
+</tr>
+<tr class="even">
+<td><code>SetGraphicsRootDescriptorTable</code></td>
+<td style="text-align: right;">128</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr class="odd">
+<td><code>SetGraphicsRootConstantBufferView</code></td>
+<td style="text-align: right;">128</td>
+<td style="text-align: right;">65</td>
+</tr>
+</tbody>
+</table>
+<p>Readback проверяет последний цвет; Vulkan дополнительно проверяет разные dynamic offsets в одном кадре, смену ranges, переполнение кэша/pool и повторное использование слота удалённой текстуры. <code>lang/dev/graphics/tests/integration/vulkan.py --asan --surface</code> проверяет реальный X11 swapchain и пиксели. Browser profiler test требует два слота и CPU flight-арены меньше 14 МиБ.</p>
+<h2 id="webgpu">WebGPU</h2>
+<p>Кэш bind groups больше не зависит от номера draw-команды: одинаковые активные привязки разделяют группу внутри flight-слота. Фиксированная таблица на 64 записи заменяет массив на <code>config.commands</code> записей (4096 у Canvas). Ключ включает pipeline, размеры используемых uniform ranges и активные texture/sampler IDs; dynamic offsets всегда читаются заново. Коллизии вытесняют только lookup-запись, не изменяя группы, которые уже записаны в команды. При большом числе комбинаций возможны промахи и новые группы; нулевые JS/driver allocations для произвольного кадра не обещаются.</p>
+<p>Внутри каждого render pass сохраняются последние pipeline, bind group с отдельным снимком offsets, vertex/index/instance buffers с offsets и scissor. Неизменившиеся состояния повторно не отправляются encoder. Следующий pass начинает с пустого состояния. Удаление ресурса освобождает и lookup-записи, и ссылки последнего состояния.</p>
+<p>Реальный Chromium WebGPU/SwiftShader, три flight-слота, 24 кадра по 64 draws:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Вызовы WebGPU</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>createBindGroup</code></td>
+<td style="text-align: right;">192</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr class="even">
+<td><code>setPipeline</code></td>
+<td style="text-align: right;">1536</td>
+<td style="text-align: right;">24</td>
+</tr>
+<tr class="odd">
+<td><code>setBindGroup</code></td>
+<td style="text-align: right;">1536</td>
+<td style="text-align: right;">24</td>
+</tr>
+<tr class="even">
+<td><code>setVertexBuffer</code></td>
+<td style="text-align: right;">1536</td>
+<td style="text-align: right;">24</td>
+</tr>
+<tr class="odd">
+<td><code>setIndexBuffer</code></td>
+<td style="text-align: right;">1024</td>
+<td style="text-align: right;">16</td>
+</tr>
+<tr class="even">
+<td><code>setScissorRect</code></td>
+<td style="text-align: right;">1536</td>
+<td style="text-align: right;">24</td>
+</tr>
+</tbody>
+</table>
+<p>Это проверка повторных привязок, а не обещание такого сокращения для любой сцены. Реальные изменения offsets, pipeline или scissor по-прежнему требуют установки.</p>
+<p>Полный QET reference UI с профайлером, 1000×750, после прогрева, 120 кадров (одинаковый UI из <code>6d2ccd0</code>, изменён только WebGPU executor):</p>
+<table>
+<thead>
+<tr class="header">
+<th>Вызовы WebGPU</th>
+<th style="text-align: right;">До</th>
+<th style="text-align: right;">После</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>setPipeline</code> / <code>setBindGroup</code>, каждый</td>
+<td style="text-align: right;">7920</td>
+<td style="text-align: right;">7440</td>
+</tr>
+<tr class="even">
+<td><code>setScissorRect</code></td>
+<td style="text-align: right;">7920</td>
+<td style="text-align: right;">3600</td>
+</tr>
+<tr class="odd">
+<td><code>setVertexBuffer</code> / <code>setIndexBuffer</code>, каждый</td>
+<td style="text-align: right;">7920</td>
+<td style="text-align: right;">7920</td>
+</tr>
+<tr class="even">
+<td><code>createBindGroup</code> в прогретом интервале</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>До начала измерения создано 162 bind groups вместо 14. Установки vertex/index buffers сохраняются: у отдельных draws различаются offsets. Воспроизведение для двух обслуживаемых по HTTP WebGPU-сборок:</p>
+<pre class="sh"><code>node projects/schema/dev/tests/web/measure_webgpu.cjs http://127.0.0.1:8769 http://127.0.0.1:8766</code></pre>
+<p><code>lang/dev/graphics/tests/integration/webgpu.cjs</code> считает настоящие API-вызовы и читает пиксели, отдельно проверяя смену dynamic offsets, ranges, текстуры, buffers, index formats, instance offsets, два прохода в одном кадре, переполнение кэша и удаление ресурсов. <code>lang/dev/graphics/tests/integration/webgpu_surface.cjs</code> компилирует настоящий C recorder в WASM и проверяет resize, detach, readback cancellation и reopen. Browser UI проверяется с касаниями и DPR=2, включая светлую/тёмную темы.</p>
+<h2 id="подготовка-draw-команд-и-сортировка">Подготовка draw-команд и сортировка</h2>
+<p>Общий recorder очищает <code>indices/index_offset</code> при <code>index_size == 0</code> и <code>instances/instance_offset</code>, если pipeline не использует instance stream. Исходная структура вызывающего кода не меняется; <code>instance_count</code> сохраняется. Это предотвращает обращение к старым handles в Vulkan/D3D/WebGPU при повторном использовании draw-структуры с неактивными полями. Падение воспроизведено в исходном Vulkan под ASan; проверки действительных активных index/instance streams остаются строгими.</p>
+<p>Сортировка разрешённых opaque-команд пропускает уже упорядоченные runs и байты 64-битного ключа, одинаковые во всём run. Если изменяются все биты и порядок уже нарушен, поиск границы run продолжается без дальнейшего анализа ключей. При нечётном числе radix passes результат копируется обратно из scratch; границы passes и non-reorderable draws сохраняются, одинаковые ключи стабильны. Новых heap-выделений или постоянных буферов нет.</p>
+<p>Пример CPU-замера Linux x86-64, GCC <code>-O3</code>, медиана семи серий:</p>
+<table>
+<thead>
+<tr class="header">
+<th>Run</th>
+<th style="text-align: right;">До, мкс</th>
+<th style="text-align: right;">После, мкс</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>4096 одинаковых ключей</td>
+<td style="text-align: right;">42,4</td>
+<td style="text-align: right;">3,9</td>
+</tr>
+<tr class="even">
+<td>4096 упорядоченных ключей</td>
+<td style="text-align: right;">47,0</td>
+<td style="text-align: right;">3,9</td>
+</tr>
+<tr class="odd">
+<td>4096 ключей, меняется один байт</td>
+<td style="text-align: right;">48,0</td>
+<td style="text-align: right;">9,5</td>
+</tr>
+<tr class="even">
+<td>4096 случайных 64-битных ключей</td>
+<td style="text-align: right;">48,8</td>
+<td style="text-align: right;">48,7</td>
+</tr>
+</tbody>
+</table>
+<p>Это ускорение сортировки, не FPS приложения. Canvas сохраняет порядок наложения прозрачных фигур; его draws не становятся reorderable для radix-сортировки. Воспроизведение:</p>
+<pre class="sh"><code>python3 lang/dev/graphics/tests/integration/sort_benchmark.py --before 2dbe605</code></pre>
+<p><code>lang/dev/graphics/tests/device_native/sort.c</code> сравнивает с независимой стабильной сортировкой через <code>qsort</code> и исходный индекс: 650 наборов, 367900 проверок порядка/барьеров, включая все восемь байтов, верхний бит, повторы, разные radix passes и длинные runs. ASan/UBSan и canary проверяют границы order/scratch; выделений внутри сортировки нет.</p>
+<p>Физические Android/iOS GPU в этих измерениях не участвовали. Снижение FPS-времени, энергопотребления и температуры на телефонах требует отдельного замера на устройствах.</p>
+<h2 id="3d-проход">3D-проход</h2>
+<p>Новый <code>model</code> использует один frame/submit с Canvas. Общие статические vertex/index буферы дают независимые ручки многим CAD-деталям; тест сохраняет 1000 сеток при 32 ресурсах gfx. Передача нормалей u8-norm и UV f16 уменьшает вершину с 32 до 20 байт. Нормали при неравномерном масштабе используют заранее вычисленную обратную транспонированную матрицу; legacy-вариант укладывается в 8 атрибутов.</p>
+<p>Тесты GL/GLES/Vulkan/GL2/GLES2 с ASan/UBSan/LSan подтвердили depth, ориентацию render target, instancing, UI сверху и 100 прогретых кадров без выделений. Для оценки FPS и энергопотребления нужны замеры на конкретном устройстве. Проверяйте отдельно материалы, уровни детализации и режим теней своей сцены.</p>
+<h2 id="удаление-render-target-при-незавершённом-кадре">Удаление render target при незавершённом кадре</h2>
+<p>После <code>free_target</code> его color/depth-текстуры можно сразу поставить на отложенное удаление. Раньше незавершённый GPU-кадр сохранял attachment refs и отклонял <code>free_texture</code>; <code>model.resize</code> уже терял handles, поэтому повторные изменения размера или <code>render_scale</code> могли удерживать текстуры до закрытия устройства.</p>
+<p>Общий recorder отдельно считает живые targets и ссылки на ещё существующие native targets. Живой target по-прежнему запрещает удаление attachment. Удалённый target удерживает native объекты до завершения GPU; его handles и handles удалённых текстур сразу недоступны для новых команд. Collector освобождает targets раньше их attachments и за тот же poll дочищает текстуры, стоявшие раньше в списке. Для зависимости target → texture достаточно максимум двух проходов по списку; ожиданий GPU и новых heap-выделений нет.</p>
+<p><code>lang/dev/graphics/tests/device_native/portable.c</code> воспроизводит исходный отказ удаления и проверяет 128 циклов с пулом из двух текстур/двух targets, общими attachments, полностью задержанным и частично завершённым GPU, повторным использованием слотов и очисткой после прямого удаления живого target. Оба режима staging проходят ASan/UBSan. GL/GLES и Vulkan проверяют удаление до наблюдаемого завершения GPU и пиксели; Vulkan запускается с validation layers. <code>lang/dev/graphics/tests/integration/model</code> проверяет 128 смен <code>render_scale</code> с 32 ресурсами и возвращение корректного 3D+UI изображения на GL/GLES/Vulkan/GL2/GLES2. Это исправление удержания ресурсов, а не замер FPS.</p>
+<h2 id="3d-и-ui-в-одном-проходе">3D и UI в одном проходе</h2>
+<p>При <code>model.Renderer.render_scale == 1</code> не создаются промежуточные color/depth текстуры: фон, 3D-сетки и Canvas рисуются в одном default pass. Depth очищается, когда extension запрашивает его через <code>depth</code>, и не сохраняется после кадра. У обычного 2D-кадра этот запрос выключен. Сетка рисуется прямо в выбранный backend; callback выбирает проход один раз за кадр, не на каждый draw.</p>
+<p>При render scale меньше единицы 3D использует уменьшенный target; UI остаётся в родном разрешении. Переходы между путями освобождают attachments через обычное отложенное освобождение, без ожидания GPU. Отдельная проверка покрывает одинаковые размеры прежнего default framebuffer и нового offscreen target.</p>
+<p><code>lang/dev/graphics/tests/integration/model.py --asan</code> проверяет реальные пиксели/depth/UI на GL 3.3, GLES 3, Vulkan, GL 2.1 и GLES 2; 100 прогретых кадров без выделений памяти программы и 128 переключений render scale. Это программные GPU Mesa, не замер батареи телефона.</p>
+<p>Для каждого целевого формата проверяются 15 пар стадий и их совместимость с раскладками данных движка. С <code>--all</code> обязательны SPIR-V, reflection, GLSL, ESSL, MSL, HLSL, WGSL и DXIL. FXC и инструменты Apple Metal проверяются при наличии.</p>
+<pre class="sh"><code>lang/kontur run lang/dev/graphics/tests/integration/shader_checks.k -- lang/kontur model --all</code></pre>
+<h2 id="android-эмулятор-и-проверка-открытия-файлов">Android-эмулятор и проверка открытия файлов</h2>
+<p>Для программной GLES-проверки используйте актуальный ANGLE: <code>emulator -avd NAME -gpu swangle</code>. Устаревший <code>swiftshader_indirect</code> в образе API29 включает SwiftShader 4.0.0.1: он возвращает GL_INVALID_ENUM на корректный <code>glBindBufferRange(GL_UNIFORM_BUFFER, ...)</code>. Это подтверждено отдельным минимальным тестом с диапазонами 80 и 256 байт; в ANGLE оба вызова проходят. Сбой этого старого software driver не следует использовать как эталон поддержки GLES3 на телефоне.</p>
+<p>В 0.20 APK реально проверены первый кадр, resume, вид 3D сверху и повторное открытие документа через VIEW в одном процессе/NativeActivity. Оболочка использует singleTask и onNewIntent; cold VIEW ждёт первого кадра. Каждый импорт получает собственную папку, чтобы одинаковые имена не перезаписывали файл фоновой загрузки. Повторяемая проверка для уже запущенного приложения и доступного ему URI:</p>
+<pre class="sh"><code>python3 projects/schema/dev/tests/checks/android_intents.py --serial emulator-5554 --uri URI</code></pre>
+<p>Тест не получает root и не очищает данные. Физический ARM64-телефон не участвовал; APK arm64 проверен подписью и zipalign/ELF alignment 16 KiB. Для обновления сохранён ключ подписи APK 0.19.</p>
+</main></body></html>

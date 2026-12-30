@@ -1,0 +1,221 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Шейдеры на Контуре · Контур</title><link rel="stylesheet" href="../reference.css"></head><body id="top"><header><nav><a href="../index.html#top">Kontur</a><a href="../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<h1 id="шейдеры-на-контуре">Шейдеры на Контуре</h1>
+<details><summary>На этой странице</summary><ul><li><a href="#меш-с-материалом">Меш с материалом</a></li><li><a href="#стандартная-вершина-и-текстуры">Стандартная вершина и текстуры</a></li><li><a href="#типы-и-ограничения">Типы и ограничения</a></li><li><a href="#отдельные-модули">Отдельные модули</a></li><li><a href="#инструменты-и-форматы">Инструменты и форматы</a></li><li><a href="#формулы-на-контуре">Формулы на Контуре</a></li></ul></details>
+<p>Шейдеры пишутся в файлах <code>.k</code>. Стадии получают типизированные параметры и возвращают результат через <code>return</code>. Компилятор связывает стадии по типам, назначает входы и ресурсы, проверяет раскладку и встраивает выбранные форматы. GLSL используется внутри цепочки сборки для передачи кода инструментам SPIR-V. Прямой ввод GLSL, строковые тела и старые директивы удалены.</p>
+<h2 id="меш-с-материалом">Меш с материалом</h2>
+<p>Сохраните пример в <code>main.k</code> и выполните <code>kontur run main.k</code>. Движок создаст окно и сцену. Он сам начинает и завершает кадр.</p>
+<pre class="kontur"><code>import &quot;engine:system&quot;
+import &quot;engine:model&quot;
+import &quot;engine:shader&quot;
+
+struct Paint {
+    color: vec4
+}
+
+cube: model.Mesh
+
+@shader
+struct Pixel {
+    position: vec4
+    color: vec4
+}
+
+@vertex
+fun project(v: shader.Vertex, camera: uniform shader.Camera) -&gt; Pixel {
+    return Pixel{position: camera.mvp * vec4{v.pos, 1}, color: v.color}
+}
+
+@fragment
+fun paint(p: Pixel, settings: uniform Paint) -&gt; vec4 {
+    return p.color * settings.color
+}
+
+fun init() -&gt; void or string {
+    model.look_at({0, 0, 4}, {}, 50)
+    base := model.cube()?
+    cube = shader.attach(base, vertex: project, fragment: paint, params: Paint{color: {1, 0.5, 0, 1}})?
+    return model.free(base)
+}
+
+fun draw() -&gt; void or string {
+    return model.draw(cube)
+}
+
+fun main() -&gt; void or string {
+    return system.run(title: &quot;Cube&quot;, width: 800, height: 600, init: init, draw: draw)
+}</code></pre>
+<p><code>shader.attach</code> возвращает отдельный меш с новым материалом. Исходный меш сохраняет свой материал. Геометрия общая. Привязывайте материал при загрузке, затем меняйте его параметры через <code>shader.update</code>. Вызов влияет на следующие отрисовки, уже поставленные в очередь экземпляры сохраняют свои параметры.</p>
+<pre class="kontur"><code>shader.update(cube, Paint{color: {1, 0, 0, 1}})?
+model.draw(cube, position: {-1, 0, 0})?
+shader.update(cube, Paint{color: {0, 1, 0, 1}})?
+model.draw(cube, position: {1, 0, 0})?</code></pre>
+<p>Преобразование по умолчанию единичное. Поддерживаются <code>position</code>, <code>rotation</code>, <code>scale</code>, а также готовый <code>transform</code>. Для собственных проходов доступны явный <code>model.Renderer</code>, <code>shader.attach(*renderer, mesh, ...)</code> и <code>shader.update(*renderer, mesh, params)</code>. Освобождайте ненужные меши и текстуры через <code>model.free</code>. При закрытии сцены движок освобождает её ресурсы.</p>
+<h2 id="стандартная-вершина-и-текстуры">Стандартная вершина и текстуры</h2>
+<p>Если меняется только цвет пикселя, используйте стандартную вершину и вход <code>shader.Pixel</code>. Доступны поля <code>uv</code>, <code>normal</code> и <code>color</code>.</p>
+<pre class="kontur"><code>@fragment
+fun textured(p: shader.Pixel, image: texture2D) -&gt; vec4 {
+    return sample(image, p.uv) * p.color
+}</code></pre>
+<pre class="kontur"><code>surface := shader.attach(mesh, fragment: textured)?</code></pre>
+<p>В кадре вызовите <code>model.draw(surface, texture: image)?</code>. Текстуру RGBA8 можно создать один раз через <code>model.texture(width, height, &amp;pixels)?</code>. В материале меша поддерживается одна текстура <code>texture2D</code> и семплер. В самостоятельных модулях также доступны <code>textureCube</code>, <code>texture2DArray</code> и явный параметр <code>filter: sampler</code>. Для явной фильтрации используйте <code>sample(image, filter, p.uv)</code>. При прямом чтении <code>texel_fetch</code> координаты ограничиваются размером изображения. Для него и <code>texture_size</code> укажите уровень 0.</p>
+<h2 id="типы-и-ограничения">Типы и ограничения</h2>
+<ul>
+<li><code>@shader</code> помечает структуры интерфейса. Вход <code>@vertex</code> описывает атрибуты вершин. Результат должен совпадать с первым параметром <code>@fragment</code>. Поле <code>position: vec4</code> или <code>pos: position vec4</code> задаёт позицию отсечения. Цвет фрагмента возвращается как <code>vec4</code>.</li>
+<li>Для целочисленных полей между стадиями используйте <code>id: flat u32</code>. Квалификаторы точности записываются как <code>uv: highp vec2</code> или <code>color: mediump vec4</code>. Специальные входы включают <code>vertex_id</code>, <code>instance_id</code>, <code>front_facing</code> и <code>frag_coord</code>.</li>
+<li><code>settings: uniform Paint</code> передаёт обычную структуру только для чтения. На структуре настроек <code>@shader</code> не нужен. Структура должна соответствовать std140. Для <code>shader.update</code> требуется исходный тип настроек, даже если у другого типа те же поля. Для одного блока подходят скаляры, векторы, матрицы и массивы фиксированной длины с подходящим выравниванием.</li>
+<li>Компилятор запрещает рекурсию, запись в ресурсы и константные индексы вне массива. Динамические индексы ограничиваются границами. Для циклов <code>for i in 0..N</code> верхняя граница задаётся константой. Лимит одного цикла составляет 4096 итераций, вложенных циклов вместе — 65536.</li>
+<li>Изменения игровой логики поддерживают горячую перезагрузку. Изменение встроенного шейдера требует перезапуска приложения.</li>
+</ul>
+<h3 id="что-меняется-при-сборке">Что меняется при сборке</h3>
+<p>Два поля <code>uv: vec2</code> и <code>pixel: vec2</code> в результате вершины могут разделить одну позицию <code>vec4</code> между стадиями. Компилятор сам выбирает компоненты и восстанавливает поля во фрагменте. Совпасть должны базовый тип, точность и способ интерполяции. Например, <code>flat u32</code> остаётся отдельно от координат. Расположение атрибутов меша и блоков <code>uniform</code> при этом сохраняется.</p>
+<p>Высокая точность сохраняется по умолчанию. Укажите <code>mediump</code>, если проверили точность диапазона, например для цвета. Поддержка более узких операций зависит от целевой платформы и драйвера. Для проекции, глубины и больших координат оставьте полную точность.</p>
+<p>В релизе оптимизатор сворачивает константы, удаляет неиспользуемые вычисления и может вынести неизменные выражения из цикла. Эти проходы выполняются во время сборки. Сравнивайте изображения и время GPU на целевом устройстве, особенно при изменении точности или числа текстурных выборок.</p>
+<h2 id="отдельные-модули">Отдельные модули</h2>
+<p>Вызов <code>embed.program(project, paint)</code> связывает две объявленные рядом стадии и возвращает <code>embed.Program</code>. Он подходит для собственных интерфейсов и низкоуровневого рендера. Для материала движка используйте <code>shader.attach</code>.</p>
+<p>Для автономного модуля отведите каталог <code>shaders/</code>, чтобы его структуры не попадали в пакет приложения. В файле может быть одна вершина и несколько фрагментных функций. Имя фрагмента выбирает программу. В модуле доступны также вспомогательные функции и <code>@compute</code>.</p>
+<pre class="kontur"><code>import &quot;std:embed&quot;
+
+fun main() {
+    program := embed.program(&quot;shaders/sprite.k&quot;, name: &quot;paint&quot;, target: &quot;spirv&quot;)
+    assert(program.vertex.len &gt; 0 &amp;&amp; program.fragment.len &gt; 0)
+}</code></pre>
+<p>В качестве <code>sprite.k</code> подойдёт <a>модуль с камерой и текстурой</a>. Для одной стадии используйте <code>embed.shader("shaders/sprite.k", name: "paint", target: "wgsl")</code>. Аргументы <code>vertex</code>, <code>uniform</code> и <code>fragment_uniform</code> позволяют проверить структуры приложения по фактическому отражению SPIR-V. У <code>embed.Program</code> поля <code>vertex</code>, <code>fragment</code> и <code>compute</code> содержат неизменяемые байты с длиной.</p>
+<pre class="sh"><code>kontur shader shaders/sprite.k --check
+kontur run main.k
+kontur build main.k</code></pre>
+<h2 id="инструменты-и-форматы">Инструменты и форматы</h2>
+<p>Для программы с <code>embed.shader</code> или <code>embed.program</code> достаточно <code>kontur build main.k</code>. Если в <code>PATH</code> нет ни <code>kontur-shaderc</code>, ни <code>glslangValidator</code>, компилятор использует <a>комплект для хоста</a> на Linux и Windows x64, macOS x64 и arm64. Без шейдеров этот шаг пропускается. Для запуска инструментов вручную можно получить путь даже вне проекта.</p>
+<pre class="sh"><code>export KONTUR_SHADERC=&quot;$(./lang/kontur project-tool engine shaders --executable)&quot;</code></pre>
+<p>В игровой бинарник, APK и WASM компиляторы шейдеров не включаются. Архивы и манифесты лежат в <code>lang/vendor/shaders/prebuilt/</code>. Если компилятор C поддерживает <code>#embed</code>, сборка CLI включает доступный архив своего хоста. Установка проверяет размер и SHA-256. Пустая переменная <code>KONTUR_SHADERC=</code> выбирает раздельные утилиты для обычного исходного файла.</p>
+<table>
+<thead>
+<tr class="header">
+<th><code>target</code></th>
+<th>Результат</th>
+<th>Дополнительно</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>spirv</code></td>
+<td>Оптимизированный SPIR-V, без debug-имён в release</td>
+<td><code>spirv-val</code> проверяет общий SPIR-V до преобразований</td>
+</tr>
+<tr class="even">
+<td><code>reflect</code></td>
+<td>JSON SPIRV-Cross: входы, блоки, текстуры, sampler, set/binding</td>
+<td>Только отражение, в том числе для Noop</td>
+</tr>
+<tr class="odd">
+<td><code>glsl120</code></td>
+<td>GLSL 120 для GL2.1</td>
+<td>Flattened vec4/ivec4 blocks, <code>kg_attr_N</code> vertex inputs</td>
+</tr>
+<tr class="even">
+<td><code>glsl330</code></td>
+<td>GLSL 330 без 420pack/binding, depth fixup</td>
+<td>Блоки/combined samplers назначает GL после link</td>
+</tr>
+<tr class="odd">
+<td><code>essl300</code></td>
+<td>ESSL 300, depth fixup</td>
+<td>GLES3 / WebGL2</td>
+</tr>
+<tr class="even">
+<td><code>essl100</code></td>
+<td>ESSL 100, flatten UBO, depth fixup</td>
+<td>Runtime GLES2/WebGL1, flattened blocks; ограничения Cross — ошибка сборки</td>
+</tr>
+<tr class="odd">
+<td><code>msl</code></td>
+<td>Текст MSL (iOS при <code>--os ios</code>)</td>
+<td>Half-арифметика для RelaxedPrecision</td>
+</tr>
+<tr class="even">
+<td><code>metallib</code></td>
+<td>Apple metallib</td>
+<td><code>xcrun metal</code>, затем <code>xcrun metallib</code>, SDK iOS/macOS</td>
+</tr>
+<tr class="odd">
+<td><code>hlsl50</code></td>
+<td>HLSL SM 5.0</td>
+<td>D3D11 компилирует при загрузке pipeline, затем сохраняет DXBC в кэш</td>
+</tr>
+<tr class="even">
+<td><code>hlsl60</code></td>
+<td>HLSL SM 6.0</td>
+<td>RelaxedPrecision → min16float</td>
+</tr>
+<tr class="odd">
+<td><code>dxil</code></td>
+<td>DXIL SM 6.0</td>
+<td><code>dxc</code>, затем отдельная проверка <code>dxv</code></td>
+</tr>
+<tr class="even">
+<td><code>dxbc</code></td>
+<td>DXBC SM 5.0</td>
+<td>FXC из Windows SDK</td>
+</tr>
+<tr class="odd">
+<td><code>wgsl</code></td>
+<td>WGSL</td>
+<td>Tint с <code>--validate true</code></td>
+</tr>
+</tbody>
+</table>
+<p>В пределах сборки общие стадии используются повторно. В дисковом кеше учитываются содержимое сгенерированного модуля, инструменты, режим и цель. Проверки восстанавливают повреждённые записи. Для старых версий OpenGL применяется отдельный порядок оптимизаций, который сохраняет допустимые циклы. Из фрагментных стадий удаляются неиспользуемые входы.</p>
+<p>Для проверки из корня рабочего пространства выполните</p>
+<pre class="sh"><code>lang/kontur run lang/dev/graphics/tests/integration/shader_checks.k -- lang/kontur all</code></pre>
+<p>Режим <code>--all</code> дополнительно требует инструменты всех проверяемых форматов. См. <a>проверки компилятора</a> и <a>пример с проверкой пикселей</a>.</p>
+<h2 id="формулы-на-контуре">Формулы на Контуре</h2>
+<h3 id="записи-в-буфере-gpu">Записи в буфере GPU</h3>
+<p>В отдельном файле шейдера входом и результатом <code>@compute</code> может быть одна и та же запись. Каждая параллельная операция читает и возвращает свой элемент. Например, сохраните <a>этот модуль</a> в <code>shaders/advance.k</code>.</p>
+<pre class="kontur"><code>@shader
+struct Particle {
+    position_time: vec4
+    velocity: vec4
+    flags: uvec4
+}
+
+struct Step {
+    dt: vec4
+}
+
+@compute
+fun advance(p: Particle, step: uniform Step) -&gt; Particle {
+    next := p
+    next.position_time = p.position_time + p.velocity * step.dt.x
+    return next
+}</code></pre>
+<pre class="sh"><code>kontur shader shaders/advance.k --check</code></pre>
+<p>Запись содержит от 1 до 16 полей <code>vec4</code>, <code>ivec4</code> или <code>uvec4</code> без массивов и модификаторов. В раскладке <code>std430</code> каждое поле занимает 16 байт. Здесь шаг элемента равен 48 байтам. Буфер на привязке 0 содержит массив элементов, параметры передаются отдельно. Размер группы по X равен 64. Компилятор ограничивает индексы последней неполной группы и проверяет раскладку и запись элементов в сгенерированном SPIR-V.</p>
+<p>В движке так работает <code>engine/assets/shaders/model/visibility.k</code>. Он меняет число экземпляров в командах Vulkan, которые сразу потребляет графический конвейер. Для произвольной записи нужно самостоятельно связать буферы и выполнить команду на GPU. Высокоуровневая функция <code>compute.apply</code> принимает только список <code>f32</code>.</p>
+<h3 id="запуск-на-vulkan">Запуск на Vulkan</h3>
+<p>Для разового вычисления передайте изменяемый список прямо в функцию с атрибутом <code>@compute</code>. В файле вызова подключите <code>engine:compute</code>.</p>
+<pre class="kontur"><code>import &quot;engine:compute&quot;
+
+@compute fun energy(x: f32) -&gt; f32 = x * x + 2.0
+
+fun main() -&gt; void or string {
+    assert(energy(3.0) == 11.0)
+    values: list[f32] = {1, 2, 3}
+    energy(*values)?
+    assert(values[0] == 3 &amp;&amp; values[1] == 6 &amp;&amp; values[2] == 11)
+    return ok
+}</code></pre>
+<p>Для единственной необобщённой функции с этим именем компилятор разворачивает <code>energy(*values)</code> в <code>compute.apply(embed.shader(energy, target: "spirv"), *values)</code>. Нужен один позиционный аргумент <code>*list[f32]</code>. Обычные перегрузки сохраняют свои правила. Результат имеет тип <code>void or string</code>. Суффикс <code>?</code> передаёт ошибку вызывающему коду. Пустой список сразу даёт успех. Для непустого списка вызов создаёт конвейер Vulkan, синхронно обновляет элементы и освобождает ресурсы. При ошибке автоматического повтора на CPU нет.</p>
+<p>Для расчёта каждый кадр выгоднее один раз подготовить <code>Kernel</code> и вызывать <code>compute.run</code> в цикле. Так устройство, конвейер и буфер можно переиспользовать.</p>
+<pre class="kontur"><code>import &quot;engine:compute&quot;
+import &quot;std:embed&quot;
+
+@compute fun energy(x: f32) -&gt; f32 = x * x + 2.0
+
+fun main() -&gt; void or string {
+    kernel := compute.open(embed.shader(energy, target: &quot;spirv&quot;), 1024)?
+    values: list[f32] = {1, 2, 3}
+    compute.run(*kernel, *values)?
+    assert(values[2] == 11)
+    return ok
+}</code></pre>
+<p>Пакет требует 64-разрядный Vulkan, загрузчик и доступную CPU когерентную память. Передавайте проверенный модуль с описанным выше интерфейсом. <code>open</code> создаёт устройство, конвейер и буфер один раз. Ёмкость от 1 до 4 194 240 элементов. <code>run</code> синхронно копирует данные, запускает вычисления и возвращает результат в тот же список. При той же длине используется готовый командный буфер. Пустой список допустим, превышение ёмкости возвращает ошибку до записи. Ресурсы освобождаются при выходе из области видимости. Если Vulkan недоступен, обработайте ошибку <code>open</code> и вызовите формулу в цикле на CPU. Для коротких массивов учитывайте цену копирования и ожидания очереди. <a>Тест</a> сверяет оба пути.</p>
+</main></body></html>

@@ -1,0 +1,288 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Настройки приложения · Контур</title><link rel="stylesheet" href="../../../reference.css"></head><body id="top"><header><nav><a href="../../../index.html#top">Kontur</a><a href="../../../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<h1 id="настройки-приложения">Настройки приложения</h1>
+<details><summary>На этой странице</summary><ul><li><a href="#новый-проект">Новый проект</a></li><li><a href="#управление-производительностью-в-maink">Управление производительностью в main.k</a></li><li><a href="#совместимость-с-типизированным-buildk">Совместимость с типизированным build.k</a></li><li><a href="#совместимость-с-projectmanifest">Совместимость с project.manifest</a></li><li><a href="#сборка-из-workspace">Сборка из workspace</a></li></ul></details>
+<h2 id="новый-проект">Новый проект</h2>
+<p>В полной версии компилятора выполните</p>
+<pre class="sh"><code>kontur init --engine &quot;Моя игра&quot;
+cd &quot;Моя игра&quot;
+kontur check .
+kontur run .</code></pre>
+<p>В новой папке появится один <code>main.k</code>. Сначала в нём идёт <code>config.game</code> с настройками, затем код вращающегося куба. Измените <code>title</code> и <code>window.max_fps</code>, сохраните файл и повторите <code>kontur run .</code>. Перед публикацией замените <code>org.example.game</code> своими идентификаторами в <code>android.application_id</code> и <code>apple.bundle_id</code>.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Что нужно</th>
+<th>Команда</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Создать <code>main.k</code> в текущей папке</td>
+<td><code>kontur init --engine</code></td>
+</tr>
+<tr class="even">
+<td>Создать проект в новой папке</td>
+<td><code>kontur init --engine game</code></td>
+</tr>
+<tr class="odd">
+<td>Посмотреть все настройки без записи файлов</td>
+<td><code>kontur init --engine --print</code></td>
+</tr>
+</tbody>
+</table>
+<p>При наличии <code>main.k</code>, <code>scripts/main.k</code> или <code>project.manifest</code> команда создания остановится, сохранив файлы проекта. Скопируйте нужные поля из вывода <code>--print</code> в существующий <code>config.game</code>. Пути к ключам, пример подключения скриптов и другие параметры, для которых нужны собственные файлы, в шаблоне закомментированы. Пароли храните в переменных окружения.</p>
+<h3 id="короткая-конфигурация">Короткая конфигурация</h3>
+<p>Добавьте в <code>main.k</code> импорт <code>"engine:config"</code> и один вызов <code>config.game</code> сразу после импортов. Пример взят из <a>мобильного приложения «Такт»</a> и сокращён до настроек окна и рендерера.</p>
+<pre class="kontur"><code>import &quot;engine:config&quot;
+
+config.game({
+    title: &quot;Такт&quot;,
+    window: {width: 400, height: 780, event_driven: true},
+    renderers: {android: {&quot;gles&quot;, &quot;gles2&quot;}},
+    android: {application_id: &quot;dev.aamorous.kontur.codepath&quot;, min_sdk: 29}
+})</code></pre>
+<p>На Android движок попробует GLES 3, затем GLES 2. Точку входа и отрисовку смотрите в <a href="../../../index.html#commands">примере приложения</a>. Проверьте настройки готового проекта и соберите его из корня репозитория.</p>
+<pre class="sh"><code>./lang/kontur project-tool projects/codepath/main.k config
+./lang/kontur build projects/codepath --os linux</code></pre>
+<p>Отдельный файл <code>build.k</code> нужен для дополнительных действий на компьютере разработчика. <a href="../../../index.html#commands">Руководство по сборке</a> описывает подготовку ресурсов, варианты проекта и внешние инструменты.</p>
+<h2 id="управление-производительностью-в-maink">Управление производительностью в main.k</h2>
+<p>Для игры на телефоне сначала выберите частоту кадров, минимальную чёткость 3D и бюджет памяти текстур. Все поля необязательны. В примере обычный предел составляет 60 кадров в секунду, при сильном нагреве он снижается до 30.</p>
+<pre class="kontur"><code>import &quot;engine:config&quot;
+
+config.game({
+    title: &quot;Мобильная сцена&quot;,
+    window: {
+        width: 960, height: 540, clear: {0.035, 0.045, 0.06, 1},
+        max_fps: 60, fps_counter: false, profiler: false
+    },
+    performance: {
+        min_render_scale: 0.75,
+        texture_budget_mib: 96,
+        thermal_fps: 30,
+        prewarm_shaders: true
+    },
+    resources: {upload_bytes: 4194304, uploads: 1, upload_ms: 2},
+    renderers: {android: {&quot;native&quot;}, linux: {&quot;gl&quot;}},
+    android: {application_id: &quot;org.example.kontur.mobile&quot;, min_sdk: 26}
+})</code></pre>
+<p>При входе через <code>run_game()</code> настройки передаются автоматически. Если вы сами вызываете <code>system.run</code>, передайте <code>settings: game_window()</code>. В этом режиме размеры, фон и частоту задаёт полученное окно. Смотрите <a>полный пример с вращающимся кубом</a>.</p>
+<h3 id="частота-и-чёткость">Частота и чёткость</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Поле</th>
+<th>По умолчанию</th>
+<th>Как выбирать</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>window.max_fps</code></td>
+<td><code>60</code></td>
+<td>Потолок от 1 до 1000 кадров/с. При <code>0</code> движок не ставит дополнительный предел. С адаптивным разрешением допустимы <code>0</code> или 15–240.</td>
+</tr>
+<tr class="even">
+<td><code>window.event_driven</code></td>
+<td><code>false</code></td>
+<td>Для редактора или меню включите <code>true</code>, чтобы окно отдыхало между событиями. Для непрерывной анимации оставьте <code>false</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>performance.min_render_scale</code></td>
+<td><code>1</code></td>
+<td>Нижняя граница масштаба по каждой оси от 0.5 до 1. Значение <code>1</code> отключает автоматическую регулировку. На 0.75 остаётся 56,25 % пикселей 3D. Отдельный интерфейс сохраняет своё разрешение.</td>
+</tr>
+<tr class="even">
+<td><code>performance.thermal_fps</code></td>
+<td><code>0</code></td>
+<td>Дополнительный потолок 1–240 кадров/с при перегреве на Android с API 30. Ноль отключает отслеживание. Это поле никогда не повышает частоту.</td>
+</tr>
+</tbody>
+</table>
+<p>Масштаб меняется по завершённым измерениям GPU. Если таймер недоступен, сцена сохраняет исходное разрешение. При <code>max_fps: 0</code> ориентир для масштаба составляет 60 кадров/с. Защита от перегрева использует системное состояние Android. При уровне SEVERE и выше она сразу снижает потолок, а снимает ограничение после десяти секунд при NONE или LIGHT. Отсутствие данных не считается признаком охлаждения.</p>
+<h3 id="память-и-загрузка">Память и загрузка</h3>
+<table>
+<thead>
+<tr class="header">
+<th>Поле</th>
+<th>По умолчанию</th>
+<th>Что регулирует</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>performance.texture_budget_mib</code></td>
+<td><code>128</code></td>
+<td>От 1 до 2047 МиБ на сервис <code>texstream.open()</code>. Учитывает загруженные текстуры и резерв для замены. Явный аргумент <code>budget</code> в байтах имеет приоритет.</td>
+</tr>
+<tr class="even">
+<td><code>performance.prewarm_shaders</code></td>
+<td><code>false</code></td>
+<td>При <code>true</code> рендерер заранее создаёт дополнительные варианты двусторонних материалов и теней. Запуск потребует времени и памяти, зато при первой отрисовке этих вариантов меньше работы.</td>
+</tr>
+<tr class="odd">
+<td><code>resources.upload_bytes</code></td>
+<td><code>4194304</code></td>
+<td>Бюджет отправки за кадр в байтах. Диапазон 1–268435456, по умолчанию 4 МиБ.</td>
+</tr>
+<tr class="even">
+<td><code>resources.uploads</code></td>
+<td><code>1</code></td>
+<td>Число операций загрузки за кадр от 1 до 1024.</td>
+</tr>
+<tr class="odd">
+<td><code>resources.upload_ms</code></td>
+<td><code>2</code></td>
+<td>Время для начала операций за кадр в миллисекундах от 0.01 до 1000. Уже начатая операция может закончиться позже.</td>
+</tr>
+</tbody>
+</table>
+<p>Бюджет текстур не ограничивает всю память приложения. В него не входят меши, буферы экрана и память драйвера. Лимиты загрузки делят между собой зарегистрированные сервисы. При рывках на смене локации сначала посмотрите время загрузки и размер одной операции. Уменьшение бюджета может задержать появление текстур.</p>
+<h3 id="что-включать-при-диагностике">Что включать при диагностике</h3>
+<p><code>window.fps_counter: true</code> показывает частоту кадров. Поле <code>window.profiler: true</code> открывает панель со временем этапов кадра. Оба поля по умолчанию выключены. На клавиатуре F3 переключает панель, F4 приостанавливает сбор показаний. На телефоне удобно включить панель в <code>main.k</code> на время диагностики. Для итогового замера отключите обе накладки.</p>
+<p>Проверьте, какие значения получит приложение после подстановки умолчаний.</p>
+<pre class="sh"><code>./lang/kontur project-tool lang/dev/graphics/examples/mobile/main.k config
+./lang/kontur check lang/dev/graphics/examples/mobile/main.k
+./lang/kontur run lang/dev/graphics/examples/mobile/main.k</code></pre>
+<p><a href="../../../graphics/MOBILE_PERF.html">Руководство по работе на телефонах</a> объясняет, как различить нагрузку на CPU и GPU и проверить результат на целевом устройстве.</p>
+<h2 id="совместимость-с-типизированным-buildk">Совместимость с типизированным build.k</h2>
+<p>В старых проектах настройки могут находиться в <code>build.k</code>. Такой файл начинается со строки <code>// kontur:engine</code>, импортирует <code>"engine:project"</code> и вызывает <code>project.configure(config)</code> из <code>main</code>. Тип <code>project.Config</code> описывает окно, приоритеты рендереров, оптимизацию по платформам, ресурсы, Android, Apple и TLS. Пропущенные поля получают обычные нулевые значения Контура. В частности, указывайте ui_zoom и размеры окна явно. <code>omit_default_permissions: true</code> отключает разрешения Android по умолчанию.</p>
+<p>Сборщик запускает рецепт с обычными аргументами подготовки и получает временный TOML в каталоге подготовки. Затем применяет штатные проверки и генерирует <code>system.Config</code>. Промежуточный файл не хранится в Git. Маркер действует только при отсутствии входного <code>project.manifest</code>. Для проектов с профилями, сервером, особыми настройками магазина или собственным упаковщиком сохраните прежний формат до переноса этих полей.</p>
+<h2 id="совместимость-с-projectmanifest">Совместимость с project.manifest</h2>
+<p>Настройки приложения и платформ хранятся в одном месте, проверяются до сборки и становятся обычным скомпилированным <code>system.Config</code>. Формат — TOML. Полный пример с текущими значениями лежит в корневом <a><code>project.manifest</code></a>. Старые ключи <code>UPPER_CASE=...</code> не поддерживаются.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Раздел</th>
+<th>Назначение</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>game</code></td>
+<td>title, version, version_code, автоматические scripts и их порядок</td>
+</tr>
+<tr class="even">
+<td><code>window</code></td>
+<td>размеры окна/виртуального экрана, clear, idle, округление, FPS/профайлер</td>
+</tr>
+<tr class="odd">
+<td><code>renderers</code></td>
+<td>renderer или упорядоченная цепочка fallback отдельно для каждой платформы</td>
+</tr>
+<tr class="even">
+<td><code>optimize</code></td>
+<td>speed/size отдельно для каждой платформы</td>
+</tr>
+<tr class="odd">
+<td><code>assets</code></td>
+<td>относительные файлы и glob-шаблоны под assets/</td>
+</tr>
+<tr class="even">
+<td><code>android</code></td>
+<td>application_id, min_sdk, target_sdk, icon, opens, orientation, default_permissions, extra_permissions, signing_certificate_sha256, libs, manifest_overlay, native_files, store_main_library</td>
+</tr>
+<tr class="odd">
+<td><code>apple</code></td>
+<td>bundle_id для Info.plist</td>
+</tr>
+<tr class="even">
+<td><code>defines</code></td>
+<td>свои bool/string-флаги компилятора</td>
+</tr>
+</tbody>
+</table>
+<p><code>android.digital_ink_version</code> подключает заданную версию ML Kit Digital Ink Recognition через общий механизм Android SDK и <code>stores.lock_file</code>. Без магазина сохраняется исходный Main. Языковые модели загружает приложение.</p>
+<p>Если в проекте есть <code>platform/android/shrink.pro</code>, при сборке релиза R8 удаляет неиспользуемые классы с учётом правил проекта и <code>proguard.txt</code> из подключённых AAR. В правилах проекта сохраняйте точки входа из манифеста, JNI и классы, доступные через рефлексию. Отладочная сборка использует D8.</p>
+<p><code>android.store_main_library = true</code> сохраняет <code>lib/&lt;abi&gt;/libmain.so</code> в APK без сжатия, чтобы двоичные обновления могли повторно использовать неизменённые участки библиотеки. По умолчанию библиотека сжимается. Выравнивание и подпись APK выполняются штатно. Сборка AAB использует прежние настройки упаковки.</p>
+<p>Чтобы Android сразу исключал задачу приложения из недавних, добавьте в раздел <code>application</code> файла <code>android.manifest_overlay</code> строку <code>&lt;activity android:name="org.kontur.qet.kengine.Main" android:excludeFromRecents="true" /&gt;</code>. Сборщик дополняет запись основной Activity этим атрибутом один раз. Остальные атрибуты и дочерние элементы основной Activity задаёт сборщик.</p>
+<p>Параметр <code>android.back_navigation = true</code> включает обработку системного жеста «Назад» в основной Activity. Для дополнительных окон, созданных с контекстом приложения, укажите <code>&lt;application android:enableOnBackInvokedCallback="true"&gt;</code> в дополнении к манифесту. Сборщик принимает только значение <code>true</code> и сохраняет запрет на переопределение уже заданных атрибутов.</p>
+<p>Скрипты подключаются автоматически: <code>game.scripts</code> можно не указывать или записать <code>scripts = "auto"</code>. Сборщик генерирует вызов <code>system.scripts()</code>; регистрацию <code>*_script.k</code> выполняет компилятор, поэтому при добавлении файла не нужны фабрика и изменение манифеста. Watch замечает также переименование и удаление файлов.</p>
+<p>Для порядка, отличающегося от стандартного порядка файлов, доступен необязательный список имён без суффикса <code>_script.k</code>:</p>
+<pre class="toml"><code>[game]
+title = &quot;Игра&quot;
+version = &quot;1.0&quot;
+version_code = 1
+script_order = [&quot;project&quot;, &quot;input&quot;, &quot;view&quot;]</code></pre>
+<p>Список передаётся в <code>system.order_scripts(system.scripts(), ...)</code>. <code>script_order</code> содержит до 256 уникальных идентификаторов; пустой список сохраняет стандартный порядок. Имена из списка выполняются первыми; остальные скрипты сохраняют стандартный порядок. Неизвестное имя даёт ошибку при запуске до вызова <code>init</code>. При переименовании или удалении явно указанного скрипта нужно также изменить <code>script_order</code>.</p>
+<p>Сгенерированная функция <code>game_scripts()</code> возвращает <code>list[system.Script] or string</code>; вызывающий код передаёт её результат в <code>system.run</code> через <code>game_scripts()?</code>.</p>
+<p>Прежний непустой массив <code>scripts = ["project_script", "input_script", "view_script"]</code> сохраняет ручной режим: сборщик вызывает эти фабрики в указанном порядке. В нём допускается от 1 до 256 уникальных идентификаторов, а <code>script_order</code> запрещён. Пустой массив <code>scripts</code>, другая строка режима и значения неверного типа дают ошибку.</p>
+<p>Порядок renderer задаётся массивом конкретных имён:</p>
+<pre class="toml"><code>[renderers]
+windows = [&quot;d3d12&quot;, &quot;d3d11&quot;, &quot;gl&quot;, &quot;gl2&quot;]
+android = [&quot;vulkan&quot;, &quot;gles&quot;, &quot;gles2&quot;]
+linux = [&quot;vulkan&quot;, &quot;gl&quot;, &quot;gl2&quot;]</code></pre>
+<p>Массив задаёт точный порядок; отсутствующие backend не добавляются. Пустой массив, повторение, <code>native</code> внутри массива и несовместимые с платформой имена дают ошибку. На Linux можно смешивать Vulkan/GL/GL2; отдельная GLES-цепочка — только <code>["gles", "gles2"]</code>. На Web и Apple в массиве допускается одно имя.</p>
+<p>Прежняя строка <code>"native"</code> означает стандартную цепочку из примера; на Apple — Metal. Строки <code>"gl"</code>, <code>"gles"</code>, <code>"webgl2"</code> сохраняют автоматический переход на GL2/GLES2/WebGL1. Массив <code>["gl"]</code> или <code>["gles"]</code> отключает этот дополнительный fallback. <code>--renderer NAME</code> полностью заменяет цепочку манифеста; <code>--renderer native</code> выбирает стандартную цепочку платформы. Порядок и признаки backend передаются движку как зарезервированные <code>renderer_chain</code> и <code>renderer_&lt;имя&gt;</code> build flags. Они ограничивают встроенные шейдеры и необходимые инструменты. Текущая native поставка C-исполнителей включает все поддержанные renderer своей платформы.</p>
+<p>Android объявляет GLES2, если он есть в цепочке, иначе GLES3 при наличии GLES. Vulkan feature отмечается необязательной; Vulkan-only цепочка не требует GLES. Явный CLI override применяется и к metadata APK.</p>
+<p>Новые настройки окна:</p>
+<pre class="toml"><code>[window]
+# Остальные обязательные поля см. в полном файле.
+max_fps = 0         # дисплей задаёт частоту; 120 задаст потолок 120
+fixed_dt = 0.0      # 0: фактический dt; другое значение передаётся каждому update
+ui_zoom = 1.0       # 0.5..4, исходный масштаб UI
+native_ui = false
+gamepads = false    # true включает опрос контроллеров</code></pre>
+<p><code>max_fps</code> — потолок, а не обещание этой частоты. Event-driven приложение в простое ждёт события. Настройки, которые приложение меняет во время работы, могут заменить исходные значения манифеста.</p>
+<p>Минимальный Android min_sdk — 26 (Android 8.0). Сборка NDK и D8 используют API из min_sdk. target_sdk не ниже min_sdk. Иконка — относительный PNG под assets/. <code>opens</code> содержит расширения без точки; сборщик ставит MIME-типы в VIEW и SEND intent, а также запасные суффиксы для content/file URI без MIME. Типы ZIP/XZ/TAR/TXZ и FreeCAD имеют свои MIME-алиасы. Для непрозрачных URI провайдеров учитываются общие типы документов; окончательная проверка содержимого выполняется приложением. Пустой список убирает файловую ассоциацию. Название пункта «Распаковать» принадлежит файловому менеджеру: стандартного Android EXTRACT intent нет. Java-имя activity принадлежит адаптеру и не зависит от application_id. ID Android/Apple в примере сохраняют прежнюю идентичность QET.</p>
+<p><code>android.default_permissions = false</code> отключает стандартный набор разрешений сборщика: INTERNET, ACCESS_NETWORK_STATE, VIBRATE и POST_NOTIFICATIONS. При отсутствии ключа набор включён. <code>android.extra_permissions</code> добавляет явно указанные разрешения независимо от этой настройки.</p>
+<p><code>android.native_files</code> — необязательный список дополнительных Android ELF-файлов (по умолчанию <code>[]</code>). Он не меняет <code>android.libs</code>: CAD/PDFium продолжают работать по прежней настройке. Например, только в <code>server.manifest</code>:</p>
+<pre class="toml"><code>[android]
+native_files = [
+    &quot;native/plugin/{abi}/libplugin.so&quot;,
+]</code></pre>
+<p>Полная поставка нативного модуля должна перечислять также его зависимости. Сборщик не угадывает зависимости и не добавляет соседние файлы.</p>
+<p>Пути относятся к корню приложения. <code>{abi}</code> означает <code>arm64-v8a</code> или <code>x86_64</code>, <code>{arch}</code> — <code>arm64</code> или <code>x64</code>. Имя <code>lib*.so</code> сохраняется в APK/AAB под <code>lib/&lt;ABI&gt;/</code>; это может быть shared object, PIE или статический исполняемый файл. Абсолютные пути, <code>..</code>, неизвестные подстановки, выход symlink за корень проекта, повторяющиеся имена и конфликт с main/TLS/store SDK отклоняются. До компиляции проверяются ELF64 little-endian, целевая архитектура, границы program headers и выравнивание PT_LOAD от 16 KB. У ELF <code>ET_DYN</code> с PT_INTERP должен быть указан Android <code>/system/bin/linker64</code>. ELF <code>ET_EXEC</code> должен быть статическим, без PT_INTERP и PT_DYNAMIC, с точкой входа в исполняемой части файла. Исходные файлы не изменяются и не strip-ятся.</p>
+<p>Manifest сохраняет <code>extractNativeLibs=true</code>. Файлы сжимаются как обычные native библиотеки APK; Android Installer извлекает их в <code>ApplicationInfo.nativeLibraryDir</code>. Приложение само запускает executable из этого каталога. Сборщик не делает <code>dlopen</code>, не запускает процессы и не помещает executable в writable assets/data directory. Данные вроде SQL/share/tzdata доставляются отдельно обычным механизмом assets.</p>
+<pre class="toml"><code>[defines]
+demo = true
+quality = &quot;mobile&quot;</code></pre>
+<pre class="kontur"><code>when build.demo {
+    // Попадает в эту сборку.
+}
+when build.quality == &quot;mobile&quot; {
+    // Вариант для телефона.
+}</code></pre>
+<p>Значения соответствуют <code>-Ddemo=true -Dquality=mobile</code>; <code>-D</code> из CLI заменяет значение манифеста. Bool пишется без кавычек. os/arch/debug и renderer имеют свои настройки и зарезервированы. Числовые лимиты принадлежат типизированным Config своих подсистем; в <code>[defines]</code> нет неявного превращения чисел в строки.</p>
+<pre class="sh"><code>./build manifest
+./build manifest --check
+./build linux -Ddemo=false -Dquality=desktop
+./build watch</code></pre>
+<p>Watch перечитывает config, собственные флаги и renderer при следующей сборке; явные CLI-настройки сохраняют приоритет. Неизвестный ключ, неправильный тип, опасный путь assets/icon или недопустимое значение дают ошибку.</p>
+<p>Дополнительные разделы:</p>
+<pre class="toml"><code>[resources]
+upload_bytes = 4194304
+uploads = 1
+upload_ms = 2.0
+
+[audio]
+web = &quot;browser&quot;             # либо mixer
+
+[network]
+tls = &quot;auto&quot;                # Android bundle; none отключает поставку
+server = &quot;https://api.example.org&quot; # необязательный базовый адрес
+client = &quot;org.example.tool&quot;        # по умолчанию android.application_id
+
+[stores]
+android = &quot;none&quot;            # google, rustore, huawei, test
+web = &quot;none&quot;                # yandex, facebook, test
+
+[assets.atlas]
+enabled = true
+source = &quot;images&quot;
+output = &quot;generated/atlas&quot;
+max_size = 1024
+padding = 2
+colors = 0                  # без потерь; 2..256 уменьшает палитру</code></pre>
+<p><code>assets.late</code> — массив выбранных относительных файлов/glob: в web они остаются на сервере и исключаются из preload. Всегда поставляется <code>generated/assets.json</code> с именами, размером и SHA-256. Пакуются staged-байты, включая сгенерированные страницы атласа. Пример работы — <a>сервисы</a>. Настройки SDK/locks — <a>stores</a>, сервер/БД — <a>SERVER.md</a>. Неизвестные ключи, неверные лимиты и пути отклоняются до сборки.</p>
+<p>Для конфигурации в <code>main.k</code> укажите <code>network: {tls: "auto", server: "https://api.example.org", client: "org.example.tool"}</code> в <code>config.game</code>. Приложение получает строки <code>build.network_server</code> и <code>build.network_client</code>. Пустой адрес оставляет выбор приложению. Для локальной сборки можно передать <code>-Dnetwork_server=http://127.0.0.1:8080</code>. Проверяйте итоговый адрес через <code>std:appclient</code>, в том числе при переопределении. Ключи в эти публичные поля не записывают. См. <a href="../../../reference/NETWORKING.html">протокол клиента и управление сервером</a>.</p>
+<p>Для эффектов не нужна отдельная регистрация в скрипте:</p>
+<pre class="toml"><code>[effects]
+include = [&quot;flash&quot;, &quot;blur&quot;]
+max_batches = 512
+passes = 8</code></pre>
+<p>Допустимы <code>flash</code>, <code>outline</code>, <code>gray</code>, <code>dissolve</code>, <code>wave</code>, <code>sway</code>, <code>grade</code>, <code>blur</code>, <code>sharp</code>, без повторов. Defaults: 512 пакетов, 8 passes при непустом наборе и 1 pass без эффектов; пределы — 1..8192 и 1..64 соответственно. Provider и бюджет генерируются в <code>game_manifest.k</code>, pipeline подготавливаются до первого кадра. Без набора эффектов приложение не подключает их шейдеры.</p>
+<h2 id="сборка-из-workspace">Сборка из workspace</h2>
+<p><code>kontur build projects/wm-editor-desktop --os windows</code> собирает приложение из текущих исходников. <code>kontur run projects/wm-editor-desktop -- аргументы</code> запускает сборку для хоста. Для дополнительного манифеста используйте <code>--manifest</code>. Путь <code>--out</code> считается от рабочей папки вызывающего процесса.</p>
+<p>Обычному приложению достаточно манифеста. При наличии <code>build.k</code> CLI запускает его на хосте до упаковки. После имени файла идут ОС цели, архитектура, абсолютный каталог результата, путь к выбранному манифесту и путь к запущенному CLI. Рабочая папка рецепта — каталог проекта. В <code>KONTUR_PROJECT_PREPARE</code> можно записать манифест для конкретной сборки и дополнительные ресурсы. При ошибке рецепта упаковка останавливается. Сгенерированная конфигурация приложения хранится в <code>.build/generated</code>.</p>
+<p>Если проект самостоятельно упаковывает все цели, он задаёт <code>[project]</code>, <code>recipe = "custom"</code> и цель по умолчанию <code>target = "android"</code>, как K Desktop. Для отдельных целей используется <code>custom_targets</code>, как в AnyBridge. Настольный рецепт записывает относительный путь к программе в <code>executable.txt</code> внутри <code>KONTUR_PROJECT_PREPARE</code> для команды <code>kontur run</code>.</p>
+</main></body></html>

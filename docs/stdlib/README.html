@@ -1,0 +1,387 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Стандартная библиотека · Контур</title><link rel="stylesheet" href="../reference.css"></head><body id="top"><header><nav><a href="../index.html#top">Kontur</a><a href="../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<h1 id="стандартная-библиотека">Стандартная библиотека</h1>
+<details><summary>На этой странице</summary><ul><li><a href="#владение-и-границы-данных">Владение и границы данных</a></li><li><a href="#бинарные-числа">Бинарные числа</a></li><li><a href="#типизированные-бинарные-сообщения">Типизированные бинарные сообщения</a></li><li><a href="#очередь-с-приоритетом">Очередь с приоритетом</a></li><li><a href="#url-и-glob">URL и glob</a></li><li><a href="#csv-и-tsv">CSV и TSV</a></li><li><a href="#аргументы-командной-строки">Аргументы командной строки</a></li><li><a href="#календарь-rfc3339-и-iso8601">Календарь, RFC3339 и ISO8601</a></li><li><a href="#tar-и-xml">TAR и XML</a></li><li><a href="#cbor">CBOR</a></li><li><a href="#json-по-частям">JSON по частям</a></li><li><a href="#markdown-в-html">Markdown в HTML</a></li><li><a href="#проверки-стандартной-библиотеки">Проверки стандартной библиотеки</a></li><li><a href="#байтовые-кодеки-и-sha-256">Байтовые кодеки и SHA-256</a></li><li><a href="#файлы">Файлы</a></li><li><a href="#дочерние-процессы">Дочерние процессы</a></li></ul></details>
+<p>Исходники пакетов находятся в разделе стандартной библиотеки <a>kontur.c</a>. Пакеты подключаются через <code>import "std:binary"</code>. Посмотреть исходник отдельного пакета можно командой <code>./lang/kontur self file std/binary.k</code>.</p>
+<p>Основная логика бинарных и текстовых форматов, очередей, URL/glob, потокового SHA-256, файловых операций и управления процессами написана на Kontur. В C-runtime остаются платформенные вызовы и низкоуровневые примитивы; C++ не требуется. Встроенные <code>fmt</code>, <code>temp</code>, <code>thread</code>, <code>task</code>, <code>json</code>, <code>embed</code>, <code>reflect</code> и <code>build</code> обслуживаются компилятором отдельно.</p>
+<table>
+<thead>
+<tr class="header">
+<th>пакет</th>
+<th>API и контракт</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="../reference/DATABASE.html"><code>std:db</code></a></td>
+<td>Типизированные таблицы в ОЗУ или бинарном файле, кэш, транзакции, индексы, резервные копии</td>
+</tr>
+<tr class="even">
+<td><a href="../reference/DATABASE.html#monitoring"><code>std:dbadmin</code></a></td>
+<td>Аутентифицированный доступ к метаданным через отдельный локальный порт</td>
+</tr>
+<tr class="odd">
+<td><code>std:binary</code></td>
+<td>Числа в little-endian и big-endian, <code>encode</code> и <code>decode</code> для хранения структур, <code>encode_compact</code> и <code>decode_compact</code> для компактных данных</td>
+</tr>
+<tr class="even">
+<td><code>std:iter</code></td>
+<td><code>filled(count, value)</code> заполняет список для плотных индексов. <code>sum(xs)</code> складывает его элементы</td>
+</tr>
+<tr class="odd">
+<td><code>std:heap</code></td>
+<td><code>build</code>, <code>push</code>, <code>pop</code>, <code>is_valid</code> над обычным <code>list[T]</code></td>
+</tr>
+<tr class="even">
+<td><code>std:url</code></td>
+<td>URL и относительные ссылки: <code>parse</code>, <code>compose</code>, <code>query_parse</code>, <code>query_encode</code>; байтовые percent-кодеки</td>
+</tr>
+<tr class="odd">
+<td><code>std:csv</code></td>
+<td>Ограниченные CSV/TSV: <code>parse</code>, <code>encode</code>, кавычки и многострочные поля</td>
+</tr>
+<tr class="even">
+<td><code>std:args</code></td>
+<td>Схема <code>Spec</code>, типы <code>Bool/String/Int</code>, <code>parse</code>, повторения, позиционные аргументы, <code>usage</code></td>
+</tr>
+<tr class="odd">
+<td><code>std:datetime</code></td>
+<td>RFC3339 и календарное подмножество ISO8601, наносекунды, фиксированные UTC-смещения и Unix-время</td>
+</tr>
+<tr class="even">
+<td><code>std:tar</code></td>
+<td>USTAR/v7: <code>read</code>, <code>write</code>, <code>extract</code>, <code>safe_name</code>; <a href="../stdlib/TAR.html">подробный контракт</a></td>
+</tr>
+<tr class="odd">
+<td><code>std:xml</code></td>
+<td>Ограниченное дерево UTF-8 XML 1.0, точная запись неизменённых частей и редактирование; <a href="../stdlib/XML.html">подробный контракт</a></td>
+</tr>
+<tr class="even">
+<td><code>std:cbor</code></td>
+<td>Типизированный <code>Value</code>, <code>encode</code>, <code>decode</code>, детерминированный режим RFC8949</td>
+</tr>
+<tr class="odd">
+<td><code>std:jsonstream</code></td>
+<td>Инкрементальные SAX-события JSON: <code>create</code>, <code>feed</code>, <code>next</code>, <code>finish</code></td>
+</tr>
+<tr class="even">
+<td><code>std:markdown</code></td>
+<td><code>render</code>, <code>inline</code>: ограниченное подмножество Markdown в HTML с экранированием</td>
+</tr>
+<tr class="odd">
+<td><code>std:glob</code></td>
+<td><code>match</code>, <code>match_segment</code>; <code>*</code>, <code>?</code>, <code>[a-z]</code>, <code>[!a-z]</code>, <code>**</code></td>
+</tr>
+<tr class="even">
+<td><code>std:crypto</code></td>
+<td>SHA-256, потоковое состояние и файл; SHA-1/MD5, HMAC/PBKDF2, hex, Base64 и Base64url, системные случайные байты</td>
+</tr>
+<tr class="odd">
+<td><code>std:strings</code></td>
+<td>Поиск, части строк, регистр, числа, строгая <code>valid_utf8</code></td>
+</tr>
+<tr class="even">
+<td><code>std:reflect</code></td>
+<td>Контракт встроенных постоянных описаний <code>fields</code>, <code>name</code>, <code>size</code>, <code>align</code></td>
+</tr>
+<tr class="odd">
+<td><code>std:os</code></td>
+<td>Владеющий <code>File</code>, потоковое и ограниченное чтение, атомарная запись/копирование, пути и окружение</td>
+</tr>
+<tr class="even">
+<td><code>std:process</code></td>
+<td>Типизированный <code>Handle</code>, <code>start</code>, <code>poll</code>, <code>wait</code>, <code>signal</code>, <code>close</code></td>
+</tr>
+<tr class="odd">
+<td><code>std:sort</code>, <code>std:rand</code>, <code>std:math</code>, <code>std:time</code></td>
+<td>Сортировки, PCG32, математика и время</td>
+</tr>
+<tr class="even">
+<td><code>std:net</code>, <code>std:db</code>, <code>std:regex</code>, <code>std:zip</code>, <code>std:xz</code></td>
+<td>Сеть, базы данных, регулярные выражения и архивы</td>
+</tr>
+<tr class="odd">
+<td><code>std:http</code></td>
+<td>Запросы с общими настройками, JSON, маршруты и сервер. <a href="../reference/NETWORKING.html#маршруты-и-json">Пример</a></td>
+</tr>
+<tr class="even">
+<td><code>std:rpc</code></td>
+<td><code>dial</code>, <code>listen</code>, <code>accept</code> и <code>close</code>. Для потока значений есть <code>send</code> и <code>recv</code>, для вызовов <code>request</code> и <code>reply</code>, для готовых байтов — <code>request_bytes</code>, <code>payload</code> и <code>reply_bytes</code>. <a href="../reference/NETWORKING.html#rpc-поверх-tcp">Формат и пример</a></td>
+</tr>
+</tbody>
+</table>
+<p>HTTP и WebSocket описаны в <a href="../reference/NETWORKING.html">руководстве по сети</a>. Полное руководство с исполняемыми примерами — <a href="../index.html#top">lang/docs/index.html</a>, его исходник — <a href="../index.html#top">lang/docs/doc.md</a>. Новые парсеры не требуют C++ или внешних программ.</p>
+<h2 id="владение-и-границы-данных">Владение и границы данных</h2>
+<p>У <code>string</code> и <code>&amp;string</code> длина и индексы измеряются в байтах. Срез может проходить внутри кодовой точки UTF-8. Если значение нужно сохранить дольше источника, сделайте <code>.clone()</code> в месте, где решаете его сохранить.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Задача</th>
+<th>Результат и срок жизни</th>
+<th>Границы и ошибки</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>strings.index</code>, <code>last_index</code></td>
+<td>Смещение первого байта совпадения</td>
+<td><code>none</code>, когда совпадений нет</td>
+</tr>
+<tr class="even">
+<td><code>strings.trim</code>, <code>each_split</code>, <code>each_field</code>, <code>each_line</code></td>
+<td>Заимствованные части исходной строки</td>
+<td>Итератор возвращает <code>none</code> в конце. Пробелы для <code>trim</code> и <code>each_field</code> — пробел, табуляция, CR и LF</td>
+</tr>
+<tr class="odd">
+<td><code>strings.split</code>, <code>fields</code>, <code>lines</code></td>
+<td>Сохранённый <code>list[string]</code> владеет строками</td>
+<td>Для однопроходной обработки достаточно цикла по исходной строке</td>
+</tr>
+<tr class="even">
+<td><code>regex.find</code></td>
+<td><code>Match</code> владеет текстом и группами</td>
+<td><code>start..end</code> в байтах, правая граница исключена. При отсутствии совпадения возвращается <code>none</code></td>
+</tr>
+<tr class="odd">
+<td><code>xml.parse</code>, <code>xml.text</code>, <code>xml.attr</code></td>
+<td><code>Doc</code> хранит документ, <code>text</code> возвращает вид на его диапазон, <code>attr</code> может вернуть вид на запасную строку</td>
+<td>Разбор возвращает <code>Doc or string</code>, отсутствующий атрибут даёт запасное значение</td>
+</tr>
+<tr class="even">
+<td><code>json.decode(text, *out)</code></td>
+<td>Значение обновляется в переданном объекте</td>
+<td><code>void or string</code>. При ошибке ранние поля могут быть уже записаны</td>
+</tr>
+<tr class="odd">
+<td><code>jsonstream.feed</code>, <code>next</code></td>
+<td>Читатель копирует часть в свой буфер, текст события принадлежит событию</td>
+<td><code>max_chunk</code> ограничивает длину части, <code>max_token</code> — байты токена, для строки после раскодирования</td>
+</tr>
+<tr class="even">
+<td><code>rpc.payload</code></td>
+<td>Вид на байты вызова без кода операции</td>
+<td>Использовать до <code>reply</code>, <code>reply_bytes</code> или <code>reject</code>, которые забирают вызов</td>
+</tr>
+</tbody>
+</table>
+<p>Если неудачное чтение JSON должно оставить настройки без изменений, разберите документ в копию и присвойте результат только после успеха. Копия также сохраняет текущие значения полей, отсутствующих в документе. Если они должны сбрасываться к значениям по умолчанию, начните с <code>candidate: Settings</code>. <a>Пример с проверкой отказа</a>.</p>
+<pre class="k"><code>fun update(text: &amp;string, settings: *Settings) -&gt; void or string {
+    candidate := settings.clone()
+    json.decode(text, *candidate)?
+    settings = candidate
+    return ok
+}</code></pre>
+<h2 id="бинарные-числа">Бинарные числа</h2>
+<p><code>read_u8(data, at) -&gt; u8 or string</code> и <code>write_u8(*out, value)</code> работают с одним байтом. Для <code>u16</code>, <code>u32</code>, <code>u64</code>, <code>i32</code>, <code>f32</code> и <code>f64</code> есть пары <code>read_TYPE_le</code> / <code>write_TYPE_le</code> и <code>read_TYPE_be</code> / <code>write_TYPE_be</code>. <code>at</code> — смещение в байтах; отрицательное смещение или выход за границу возвращает ошибку до чтения. Запись добавляет точное представление числа; нули и байты выше 127 сохраняются. Float записывается через битовое представление, а не преобразуется в целое.</p>
+<h2 id="типизированные-бинарные-сообщения">Типизированные бинарные сообщения</h2>
+<pre class="kontur"><code>import &quot;std:binary&quot;
+
+struct Move {
+    tick: u32
+    x, y: f32
+}
+
+fun round_trip(move: &amp;Move) -&gt; Move or string {
+    bytes := binary.encode(move)
+    decoded: Move
+    binary.decode(bytes, *decoded)?
+    return ok decoded
+}</code></pre>
+<p><code>binary.encode(value) -&gt; string</code> возвращает двоичное содержимое. Компилятор выводит тип из аргумента и создаёт код для его полей. <code>binary.decode(bytes, &amp;value) -&gt; void or string</code> читает ровно одно значение и заменяет назначение после проверки всего буфера. Оно сохраняет прежнее значение при ошибке. Для коллекций и скопированных строк действует суммарный бюджет выделения памяти, по умолчанию 512 МиБ. Его можно задать в байтах через <code>max_alloc:</code>. Декодер ограничивает вложенность составных значений 128 уровнями.</p>
+<p>Формат использует тип назначения как схему. Отправитель и получатель согласуют типы полей, порядок объявления и версию сообщения. В прикладном коде достаточно <code>rpc.send</code> и <code>rpc.recv</code>. Заголовок и границы каждого сообщения ведёт <code>std:rpc</code>. <code>binary.encode</code> возвращает только тело для хранения или своего формата файла.</p>
+<p>В <a href="../reference/NETWORKING.html#rpc-поверх-tcp">типизированном RPC</a> передавайте структуру в <code>rpc.request</code> напрямую. Библиотека сама применит компактный кодек один раз. Для операции с готовым буфером используйте <a href="../reference/NETWORKING.html#готовые-байты"><code>rpc.request_bytes</code></a>, <code>rpc.payload</code> и <code>rpc.reply_bytes</code>. В этом случае границы буфера заданы длиной кадра.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Тип</th>
+<th>Запись</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>u8</code>…<code>u64</code>, <code>i8</code>…<code>i64</code>, <code>rune</code></td>
+<td>Число указанной ширины в little-endian. Для знаковых используется дополнительный код</td>
+</tr>
+<tr class="even">
+<td><code>int</code></td>
+<td>ZigZag поверх unsigned LEB128, от 1 до 10 байт</td>
+</tr>
+<tr class="odd">
+<td><code>f16</code>, <code>f32</code>, <code>f64</code></td>
+<td>Биты IEEE 754 в little-endian</td>
+</tr>
+<tr class="even">
+<td><code>bool</code>, <code>T?</code></td>
+<td>Байт <code>0</code> или <code>1</code>. У <code>T?</code> за <code>1</code> следует значение</td>
+</tr>
+<tr class="odd">
+<td><code>enum</code>, <code>set[E]</code></td>
+<td>Индекс варианта с нуля или маска множества в unsigned LEB128</td>
+</tr>
+<tr class="even">
+<td><code>string</code></td>
+<td>Длина в unsigned LEB128 и столько же байт, включая NUL и произвольные двоичные данные</td>
+</tr>
+<tr class="odd">
+<td><code>list[T]</code>, <code>T[N]</code></td>
+<td>Элементы по порядку. У списка перед ними количество в unsigned LEB128</td>
+</tr>
+<tr class="even">
+<td><code>map[string, T]</code></td>
+<td>Количество, затем пары ключ–значение в порядке обхода карты</td>
+</tr>
+<tr class="odd">
+<td>Структура, кортеж</td>
+<td>Поля в порядке объявления. Пустая структура занимает один нулевой байт</td>
+</tr>
+</tbody>
+</table>
+<p>Числа LEB128 записываются в кратчайшей форме. Чтение отвергает неверные значения флагов и перечислений, дубликаты ключей, неполный буфер и лишние байты. Поддерживаются обычные структуры, у которых вызывающий пакет видит все поля. Структуры с C-раскладкой, <code>@packed</code>, деструкторами или привязкой к арене, указатели, <code>soa</code> и SIMD требуют отдельного представления. При записи можно передать заимствованную строку или срез списка. Для чтения нужно собственное значение.</p>
+<h3 id="массивы-структур">Массивы структур</h3>
+<p>Список точек <code>struct Point { x, y, z: f32 }</code> занимает 12 байт на точку и префикс длины. На little-endian компилятор проверяет смещения, размеры полей и отсутствие выравнивающих промежутков при сборке. Если все байты совпадают с форматом <code>binary</code>, он читает или записывает блок целиком. Отдельные аннотации не нужны. Для <code>struct Row { tag: u8, id: u32 }</code> промежуток между полями остаётся только в памяти. В файл уходит 5 байт на запись. Проверки флагов, лимита вложенности, длины входа и <code>max_alloc</code> сохраняются. При переменной ширине значений используется обычный кодек.</p>
+<h3 id="компактные-f32-и-f64">Компактные <code>f32</code> и <code>f64</code></h3>
+<p><code>binary.encode_compact(value)</code> и <code>binary.decode_compact(bytes, *value)</code> используют ту же схему с переменной шириной у <code>f32</code> и <code>f64</code>. Биты, включая минус ноль, бесконечности и содержимое NaN, сохраняются. Для существующих данных с фиксированной шириной используйте <code>binary.encode</code> и <code>binary.decode</code>.</p>
+<table>
+<thead>
+<tr class="header">
+<th style="text-align: right;">Первый байт</th>
+<th>Остаток поля</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;"><code>0</code>…<code>127</code></td>
+<td>Сам байт хранит целое от −64 до 63 через ZigZag</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;"><code>128</code></td>
+<td>Минус ноль</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;"><code>128 + n</code></td>
+<td><code>n</code> старших байтов IEEE 754 в little-endian, младшие байты восстановятся нулями</td>
+</tr>
+</tbody>
+</table>
+<p>Для последнего случая <code>n</code> от 1 до 4 у <code>f32</code> и от 1 до 8 у <code>f64</code>. Младший байт переданного остатка должен быть ненулевым. Например, <code>f64(0)</code> и <code>f64(-1)</code> занимают по одному байту, <code>f64(1.25)</code> — три, <code>f64(0.1)</code> — девять. Выбор режима зависит от значений и от того, что важнее в приложении, размер или скорость упаковки. Остальные типы, включая <code>f16</code>, используют общую раскладку.</p>
+<p><a href="../reference/NETWORKING.html#типизированный-tcp">Типизированный TCP</a> · <a>Замеры против Protobuf и JSON</a></p>
+<h2 id="очередь-с-приоритетом">Очередь с приоритетом</h2>
+<p>Компаратор имеет тип <code>fun(&amp;T, &amp;T) -&gt; bool</code> и отвечает, какой элемент нужно извлечь раньше. Для минимального первым используют <code>a &lt; b</code>, для максимального — <code>a &gt; b</code>. Сравнение должно быть строгим и согласованным.</p>
+<ul>
+<li><code>build(*items, less)</code> перестраивает список за O(n).</li>
+<li><code>push(*items, value, less)</code> перемещает значение в очередь за O(log n), кроме возможного роста списка.</li>
+<li><code>pop(*items, less) -&gt; T?</code> перемещает первый элемент наружу за O(log n); для пустого списка возвращает <code>none</code>.</li>
+<li><code>is_valid(items, less)</code> проверяет порядок за O(n).</li>
+</ul>
+<p>Равные элементы не сохраняют исходный порядок. После прямого изменения элементов списка вызывают <code>build</code> снова. Список можно заранее <code>reserve</code>.</p>
+<h2 id="url-и-glob">URL и glob</h2>
+<p><code>url.encode_component</code> оставляет буквы ASCII, цифры и <code>-_.~</code>, остальные байты кодирует как <code>%HH</code>. <code>encode_path</code> дополнительно сохраняет <code>/</code>; готовые percent-escape последовательности кодируются заново. Передавайте исходную строку. <code>decode_percent(text, plus_as_space: false)</code> отвергает неполные и неправильные escape, а <code>+</code> заменяет пробелом только при явном <code>true</code>. Декодер возвращает байты, включая NUL; он не нормализует путь и не проверяет допустимость схемы URL. Для текста доступна <code>strings.valid_utf8</code>.</p>
+<p><code>url.parse(text, max_input: 1048576) -&gt; Url or string</code> разбирает абсолютный URL или относительную ссылку. <code>Url</code> хранит исходные закодированные <code>scheme</code>, <code>userinfo</code>, <code>host</code>, <code>port</code>, <code>path</code>, <code>query</code>, <code>fragment</code>; <code>host</code> не включает скобки IPv6, их отмечает <code>ipv6</code>. Флаги <code>has_authority</code>, <code>has_userinfo</code>, <code>has_port</code>, <code>has_query</code>, <code>has_fragment</code> отличают отсутствие части от пустой части. <code>compose(value, max_output: 1048576) -&gt; string or string</code> проверяет структуру и возвращает URL без нормализации регистра, пути или escape. Присваивание <code>path: "a?b"</code> не может незаметно превратиться в query: такая несогласованная структура возвращает ошибку.</p>
+<p>Парсер проверяет percent-escape, десятичный порт <code>0..65535</code>, скобки и синтаксис IPv6, в том числе хвост IPv4. Пустой порт допустим по RFC3986. Сырые пробелы, управляющие байты и обратная косая черта запрещены. Зоны IPv6 и IPvFuture явно не поддержаны. Не-ASCII байты сохраняются без автоматического IDNA или проверки UTF-8. Выбор схемы, требования HTTP к host и проверка пути после декодирования остаются контрактом вызывающего кода.</p>
+<p><code>query_parse(text, form: false, max_input: 1048576, max_pairs: 10000, max_component: 262144) -&gt; list[Pair] or string</code> сохраняет порядок, повторы, пустые ключи и пустые сегменты. <code>Pair</code> содержит <code>key</code>, <code>value</code>, <code>has_equals</code>: <code>a</code> отличается от <code>a=</code>. Разделитель — только <code>&amp;</code>; <code>;</code> остаётся данными. <code>query_encode(pairs, form: false, max_output: 1048576)</code> кодирует исходные байты; <code>+</code> означает пробел только при <code>form: true</code>, в обычном режиме это буквальный плюс. Декодированные части могут содержать NUL и невалидный UTF-8. Пустая строка разбирается в пустой список; одиночная пустая пара без <code>=</code> тоже кодируется пустой строкой. Все лимиты URL/query положительные.</p>
+<p><code>glob.match(pattern, path, case_sensitive: true, char_classes: true)</code> разделяет путь по <code>/</code>. <code>*</code> и <code>?</code> остаются внутри сегмента; отдельный сегмент <code>**</code> совпадает с нулём или несколькими сегментами. <code>match_segment</code> проверяет один компонент. Поддержаны диапазоны и отрицание <code>[!a-z]</code> / <code>[^a-z]</code>; незакрытая <code>[</code> считается обычным символом. При <code>char_classes: false</code> скобки сопоставляются буквально. Сопоставление работает с символами Unicode и не читает файловую систему.</p>
+<h2 id="csv-и-tsv">CSV и TSV</h2>
+<p><code>csv.parse(text, separator: ',', max_input: 16777216, max_rows: 100000, max_cells: 1000000, max_cell: 1048576) -&gt; list[list[string]] or string</code> сохраняет байты полей, включая NUL, пробелы и переводы строк в кавычках. Разделитель — один байт; для TSV передают <code>separator: '\t'</code>. Кавычка внутри поля записывается как <code>""</code>. Между записями допустимы CRLF, LF или CR; обрезанное поле в кавычках, кавычка в обычном поле и текст после закрывающей кавычки возвращают ошибку с байтовым смещением. Заголовок и типы не выводятся автоматически, пробелы не удаляются.</p>
+<p>Пустой вход даёт <code>[]</code>. Пустая запись — <code>[]</code> внутри списка записей, а поле <code>""</code> — запись с одним пустым значением. Завершающий перевод строки не создаёт лишней записи. <code>csv.encode(rows, separator: ',', max_output: 16777216) -&gt; string or string</code> использует CRLF и минимальные кавычки; одиночное пустое поле заключает в кавычки, сохраняя это различие. Лимиты положительные, <code>max_cells</code> считает все поля документа, <code>max_cell</code> — байты одного поля. Кавычка, CR, LF и NUL не могут служить разделителем.</p>
+<h2 id="аргументы-командной-строки">Аргументы командной строки</h2>
+<p><code>args.option(name, kind: Kind.String, required: false, repeated: false, help: "")</code> и <code>args.positional(name, kind: Kind.String, required: true, repeated: false, help: "")</code> создают <code>Spec</code>. Типы — <code>Kind.Bool</code>, <code>Kind.String</code>, <code>Kind.Int</code>; позиционный bool запрещён. Имена начинаются с ASCII-буквы, далее разрешены буквы, цифры, <code>_</code> и <code>-</code>. Имена схемы не повторяются. Обязательные позиционные аргументы идут перед необязательными; повторяемый позиционный — последний.</p>
+<p><code>args.parse(argv, specs, max_args: 4096, max_bytes: 1048576) -&gt; Parsed or string</code> получает аргументы <strong>без имени программы</strong>. Поддержаны <code>--name=value</code>, <code>--name value</code> и <code>--</code> для окончания опций. Bool принимает <code>--flag</code>, <code>--flag=true</code>, <code>--flag=false</code> и не забирает следующий аргумент. Значение, начинающееся с <code>--</code>, передают через <code>=</code>. Коротких опций и сокращения имён нет; <code>-</code> считается позиционным. Отрицательный позиционный <code>Int</code> допустим до <code>--</code>, остальной текст с начальным <code>-</code> требует <code>--</code>.</p>
+<p>Неизвестная опция, отсутствующее значение/обязательный аргумент, повтор неповторяемого аргумента, NUL или переполнение <code>int</code> — явная ошибка. <code>get_bool</code>, <code>get_int</code>, <code>get_string</code> возвращают <code>T?</code> и первое значение; отсутствующее имя или другой тип дают <code>none</code>. <code>get_all</code> возвращает все текстовые значения по порядку, <code>has</code> проверяет присутствие. <code>Parsed.values</code> хранит <code>Value{name, kind, text, boolean, integer}</code> в порядке входа. <code>usage(program, specs) -&gt; string or string</code> использует ту же проверку схемы. Схема ограничена 256 записями; лимиты аргументов положительные. Shell, подстановка переменных и response-файлы не вызываются.</p>
+<h2 id="календарь-rfc3339-и-iso8601">Календарь, RFC3339 и ISO8601</h2>
+<p><code>datetime.DateTime</code> содержит <code>year</code>, <code>month</code>, <code>day</code>, <code>hour</code>, <code>minute</code>, <code>second</code>, <code>nanosecond</code>, <code>offset_minutes</code>, <code>has_offset</code>, <code>offset_unknown</code>. Используется григорианский календарь лет <code>0001..9999</code>. <code>validate</code>, <code>leap_year</code> и <code>days_in_month</code> проверяют календарные границы; наносекунды — <code>0..999999999</code>, смещение — <code>-1439..1439</code> минут.</p>
+<p><code>parse_rfc3339(text)</code> требует <code>YYYY-MM-DD[Tt]HH:MM:SS[.дробь]</code> и <code>Z/z</code> либо <code>±HH:MM</code>. Дробь содержит от одной до девяти цифр; лишние цифры не округляются, а отвергаются. <code>parse_iso8601</code> дополнительно принимает отдельную календарную дату, пробел вместо <code>T</code>, время <code>HH:MM</code>, десятичную запятую в дробных секундах и смещения <code>±HH</code>, <code>±HHMM</code>. Недельные, порядковые и слитные даты, <code>24:00</code>, високосные секунды и именованные часовые пояса не поддержаны.</p>
+<p><code>format_iso8601</code> выводит <code>T</code>, секунды, дробь без конечных нулей и смещение с двоеточием; отдельная дата становится полуночью без смещения. <code>format_date</code> выводит только дату. <code>format_rfc3339</code> требует <code>has_offset</code>. <code>unix_seconds(value)</code> возвращает целые секунды от 1970-01-01 UTC, <code>from_unix(seconds, nanosecond: 0, offset_minutes: 0)</code> создаёт время в заданном фиксированном смещении. Все разборы, форматы и преобразования возвращают <code>T or string</code>. Дробь остаётся отдельным полем: <code>1969-12-31T23:59:59.5Z</code> имеет секунды <code>-1</code> и наносекунды <code>500000000</code>.</p>
+<p>Отсутствующее смещение сохраняется и запрещает преобразование в Unix-время. RFC3339 <code>-00:00</code> сохраняется через <code>offset_unknown</code>: по RFC время UTC известно, а местное смещение неизвестно, поэтому Unix-преобразование допустимо как UTC. Автоматического определения локальной зоны и переходов летнего времени нет.</p>
+<h2 id="tar-и-xml">TAR и XML</h2>
+<p><code>tar.read</code>, <code>tar.write</code>, <code>tar.extract</code> работают с несжатыми USTAR/v7 и точными байтами записей. Запись детерминирована; метаданные задаются явно. Имена проверяются как переносимые относительные пути, повторения и конфликты файл/каталог отвергаются. Ссылки, устройства, sparse, GNU/PAX и base-256 отвергаются. По умолчанию: архив и суммарные данные до 64 МиБ, одна запись до 16 МиБ, 4096 записей, имя до 255 байт. Пакет возвращает байты и не создаёт файлы. <a href="../stdlib/TAR.html">Полный контракт и ограничения путей</a>.</p>
+<p><code>xml.parse</code> создаёт дерево UTF-8 XML 1.0; <code>xml.write</code> точно восстанавливает неизменённое написание, включая BOM, кавычки, порядок атрибутов, пробелы, entity, комментарии, CDATA и PI. <code>attr</code>, <code>child</code>, <code>node_text</code>, <code>set_attr</code>, <code>set_text</code>, <code>append_element</code> и другие помощники читают/меняют дерево с обновлением лексических кэшей. Декодированные значения нормализуются по XML; разрешены только стандартные и числовые ссылки. DTD, внешние/custom entity, XML 1.1 и другие кодировки отвергаются. Имена с двоеточием и <code>xmlns</code> сохраняются лексически, без разрешения URI пространств имён. По умолчанию: 64 МиБ входа и декодированного текста, 2 млн узлов и атрибутов, глубина 256, 1 млн entity-ссылок. Лимиты относятся к разбору; редактирование ожидает допустимые имена, символы и индексы. <a href="../stdlib/XML.html">Полный API дерева и снимков</a>.</p>
+<h2 id="cbor">CBOR</h2>
+<p><code>cbor.Value</code> — union вариантов <code>Unsigned{value: u64}</code>, <code>Negative{value: u64}</code>, <code>Bytes{value: string}</code>, <code>Text{value: string}</code>, <code>Array{items: list[Value]}</code>, <code>Map{items: list[Entry]}</code>, <code>Bool{value: bool}</code>, <code>Null{}</code>, <code>Float{value: f64}</code>. <code>Entry</code> содержит <code>key: Value</code> и <code>value: Value</code>; CBOR map допускает ключи любых поддержанных типов. <code>Negative.value</code> означает <code>-1-value</code>, сохраняя полный диапазон CBOR без преобразования через float. <code>integer(int)</code> создаёт значение, <code>as_integer(value) -&gt; int or string</code> проверяет диапазон <code>int</code>.</p>
+<p><code>encode(value, canonical: false, max_depth: 128, max_items: 1048576, max_bytes: 16777216)</code> и <code>decode(data, те же параметры)</code> возвращают <code>string or string</code> / <code>Value or string</code>. Требуется ровно одно полное значение; последовательность оформляют внешним массивом. <code>Text</code> проверяется как UTF-8, <code>Bytes</code> сохраняет произвольные байты. Поддержаны определённые длины; неопределённые длины, теги, undefined и прочие simple values отвергаются.</p>
+<p><code>canonical: true</code> задаёт core deterministic encoding RFC8949: кратчайшие числовые аргументы и float, единый NaN <code>f97e00</code>, лексикографическая сортировка закодированных ключей <strong>по байтам</strong>, без первичного сравнения длины. Повторные закодированные ключи запрещены; декодер проверяет эти правила. Обычный режим сохраняет порядок и повторы map, float записывает как f64. Модель не хранит исходную ширину float и payload NaN. Глубина — <code>1..256</code>, лимиты положительные; <code>max_items</code> включает контейнеры, ключи и скаляры, <code>max_bytes</code> ограничивает вход или результат.</p>
+<h2 id="json-по-частям">JSON по частям</h2>
+<p><code>jsonstream.create(max_depth: 128, max_token: 1048576, max_chunk: 65536)</code> возвращает <code>Reader or string</code>. Вызовите <code>feed(*reader, chunk)</code>, затем <code>next(*reader)</code> до <code>Kind.NeedInput</code>; после последней части вызовите <code>finish(*reader)</code> и продолжайте <code>next</code> до <code>Kind.End</code>. Это SAX-разбор без дерева и очереди всех токенов. В памяти остаются текущая часть, стек и один токен; <code>depth</code> и <code>buffered_bytes</code> показывают состояние.</p>
+<p><code>Event</code> имеет <code>kind</code>, <code>text</code>, <code>boolean</code>. Виды: <code>ObjectStart/ObjectEnd</code>, <code>ArrayStart/ArrayEnd</code>, <code>Key</code>, <code>String</code>, <code>Number</code>, <code>Bool</code>, <code>Null</code>, <code>NeedInput</code>, <code>End</code>. Для Key/String текст раскодирован; для Number это точная исходная лексема, включая большие целые, без промежуточного f64. Проверяются UTF-8, escape, пары суррогатов и вся грамматика, даже если событие не нужно приложению. Следует дойти до <code>End</code>, чтобы проверить суффикс документа.</p>
+<p><code>feed</code>, <code>finish</code> возвращают <code>void or string</code>, <code>next</code> — <code>Event or string</code>. Повторная подача до чтения прошлой части и подача после <code>finish</code> запрещены; <code>finish</code> идемпотентен. Ошибка разбора сохраняется для последующих вызовов. Все лимиты положительные, глубина до 4096; ограничения части и токена считают байты. Escaped NUL допустим в строке, сырой NUL запрещён грамматикой. Части из <code>os.read</code> могут разрезать UTF-8 или escape в любом месте. После <code>NeedInput</code> следующий <code>feed</code> использует свободную ёмкость предыдущего буфера. <code>buffered_bytes</code> считает непрочитанный остаток и длину незаконченного токена. Даже при нулевом результате у читателя могут оставаться выделенная ёмкость строки и стек вложенности.</p>
+<h2 id="markdown-в-html">Markdown в HTML</h2>
+<p><code>markdown.render(text, max_input: 16777216, max_output: 67108864, max_depth: 64)</code> возвращает блочный HTML, <code>inline</code> с теми же параметрами — HTML без обёртки. Обе операции дают <code>string or string</code>, проверяют UTF-8 и положительные лимиты; глубина — <code>1..128</code>, <code>max_input</code> — не больше 256 МиБ. Блочный вывод завершается переводом строки.</p>
+<p>Поддержаны ATX/setext-заголовки, абзацы, мягкие/жёсткие переносы, fenced/indented code, inline code, emphasis/strong, вложенные обычные и нумерованные списки, цитаты, горизонтальные линии и inline-ссылки/картинки с необязательным title. Это ограниченное подмножество CommonMark: reference links, entity, autolink, таблицы GFM и полный алгоритм разделителей не поддержаны. Сырой HTML всегда экранируется; entity-синтаксис остаётся текстом (<code>&amp;amp;</code> превращается в <code>&amp;amp;amp;</code>), NUL заменяется на U+FFFD.</p>
+<p>Допустимы относительные, HTTP/HTTPS URL, для ссылок также <code>mailto</code>. ASCII-управляющие символы, ASCII-пробелы и прочие схемы назначения отвергаются: вместо опасной ссылки остаётся подпись. Схема проверяется после Markdown-unescape, перед HTML-экранированием атрибута.</p>
+<h2 id="проверки-стандартной-библиотеки">Проверки стандартной библиотеки</h2>
+<p>Запускайте из корня workspace. Основной набор покрывает в том числе границы срезов, частичные чтения, порядок сортировки и владение данными. Независимые проверки ниже сравнивают результаты с эталонами и выполняют операции с файлами и процессами.</p>
+<pre class="sh"><code>./lang/kontur test lang/dev/tests --strict-c
+python3 lang/dev/tools/checks/check_std_binary.py lang/kontur
+python3 lang/dev/tools/checks/check_std_codecs.py lang/kontur
+python3 lang/dev/tools/checks/check_std_heap.py lang/kontur
+python3 lang/dev/tools/checks/check_std_utilities.py lang/kontur
+python3 lang/dev/tools/checks/check_std_text_parsers.py lang/kontur
+python3 lang/dev/tools/checks/check_std_tar.py lang/kontur
+python3 lang/dev/tools/checks/check_std_xml.py lang/kontur
+python3 lang/dev/tools/checks/check_std_structured.py lang/kontur
+python3 lang/dev/tools/checks/check_std_io.py lang/kontur
+python3 lang/dev/tools/checks/check_std_process.py lang/kontur</code></pre>
+<p>По умолчанию проверки собирают строгий C с ASan/UBSan/проверкой утечек; <code>--plain</code> проверяет обычную оптимизированную сборку. Эталоны — Python <code>csv</code>, <code>argparse</code>, <code>datetime</code>, <code>urllib</code>, <code>ipaddress</code>, <code>tarfile</code>, XML DOM и независимый CBOR-кодек в проверке. Для JSON проверяются границы частей и файловое чтение, для Markdown — HTML и правила URL/экранирования. Исполняемые примеры каждого пакета находятся в разделе стандартной библиотеки <a href="../index.html#top">руководства</a>. После обновления встроенных источников <code>./lang/kontur self docs</code> из корня workspace пересобирает <code>lang/docs/index.html</code>, собирая и запуская примеры из <code>lang/docs/doc.md</code>.</p>
+<h2 id="байтовые-кодеки-и-sha-256">Байтовые кодеки и SHA-256</h2>
+<ul>
+<li><code>hex(data)</code> возвращает строчные hex-цифры; <code>unhex(text) -&gt; string or string</code> принимает верхний/нижний регистр и пустую строку. Нечётная длина, пробелы, <code>0x</code> и чужие символы отвергаются.</li>
+<li><code>base64url(data)</code> выдаёт URL-safe алфавит без <code>=</code>. <code>unbase64url(text)</code> принимает каноническую запись с необходимыми <code>=</code> или без них. Чужой алфавит, пробелы, лишний padding и ненулевые неиспользуемые биты отвергаются.</li>
+<li><code>sha256(data)</code> возвращает 32 байта. Для текстового вида вызовите <code>hex</code>.</li>
+<li><code>sha256_new() -&gt; Sha256</code> создаёт состояние; <code>sha256_update(*state, data)</code> добавляет кусок. <code>sha256_sum(state)</code> возвращает текущие 32 байта и сохраняет состояние для продолжения. Копия состояния позволяет разветвить вычисление.</li>
+<li><code>sha256_file(path) -&gt; string or string</code> читает по 64 КиБ; потребление памяти не растёт с размером файла.</li>
+</ul>
+<p>SHA-256 и UTF-8 реализованы на Kontur. <code>strings.valid_utf8</code> принимает NUL, но отвергает обрезанные последовательности, overlong, суррогаты и значения выше U+10FFFF. Произвольные байтовые срезы, способные разрезать UTF-8-символ, по обычным правилам языка берут внутри <code>unsafe</code>.</p>
+<h2 id="файлы">Файлы</h2>
+<p><code>open(path, mode: Mode.Read) -&gt; File or string</code> возвращает владеющий файл. <code>Read</code> и <code>ReadWrite</code> требуют существующий файл; <code>Write</code> создаёт или обнуляет, <code>Append</code> создаёт или дописывает. Присваивание <code>File</code> перемещает владение. Автоматическое освобождение закрывает файл; явный <code>close(*file)?</code> дополнительно позволяет получить ошибку буферизованной записи. Повторный <code>close</code> успешен.</p>
+<table>
+<thead>
+<tr class="header">
+<th>операция</th>
+<th>результат</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>read(*file, size: 65536)</code></td>
+<td>До <code>size</code> байт, <code>string or string</code>; пусто при EOF или <code>size: 0</code></td>
+</tr>
+<tr class="even">
+<td><code>write(*file, data)</code></td>
+<td>Записывает все байты, <code>void or string</code></td>
+</tr>
+<tr class="odd">
+<td><code>seek(*file, offset, origin: Seek.Start)</code></td>
+<td>Новая позиция в байтах, <code>int or string</code>; также <code>Seek.Current</code> и <code>Seek.End</code></td>
+</tr>
+<tr class="even">
+<td><code>flush(*file, durable: false)</code></td>
+<td>Сброс буфера; <code>durable</code> дополнительно просит ОС синхронизировать файл</td>
+</tr>
+<tr class="odd">
+<td><code>read_file(path, limit: 0)</code></td>
+<td>Весь файл; положительный лимит проверяется при чтении, <code>0</code> не задаёт лимита</td>
+</tr>
+<tr class="even">
+<td><code>write_atomic(path, data, durable: false)</code></td>
+<td>Запись в соседний временный файл и замена цели</td>
+</tr>
+<tr class="odd">
+<td><code>copy_file(from, to, limit: 0)</code></td>
+<td>Копирование блоками с атомарной заменой; исходник и цель могут совпадать</td>
+</tr>
+<tr class="even">
+<td><code>rename(from, to)</code></td>
+<td>Переименовать или заменить цель, <code>void or string</code></td>
+</tr>
+</tbody>
+</table>
+<p>Отрицательные размеры и лимиты возвращают ошибку. При ошибке до замены <code>write_atomic</code> / <code>copy_file</code> оставляют старую цель и удаляют временный файл. На POSIX <code>durable: true</code> также синхронизирует каталог. Если эта последняя операция не удалась, новые байты уже опубликованы, но подтверждение сохранности не получено. На Windows <code>durable: true</code> заменяет цель через <code>MoveFileExW(MOVEFILE_WRITE_THROUGH)</code>, которая возвращается после записи переименования на диск. В web <code>write_atomic(durable: true)</code> отвергается до публикации. <code>flush(durable: true)</code> недоступен в браузере/WASI.</p>
+<p>В xcc/WASI-песочнице документации <code>seek</code> и исключительное создание временного файла недоступны. Они возвращают ошибку; <code>write_atomic</code> и <code>copy_file</code> там не заменяют цель. Обычная нативная сборка использует файловые примитивы ОС.</p>
+<h2 id="дочерние-процессы">Дочерние процессы</h2>
+<p><code>start(args, cwd: "", log: "", output_limit: 0) -&gt; Handle or string</code> запускает ребёнка сразу, без shell. Пустой <code>log</code> наследует stdout/stderr, иначе они направляются в общий журнал. Относительные <code>cwd</code> и <code>log</code> считаются от каталога родителя. Пустое имя программы и NUL в аргументах/путях возвращают ошибку. <code>Handle</code> — проверенный идентификатор; нулевой и закрытый недопустимы.</p>
+<ul>
+<li><code>poll(handle) -&gt; int</code>: <code>-1</code> — работает, <code>-2</code> — недопустимый handle, иначе код завершения. На POSIX завершение сигналом даёт <code>128 + signal</code>.</li>
+<li><code>wait(handle, timeout: 0) -&gt; int</code>: нулевой тайм-аут ждёт без ограничения; положительный возвращает <code>-1</code> по истечении. Тайм-аут не убивает ребёнка. Недопустимый handle или отрицательный/NaN тайм-аут даёт <code>-2</code>.</li>
+<li><code>signal(handle, checkpoint: false, force: false) -&gt; void or string</code> просит завершиться; <code>force</code> требует немедленного завершения. <code>checkpoint</code> означает SIGUSR1 на POSIX или CTRL_BREAK на Windows.</li>
+<li><code>close(handle)</code> идемпотентен; работающего ребёнка завершает и дожидается его, на POSIX — вместе с группой. Копии handle после закрытия тоже недопустимы.</li>
+</ul>
+<p>Обычно сразу после <code>start</code> пишут <code>defer process.close(handle)</code>. На POSIX <code>output_limit</code> ограничивает размер записываемых ребёнком файлов. На Windows положительный лимит явно отвергается. В браузере дочерние процессы недоступны. Для запуска с ожиданием и сбором stdout/stderr целиком остаётся <code>os.run_list</code>.</p>
+</main></body></html>

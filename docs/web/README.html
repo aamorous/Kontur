@@ -1,0 +1,108 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kontur Web · Контур</title><link rel="stylesheet" href="../reference.css"></head><body id="top"><header><nav><a href="../index.html#top">Kontur</a><a href="../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<h1 id="kontur-web">Kontur Web</h1>
+<details><summary>На этой странице</summary><ul><li><a href="#выбор-поставки">Выбор поставки</a></li><li><a href="#проверка-и-запуск">Проверка и запуск</a></li><li><a href="#ввод-во-время-работы">Ввод во время работы</a></li></ul></details>
+<p>Браузерный компилятор проверяет, форматирует и запускает исходный код Контура. В <a>книге</a> он обслуживает редакторы примеров. Чтобы встроить его в свою страницу, достаточно экспортировать файлы из полной версии CLI. Команда не включает движок или Android SDK в пакет.</p>
+<h2 id="выбор-поставки">Выбор поставки</h2>
+<pre class="sh"><code>cc -O2 -pthread lang/kontur.c -lm -o lang/kontur
+./lang/kontur self web -o public</code></pre>
+<p>Поместите HTML рядом с файлами из <code>public</code> и подключите <code>&lt;script src="kontur-web.js"&gt;&lt;/script&gt;</code> как обычный скрипт. Скрипт публикует <code>window.KonturWeb</code>. При первом вызове он запрашивает <code>kontur-web-&lt;хеш&gt;.bin</code> относительно своего адреса. Публикуйте оба файла вместе. Отдавайте <code>.bin</code> как <code>application/octet-stream</code>. Его содержимое уже сжато, поэтому не назначайте ему вручную заголовок <code>Content-Encoding: gzip</code>. При смене версии сохраните старый <code>.bin</code>, пока клиенты могут получать прежний загрузчик из кеша.</p>
+<table>
+<thead>
+<tr class="header">
+<th>Команда</th>
+<th>Где использовать</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>kontur self web -o public</code></td>
+<td>Сайт с отложенной загрузкой по HTTP</td>
+</tr>
+<tr class="even">
+<td><code>kontur self web --single -o offline</code></td>
+<td>Один JS-файл, можно открыть соседнюю страницу с диска</td>
+</tr>
+<tr class="odd">
+<td><code>kontur self web --xz -o small</code></td>
+<td>Меньший объём загрузки, дополнительная работа на распаковку</td>
+</tr>
+<tr class="even">
+<td><code>kontur self web --xz --single -o portable</code></td>
+<td>Встроенная копия XZ и декодера</td>
+</tr>
+</tbody>
+</table>
+<p>Для экспорта <code>--xz</code> нужен тот же кодировщик, что и для <code>kontur pack</code>. Декодер WebAssembly собирается один раз при <code>kontur self web --refresh</code>. Он хранится в служебной строке <code>lang/docs/kontur-web.js</code>. Экспорт удаляет эту строку во всех вариантах и добавляет декодер только в загрузчик XZ.</p>
+<p>Для gzip браузеру нужен <code>DecompressionStream</code>. Для всех вариантов нужны WebAssembly и Web Worker. Если на сайте включена Content Security Policy, проверьте разрешения на WebAssembly, собственные скрипты, запрос архива и создание Worker из <code>blob:</code>. Запускайте чужой код на отдельном источнике без доступа к пользовательским данным.</p>
+<h2 id="проверка-и-запуск">Проверка и запуск</h2>
+<p>Попробуйте передать содержимое следующего файла в редактор.</p>
+<pre class="kontur"><code>import &quot;std:fmt&quot;
+
+fun double(n: int) -&gt; int = n * 2
+
+fun main() {
+    fmt.println(double(21))
+}</code></pre>
+<ol type="1">
+<li>Убедитесь, что <code>KonturWeb.available</code> истинно.</li>
+<li>Передайте исходник в <code>KonturWeb.tool(source, ["check", "/work/пример.k", "--os", "web", "--debug"])</code>. Результат промиса содержит код завершения <code>code</code>, потоки <code>out</code> и <code>err</code>. Проверка выводит JSON со списком <code>diagnostics</code>.</li>
+<li>Для форматирования вызовите <code>KonturWeb.tool(source, ["fmt", "/work/пример.k"])</code>. Обновлённый текст находится в <code>file</code>. Имя <code>/work/пример.k</code> задаёт виртуальная файловая система Worker.</li>
+<li>Для запуска вызовите <code>KonturWeb.run(source, onMessage, 10000, 30000)</code>. Здесь 10 секунд отведено на выполнение и 30 секунд на сборку. Дождитесь события завершения в <code>onMessage</code>. Сам промис сообщает об отправке задания. Ошибки загрузки обрабатывайте через <code>catch</code>.</li>
+<li>Для отмены вызовите <code>KonturWeb.stop()</code>. Перед следующим запуском дождитесь окончания предыдущего.</li>
+</ol>
+<table>
+<thead>
+<tr class="header">
+<th><code>message.kind</code></th>
+<th>Действие редактора</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>built</code></td>
+<td>Сборка завершена, начинается выполнение</td>
+</tr>
+<tr class="even">
+<td><code>out</code>, <code>err</code></td>
+<td>Допишите <code>text</code> в панель вывода как текст</td>
+</tr>
+<tr class="odd">
+<td><code>frame</code></td>
+<td>Покажите кадр <code>text</code> и отдельно выведите <code>stderr</code>. <code>waiting</code> разрешает отправку клавиш</td>
+</tr>
+<tr>
+<td><code>done</code></td>
+<td>Покажите код завершения <code>code</code>. В примере выше вывод равен 42</td>
+</tr>
+<tr class="even">
+<td><code>error</code>, <code>cfail</code>, <code>crash</code></td>
+<td>Покажите диагностику из <code>text</code></td>
+</tr>
+<tr class="odd">
+<td><code>timeout</code>, <code>stopped</code></td>
+<td>Освободите кнопку запуска, сообщите об остановке</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ввод-во-время-работы">Ввод во время работы</h3>
+<p>Обычный <code>KonturWeb.run</code> включает интерактивный режим, если
+в программе объявлена функция
+<code>export fun kontur_on_key(key: i32) -&gt; bool</code>.
+<code>main</code> выполняется один раз. После него и после каждого
+вызова обработчика песочница присылает <code>frame</code> с выводом
+этого вызова. Пустой <code>text</code> позволяет оставить предыдущий
+кадр. Обработчик возвращает <code>true</code>, чтобы ждать дальше, или
+<code>false</code>, чтобы завершить программу с кодом 0.</p>
+<p>При <code>waiting: true</code> передавайте код печатного
+ASCII-символа от 32 до 126 через <code>KonturWeb.sendKey(code)</code>.
+Метод возвращает <code>true</code>, когда принял ввод. Клавиши
+обрабатываются последовательно, а очередь вмещает до 16 ожидающих
+нажатий. Ожидание ввода не расходует лимит исполнения. Каждый обработчик
+ограничен <code>limitMs</code>. Передайте также <code>buildMs</code>,
+чтобы дать <code>main</code> отдельный от сборки лимит. Для остановки
+вызовите <code>KonturWeb.stop()</code>.</p>
+<p><a href="../index.html#web-maze">Лабиринт с WASD</a> показывает, как
+сохранить позицию между нажатиями и рисовать кадры через обычный
+<code>fmt</code>.</p>
+<p>Смотрите <a>интеграционный тест</a>, <a>загрузчик</a> и <a>исполнение в Worker</a>. Для сборки пакета из исходников и переноса экспортёра на другой компьютер откройте <a>главу о поставке</a>.</p>
+</main></body></html>

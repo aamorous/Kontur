@@ -95,10 +95,10 @@ fun main() {
 обработчик ограничен `limitMs`. Передайте также `buildMs`, чтобы дать
 `main` отдельный от сборки лимит. Для остановки вызовите `KonturWeb.stop()`.
 
-[Лабиринт с WASD](https://kontur-language-lab-b26f602.frolickingbuttercup2.chatgpt.site/#web-maze) показывает, как сохранить
+[Лабиринт с WASD](https://aamorous.github.io/kontur-lang/#web-maze) показывает, как сохранить
 позицию между нажатиями и рисовать кадры через обычный `fmt`.
 
 Смотрите [интеграционный тест](check.cjs), [загрузчик](loader.js)
 и [исполнение в Worker](worker.js). Для сборки пакета из исходников
 и переноса экспортёра на другой компьютер откройте
-[главу о поставке](https://kontur-language-lab-b26f602.frolickingbuttercup2.chatgpt.site/#distribution).
+[главу о поставке](https://aamorous.github.io/kontur-lang/#distribution).

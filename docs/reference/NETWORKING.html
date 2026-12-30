@@ -1,0 +1,262 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TCP, RPC, HTTP и WebSocket · Контур</title><link rel="stylesheet" href="../reference.css"></head><body id="top"><header><nav><a href="../index.html#top">Kontur</a><a href="../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<h1 id="tcp-rpc-http-и-websocket">TCP, RPC, HTTP и WebSocket</h1>
+<details><summary>На этой странице</summary><ul><li><a href="#приложения-и-сервер">Приложения и сервер</a></li><li><a href="#сводка-сервера-в-терминале">Сводка сервера в терминале</a></li><li><a href="#типизированный-tcp">Типизированный TCP</a></li><li><a href="#rpc-поверх-tcp">RPC поверх TCP</a></li><li><a href="#сырые-данные-tcp">Сырые данные TCP</a></li><li><a href="#http">HTTP</a></li><li><a href="#websocket">WebSocket</a></li><li><a href="#платформенные-правила">Платформенные правила</a></li><li><a href="#проверки-и-исходники">Проверки и исходники</a></li></ul></details>
+<p><code>std:http</code> и <code>std:ws</code> предоставляют одинаковые вызовы клиента на Linux, macOS/iOS, Android, Windows и web. POSIX использует <code>std:net</code>, Windows — асинхронный системный WinHTTP, браузер — Fetch/WebSocket. Пакеты не зависят от движка. Неиспользуемые транспорты не включаются в игру.</p>
+<h2 id="приложения-и-сервер">Приложения и сервер</h2>
+<p>В проектах движка поля <code>network.server</code> и <code>network.client</code> задаются в <a href="../graphics/tools/builder/MANIFEST.html">конфигурации приложения</a>. Получите базовый адрес через <code>appclient.endpoint(build.network_server)</code>. Пустая строка означает, что адрес не указан или недопустим. Разрешён HTTPS без пароля, запроса и фрагмента. HTTP допустим для локальной проверки на localhost, 127.0.0.1 или ::1.</p>
+<p><code>appclient.headers(build.network_client, token)</code> формирует <code>X-Kontur-Client: org.example.tool/1</code> и при наличии токена заголовок <code>Authorization: Bearer …</code>. В обработчике <code>std:http</code> проверяйте версию протокола вызовом <code>appclient.accepts(q.headers, "org.example.tool")</code>. Любой клиент может указать такое имя. Проверяйте права и токен аккаунта отдельно, храните его с привязкой к адресу сервера.</p>
+<h2 id="сводка-сервера-в-терминале">Сводка сервера в терминале</h2>
+<p><code>std:serverops</code> работает с HTTP, TCP, UDP и WebSocket. Обработайте команды до открытия рабочей базы, затем обновляйте счётчики в основном цикле, в том числе при простое.</p>
+<pre class="kontur"><code>import &quot;std:serverops&quot;
+
+// В main(args: list[string]) -&gt; void or string
+if serverops.command(args, &quot;example&quot;, events: &quot;Запросов&quot;, active: &quot;В работе&quot;)? {
+    return ok
+}
+// После успешного открытия сокета
+monitor := serverops.start(&quot;example&quot;)
+defer serverops.stop(*monitor)
+// В каждой итерации передавайте число новых событий и текущее число активных задач
+serverops.tick(*monitor, received, active)</code></pre>
+<p>У всех серверных проектов есть <code>help</code>, <code>status</code>, <code>status --json</code>, <code>watch</code> и <code>check</code>. САПР считает HTTP-запросы и активные обращения к ИИ, Ладога — HTTP-запросы, AnyBridge — TCP-подключения и активные пары, Moru — датаграммы UDP, Sirocco и Runetide — сообщения и подключения. Указывайте единицу измерения через <code>events</code>. Третий аргумент <code>tick</code> можно опустить.</p>
+<p>Сводка хранится в <code>.kontur-ИМЯ.json</code> в текущем каталоге (у САПР в каталоге данных). Для каждого экземпляра задайте отдельный существующий каталог через <code>KONTUR_STATUS_DIR</code> и используйте его же в терминале. Значение <code>off</code> отключает запись. Имя сервиса задаёт разработчик. Каталог должен быть доступен только владельцу службы.</p>
+<p>Файл заменяется атомарно раз в три секунды, при старте и штатной остановке. Скорость вычисляется за последний интервал. <code>check</code> возвращает ошибку, если сервер остановлен, время обновления в будущем или данные старше 12 секунд. Он проверяет работу цикла процесса. Отдельно проверяйте доступность прокси, TLS и внешних служб. В сводку попадают только имя сервиса, состояние, время и агрегированные счётчики.</p>
+<h2 id="типизированный-tcp">Типизированный TCP</h2>
+<pre class="kontur"><code>import &quot;std:net&quot;
+
+struct Move {
+    tick: u32
+    x, y: f32
+}
+
+fun exchange(conn: &amp;net.Conn, move: &amp;Move) -&gt; Move or string {
+    if !net.send(conn, move) {
+        return fail &quot;send queue is full or connection is closed&quot;
+    }
+    reply: Move
+    net.receive(conn, *reply)?
+    return ok reply
+}</code></pre>
+<p><code>net.send(conn, value)</code> автоматически кодирует структуры и другие поддерживаемые типы по компактной схеме RPC. У кадра один байт версии (<code>1</code>), четырёхбайтовая длина тела <code>u32</code> в little-endian и тело. Тип и порядок полей согласуют участники. <code>net.receive(conn, *value)</code> ждёт один кадр и оставляет остальные байты для следующих чтений. Если чтение обрывается посередине кадра, соединение закрывается. Отменённое ожидание до первого байта сохраняет соединение. Во время ожидания в задаче поток доступен для другой работы. Закрытие соединения прерывает ожидание.</p>
+<p>У входящего кадра по умолчанию до 64 МиБ вместе с заголовком. <code>max_bytes:</code> переопределяет лимит тела, <code>max_alloc:</code> задаёт бюджет декодера. Исходящая очередь ограничивается <code>net.set_limits</code>. <code>send</code> возвращает <code>false</code>, если кадр не помещается в очередь или соединение недоступно. Один кадр читается одним вызовом <code>receive</code>, одновременный второй <code>receive</code> получает ошибку. Неверная версия или слишком большая длина закрывает соединение. Ошибка разбора полностью прочитанного тела сохраняет прежнее значение назначения.</p>
+<p><code>net.send(conn, bytes)</code> со строкой передаёт сырые байты. Чтобы строка тоже получила заголовок и читалась через <code>receive</code>, используйте <code>net.send_value</code>. <code>net.recv</code> опрашивает сырые байты между типизированными чтениями.</p>
+<p>Для собственного протокола <code>net.send_frame(conn, body)</code> добавляет к байтам тела стандартный пятибайтовый заголовок. Необязательный <code>prefix: u8</code> становится первым байтом тела. Тело вместе с префиксом занимает хотя бы один байт. <code>net.receive_frame(conn)?</code> возвращает тело следующего кадра. <code>net.exchange_frame(conn, body)?</code> занимает чтение до отправки и возвращает один ответный кадр. Оба чтения принимают лимит тела <code>max_bytes:</code>. <code>net.exchange_tagged(conn, body, *tag)?</code> отправляет <code>tag</code> первым байтом тела. При успехе записывает в <code>tag</code> первый байт ответа и возвращает оставшиеся байты. Эта операция нужна для протоколов с собственными кодами команд. <code>net.exchange_value(conn, query, *tag, *reply)?</code> отправляет типизированный запрос. При совпадении кода он заполняет <code>reply</code> и возвращает пустую строку. При другом коде он обновляет <code>tag</code> и возвращает остаток кадра как байты для разбора ошибки.</p>
+<p><a href="../stdlib/README.html#типизированные-бинарные-сообщения">Двоичное представление полей</a></p>
+<h2 id="rpc-поверх-tcp">RPC поверх TCP</h2>
+<p>Для обмена значениями достаточно <code>import "std:rpc"</code>. Клиент открывает соединение через <code>rpc.dial(address)?</code>. Сервер вызывает <code>rpc.listen(address)?</code> и <code>rpc.accept(listener)?</code>. Ожидание в задаче освобождает поток. Для клиента с TLS есть <code>rpc.dial(address, tls: true)?</code>. Закрывайте соединения и слушатель через <code>defer rpc.close(...)</code>.</p>
+<h3 id="локальная-проверка-обработчика">Локальная проверка обработчика</h3>
+<p><code>rpc.local</code> доступен и в песочнице WebAssembly. Передайте запрос и функцию типа <code>fun(&amp;Q) -&gt; R or string</code>. Тип ответа можно задать слева от <code>=</code>.</p>
+<pre class="k"><code>hero: Player = rpc
+    .local(moves, m -&gt; play(game, 1, m), max_bytes: 96, max_alloc: 64)?</code></pre>
+<p>Операцию определяет <code>rpc_code</code> типа запроса. Она должна быть постоянной и ненулевой. Запрос и успешный ответ по отдельности проходят компактное двоичное кодирование и декодирование. Для каждого из них <code>max_bytes</code> включает байт операции, <code>max_alloc</code> ограничивает выделение памяти при декодировании. По умолчанию это 65 536 и 262 144 байта. Исходные значения и буферы кодирования в бюджет декодера не входят. Слишком большой запрос отклоняется до вызова обработчика. Ошибка передачи ответа возможна уже после записи результата в базу. Для повторов учитывайте номер хода.</p>
+<p>Функция выполняется в текущей задаче, без сокета и сетевого заголовка. Для проверки задержки TCP используйте <a>нативный пример игры</a>. Запускайте его с аргументами <code>lab 3</code> или откройте в Lab раздел «Замеры → Игра».</p>
+<h3 id="переход-с-2625">Переход с 2.6.25</h3>
+<p>В 2.6.26 отдельный пакет <code>std:wire</code> убран. Для сетевого обмена передавайте структуру прямо в <code>rpc.send</code>, <code>rpc.request</code> или <code>rpc.reply</code>. Для готового буфера есть <code>rpc.request_bytes</code> и <code>rpc.reply_bytes</code>. Формат запросов и ответов сохранился. Если старый обработчик ждал вложенный двоичный буфер, меняйте обе стороны вместе или выделите новый номер операции.</p>
+<p>Если вы храните данные в файлах, замените импорт на <code>std:binary</code> и вызовы <code>wire.encode</code> и <code>wire.decode</code> на <code>binary.encode</code> и <code>binary.decode</code>. Для ранее записанных компактных данных используйте <code>binary.decode_compact</code>.</p>
+<h3 id="отправка-и-приём">Отправка и приём</h3>
+<p>У <code>rpc.send</code> и <code>rpc.recv</code> нет обязательного ответа или кода операции. Стороны заранее согласуют последовательность типов. В этом примере каждый вызов отправляет ровно одно значение. Запустите его на Linux, macOS или Android.</p>
+<pre class="kontur"><code>import &quot;std:rpc&quot;
+
+struct Player {
+    id: u32
+    name: string
+    x, y: f32
+}
+
+fun main() -&gt; void or string {
+    server := rpc.listen(&quot;127.0.0.1:0&quot;)?
+    defer rpc.close(server)
+    client := rpc.dial(&quot;127.0.0.1:{rpc.port(server)}&quot;)?
+    defer rpc.close(client)
+    peer := rpc.accept(server)?
+    defer rpc.close(peer)
+
+    rpc.send(client, Player{id: 7, name: &quot;Кира&quot;, x: 1.5, y: -2})?
+    player: Player = rpc.recv(peer)?
+    rpc.send(peer, player.name)?
+    name: string = rpc.recv(client)?
+    assert(name == &quot;Кира&quot;)
+    return ok
+}</code></pre>
+<p>Каждое сообщение содержит пять байтов заголовка и одно значение. Такой кадр совместим с <code>net.send_value</code> и <code>net.receive</code>. Даже пустая строка имеет байт длины. Параметр <code>max_bytes</code> ограничивает размер тела, <code>max_alloc</code> задаёт бюджет на строки и коллекции при разборе. Кодек проверяет длину и остаток кадра до замены значения. Повреждённое тело целого кадра можно пропустить. При обрыве внутри кадра соединение закрывается.</p>
+<h3 id="запрос-и-ответ">Запрос и ответ</h3>
+<p><code>rpc.request</code> отправляет запрос и ждёт один ответ. Передайте структуру напрямую. Компилятор создаст запись её полей, а RPC добавит номер операции. Для готового двоичного буфера есть <a href="../reference/NETWORKING.html#готовые-байты"><code>rpc.request_bytes</code></a>. Упаковывать данные вручную перед вызовом не требуется.</p>
+<p>В пакете, который объявляет тип запроса, определите функцию <code>pub fun rpc_code(query: &amp;GetUser) -&gt; u8</code>. Она возвращает постоянный номер от 1 до 255. Номера уникальны внутри протокола. Новую несовместимую схему запроса или ответа следует публиковать под новым номером.</p>
+<pre class="kontur"><code>user: protocol.User = rpc.request(conn, protocol.GetUser{id: 42})?
+removed: bool = rpc.request(conn, protocol.DeleteUser{id: 42})?</code></pre>
+<p>Слева задан тип успешного ответа. Сервер читает целый кадр и выбирает команду обычным <code>switch</code>. Проверка в <code>rpc.decode</code> сверяет код с типом запроса.</p>
+<pre class="kontur"><code>call := rpc.receive(conn)?
+switch call.operation {
+case protocol.get_user:
+    query: protocol.GetUser = rpc.decode(call)?
+    rpc.reply(call, protocol.User{id: query.id, name: &quot;Кира&quot;})?
+case protocol.delete_user:
+    query: protocol.DeleteUser = rpc.decode(call)?
+    removed := users.remove(query.id)
+    rpc.reply(call, removed != none)?
+default:
+    rpc.reject(call, &quot;неизвестная операция&quot;)?
+}</code></pre>
+<h3 id="готовые-байты">Готовые байты</h3>
+<p>Для файла, уже сжатых данных или собственного двоичного формата выделите отдельный номер операции. Клиент передаёт буфер напрямую. Контракт операции определяет формат в обоих направлениях. В примере команда <code>hash_blob</code> с номером 3 принимает любые байты и возвращает 32 байта SHA-256.</p>
+<pre class="kontur"><code>digest := rpc.request_bytes(conn, protocol.hash_blob, blob, max_bytes: 33)?</code></pre>
+<p>Сервер выбирает ветку по коду операции. <code>rpc.payload(call)</code> заимствует срез полученного кадра. Обработайте его до передачи <code>call</code> в ответ. Чтобы сохранить данные дольше, используйте <code>.clone()</code>.</p>
+<pre class="kontur"><code>case protocol.hash_blob:
+    digest := crypto.sha256(rpc.payload(call))
+    rpc.reply_bytes(call, digest)?</code></pre>
+<p>Размер кадра в одну сторону равен длине буфера плюс шесть байт. Для пустого буфера остаются заголовок и код. Схема <code>struct Block { data: string }</code> добавляет длину строки в формате ULEB128. Для 64 Б это один байт, для 4 КиБ — два, для 64 КиБ — три. Если последним полем идёт строка или список однобайтовых целых, отправитель может передать заголовок и данные вместе без промежуточной копии всего блока. При получении строки или структуры из одной строки с телом от 4096 байт <code>rpc.recv</code> и <code>rpc.request</code> читают данные сразу в буфер результата. Серверный <code>rpc.decode(call)</code> возвращает самостоятельное значение, а <code>rpc.payload(call)</code> даёт представление байтов на время жизни вызова. При очереди отправки, частичной записи или TLS возможны дополнительные копии. Сравнить затраты можно в <a>бенчмарке RPC</a>.</p>
+<h3 id="запуск-примера">Запуск примера</h3>
+<p>На Linux, Android, macOS и iOS сокеты предоставляет <code>std:net</code>. Рабочий пример использует два процесса. Из корня workspace соберите компилятор и запустите сервер.</p>
+<pre class="sh"><code>cc -O2 -pthread lang/kontur.c -lm -o lang/kontur
+./lang/kontur run lang/docs/examples/rpc/server</code></pre>
+<p>Во втором терминале из того же каталога запустите клиент.</p>
+<pre class="sh"><code>./lang/kontur run lang/docs/examples/rpc/client</code></pre>
+<p>Клиент выведет <code>42 Кира</code>, SHA-256 тестового буфера и <code>Удалён: true</code>. Все три запроса идут через одно соединение. Сервер хранит пользователей в памяти. Чтобы восстановить исходные данные, перезапустите сервер. По умолчанию используется адрес <code>127.0.0.1:7000</code>. Другой адрес можно передать серверу и клиенту после <code>--</code>.</p>
+<p><strong>Формат для других языков</strong></p>
+<table>
+<thead>
+<tr class="header">
+<th>Часть кадра</th>
+<th>Представление</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Заголовок TCP-сообщения Kontur</td>
+<td>Байт версии <code>1</code>, затем <code>u32</code> little-endian с числом следующих байтов</td>
+</tr>
+<tr class="even">
+<td>Запрос</td>
+<td>Один байт операции и данные в согласованном формате</td>
+</tr>
+<tr class="odd">
+<td>Успех</td>
+<td>Тот же байт операции и данные ответа</td>
+</tr>
+<tr class="even">
+<td>Ошибка приложения</td>
+<td>Байт <code>0</code> и байты сообщения до конца кадра. Клиент получает <code>fail</code> с этим текстом</td>
+</tr>
+</tbody>
+</table>
+<p>Кадр <code>GetUser{id: 42}</code> занимает 10 байт и имеет вид <code>01 05 00 00 00 01 2a 00 00 00</code>. У <code>DeleteUser{id: 42}</code> шестой байт равен <code>02</code>. Первые две операции используют компактную схему RPC. Третья передаёт готовые байты. Для буфера <code>61 00 62 ff</code> весь запрос имеет вид <code>01 05 00 00 00 03 61 00 62 ff</code>. Отдельного флага выбора формата нет.</p>
+<p>У соединения один читатель. Пока <code>rpc.request</code>, <code>rpc.request_bytes</code> или <code>rpc.pipeline</code> ждёт ответы, вторая попытка такого вызова возвращает ошибку до отправки запроса. Для независимых параллельных вызовов используйте отдельные соединения. Если после отправки ожидание прервалось, соединение закрывается. Сервер к этому моменту мог выполнить операцию. <code>rpc.reject</code> возвращает ошибку клиенту и позволяет продолжить обмен. <code>max_bytes:</code> в <code>request</code>, <code>request_bytes</code> и <code>receive</code> ограничивает <strong>входящее</strong> тело вместе с байтом операции. В примере лимит ответа 33 допускает 32 байта хеша и код. Лимит запроса сервер задаёт независимо в <code>receive</code>. <code>max_alloc:</code> в <code>request</code> и <code>decode</code> задаёт бюджет декодирования. У готовых байтов нет шага декодирования. Их длину и содержимое проверяет приложение.</p>
+<p><a>Общие типы</a> · <a>Клиент</a> · <a>Сервер</a></p>
+<h3 id="конвейер-rpc">Конвейер RPC</h3>
+<p>Когда ключи известны заранее, клиент может сразу отправить несколько запросов одной операции. Каждый получит свой обычный ответ. Существующий сервер с циклом <code>receive</code> и <code>reply</code> подходит, если он сохраняет порядок.</p>
+<pre class="kontur"><code>queries: list[protocol.GetUser] = {{id: 42}, {id: 7}, {id: 42}}
+users: list[protocol.User] = rpc.pipeline(conn, queries, max_bytes: 1024, max_alloc: 2048)?</code></pre>
+<p>Здесь клиент получит три результата, в том числе две записи для ключа 42. Он ждёт последний ответ группы. Начните с 8–16 запросов и измерьте время ожидания всей группы. Когда следующий запрос зависит от предыдущего, удобнее <code>rpc.request</code>. Для параллельных независимых обработчиков сохраните пул соединений. У протокола нет идентификаторов для перестановки ответов.</p>
+<p>Сервер может объединять готовые ответы. Пример ниже рассчитан на выделенное соединение для чтения игроков. Неизвестная операция или ошибка завершают обработчик. После выхода закройте соединение.</p>
+<pre class="kontur"><code>calls := rpc.receive_ready(conn, limit: 32, max_bytes: 64)?
+ids: list[int]
+for call in &amp;calls {
+    query: protocol.GetUser = rpc.decode(call, max_alloc: 32)?
+    ids.push(int(query.id))
+}
+rows := game.players.get_many(ids)?
+replies: list[protocol.User]
+for row in &amp;rows {
+    replies.push(protocol.User{id: u32(row.id), name: row.name.clone()})
+}
+rpc.reply_many(calls, replies)?</code></pre>
+<p>Перед чтением проверьте права клиента на все запрошенные ключи. Пример сохраняет порядок и повторы ключей и отправляет только публичные поля <code>id</code> и <code>name</code>. Если ключи могут отсутствовать, выберите тип ответа, который представляет и этот случай, и верните результат для каждого вызова.</p>
+<ul>
+<li><code>receive_ready</code> ждёт первый кадр. Затем он добирает целые кадры из уже заполненного сетевого буфера, максимум <code>limit</code> штук вместе с первым. Частичный следующий кадр остаётся в потоке. Клиент и сервер могут выбрать разную длину группы. При отсутствии дополнительных кадров вернётся один.</li>
+<li><code>reply_many</code> принимает от 1 до 256 вызовов с одного соединения и столько же ответов в исходном порядке. Данные для записи у клиента и сервера ограничены 1 МиБ на группу вместе с заголовками. Для больших объектов передавайте меньше записей или используйте обычный <code>reply</code>.</li>
+<li>Пустой список в <code>pipeline</code> возвращает пустой результат без сетевого обмена. Максимум 256 запросов, все с одинаковым ненулевым кодом. По умолчанию <code>max_bytes</code> равен 64 КиБ на входящий кадр, <code>max_alloc</code> — 256 КиБ на декодированный ответ. Произведение каждого лимита на размер окна ограничено 64 МиБ. Для <code>receive_ready</code> действует тот же предел на <code>limit × max_bytes</code>. Буферы транспорта и память приложения учитывайте отдельно.</li>
+<li>Ошибка параметров до отправки оставляет соединение доступным. Ошибка обмена, несовпадение кода, отказ или неверный ответ внутри конвейера закрывают соединение. Оставшиеся ответы не попадут следующему клиенту. Часть команд уже могла выполниться. Конвейер не обеспечивает атомарность и не повторяет команды. Для перевода денег используйте одну транзакцию на сервере и храните идентификатор операции для безопасного повтора.</li>
+</ul>
+<p><a>Сценарии ошибок и фрагментации</a> · <a>Измерение пропускной способности и задержек</a></p>
+<h2 id="сырые-данные-tcp">Сырые данные TCP</h2>
+<p>Для чтения порциями используйте <code>net.recv_into(conn, *buffer, max_bytes: n)</code>. Вызов дописывает доступные байты в строку и возвращает их количество. При нулевом результате проверьте состояние соединения и при необходимости дождитесь события через <code>net.wait(conn)</code>. Параметр <code>max_bytes</code> ограничивает одну порцию. Ноль включает обычный опрос, который читает до 256 КиБ за вызов с учётом лимита входящего буфера. Положительный размер ограничивает чтение явно.</p>
+<p>В релизной сборке для <code>buffer.push(net.recv(conn))</code> компилятор может переиспользовать память локальной строки. Для этого строка должна владеть своими данными, а соединение должно быть указано по имени. Если используется TLS, остались байты предыдущего чтения или входящий лимит меньше 256 КиБ, рантайм сохраняет отдельный буфер на время опроса. Пустой вызов <code>net.recv</code> не оставляет за каждым сокетом блок на 256 байт.</p>
+<p>Перед циклом можно сделать <code>buffer.reserve(n)</code>, а после обработки порции — <code>buffer.clear()</code>. Сокет пишет сразу в свободную часть строки. При достаточной ёмкости чтение переиспользует уже выделенную память. Если длина известна заранее, <code>net.read_exact(conn, *buffer, n)?</code> дописывает ровно <code>n</code> байт и приостанавливает задачу на время ожидания. При обрыве уже полученная часть остаётся в <code>buffer</code>. При потоковой отправке <code>net.write_all(conn, bytes)?</code> ждёт, пока транспорт примет порцию. Медленный получатель тем самым ограничивает скорость отправителя. Размер отдельной порции должен помещаться в исходящий лимит соединения. Ошибка записи или отмена может произойти после передачи части данных. Для подтверждения доставки получатель отправляет свой ответ.</p>
+<p>На Linux и Android компилятор распознаёт соседние вызовы <code>net.send(conn, bytes)</code> и <code>net.close(conn)</code> с одним соединением, когда результат отправки не нужен. Условное закрытие тоже подходит, если решение зависит от простой локальной переменной. Для прямой отправки сырых байтов рантайм подсказывает ядру, что данные можно отправить вместе с FIN. Обычная отправка при открытом соединении, очередь записи, TLS и типизированные сообщения работают как прежде.</p>
+<p>На Linux и Android свободный рабочий поток планировщика сам забирает готовые события TCP из <code>epoll</code>. Короткую очередь он может обработать сам. Когда очередь растёт, планировщик будит ещё один поток. Если обработчик надолго занял поток, таймер передаёт работу другим свободным потокам. Этот механизм не требует настроек в программе.</p>
+<p>Для отдельного потока ОС используйте <code>stream := net.stream(*conn)?</code>. Вызов передаёт владение открытым TCP-сокетом без TLS из <code>Conn</code> в <code>Stream</code>. На момент передачи очередь отправки должна быть пуста, а чтение кадра завершено. <code>net.send(*stream, bytes)?</code> ждёт, пока система примет все байты. <code>net.read_exact(*stream, *buffer, count)?</code> дописывает ровно <code>count</code> байт. При разрыве соединения уже прочитанные байты остаются в буфере. Оба вызова используют сокет напрямую в текущем потоке ОС. <code>Stream</code> закрывает сокет при выходе из области видимости или через <code>net.close(*stream)</code>.</p>
+<p><code>net.send_file(*stream, path)?</code> передаёт байты обычного файла, открытого с начала, до размера на момент открытия. Linux и Android используют <code>sendfile</code> для поддерживаемых файлов. Для macOS и файловых систем с обычным чтением рантайм использует один буфер до 64 КиБ. Во время передачи содержимое файла должно оставаться стабильным. При ошибке часть данных уже может быть у получателя.</p>
+<h2 id="http">HTTP</h2>
+<h3 id="маршруты-и-json">Маршруты и JSON</h3>
+<pre class="kontur"><code>import (
+    web &quot;std:http&quot;
+    &quot;std:fmt&quot;
+)
+
+struct Greeting {
+    pub message: string
+}
+
+fun hello(q: &amp;web.Incoming) -&gt; web.Response {
+    name := web.param(q, &quot;name&quot;) or &quot;друг&quot;
+    return web.json(Greeting{message: &quot;Привет, {name}!&quot;})
+}
+
+fun main() -&gt; void or string {
+    routes: web.Router
+    web.handle(*routes, r&quot;GET /hello/{name}&quot;, hello)?
+    response := web.dispatch(routes, &quot;GET&quot;, &quot;/hello/Ada&quot;)
+    value: Greeting = web.read_json(response)?
+    fmt.println(value.message)
+    return web.listen_and_serve(&quot;127.0.0.1:8080&quot;, routes)
+}</code></pre>
+<p>Для протоколов, где клиент пишет первым, можно вызвать <code>web.listen_and_serve("127.0.0.1:8080", routes, defer_accept: true)</code>. Параметр есть также у <code>web.listen</code> и <code>net.listen</code>. По умолчанию он выключен. На Linux и Android <code>TCP_DEFER_ACCEPT</code> позволяет ядру отложить пробуждение сервера до первых данных. Запрашивается одна секунда, фактическая задержка зависит от TCP. Таймаут обработки HTTP начинается после приёма соединения. Для протоколов с приветствием от сервера оставьте обычный режим, иначе клиент может лишнее время ждать приветствия. Если система не поддерживает опцию, соединения принимаются обычным способом.</p>
+<p><code>dispatch</code> позволяет проверить обработчик без сокета. Шаблон с фигурными скобками пишется как сырая строка <code>r"..."</code>. Литерал <code>/hello/me</code> имеет приоритет перед <code>/hello/{name}</code>. Неоднозначные маршруты отклоняются при регистрации. Сегменты пути декодируются по одному, поэтому <code>%2F</code> внутри параметра остаётся частью его значения. <code>query(q, "tag")</code> возвращает первое значение, <code>q.query_pairs</code> содержит все пары. <code>header(q, "X-Client")</code> ищет имя без учёта регистра. Для ошибки достаточно вернуть <code>web.text("bad request", 400)</code>. <code>HEAD</code> может использовать обработчик <code>GET</code>. Для известного пути и неподходящего метода сервер возвращает 405 и заголовок <code>Allow</code>.</p>
+<p>В клиентской программе с тем же типом <code>Greeting</code> и импортом <code>web "std:http"</code> можно вызвать <code>reply: Greeting = web.get_json(url)?</code>. Для POST подходит <code>reply: Greeting = web.post_json(url, data, client)?</code>. Компилятор выводит тип ответа из объявления. Оба помощника принимают ответы 2xx. Если нужен код ошибки HTTP, используйте <code>response := web.fetch(url, client: client)?</code> и <code>web.read_json(response)</code>. В обработчике тело запроса читается так же через <code>web.read_json(q)</code>. Поля передаваемых структур должны быть <code>pub</code>.</p>
+<p><code>client := web.Client{timeout: 5, max_bytes: 1048576}</code> задаёт параметры запросов. Заголовки отдельного запроса замещают <code>client.headers</code> без учёта регистра. <code>Client</code> хранит параметры и не гарантирует повторного использования TCP-соединения. Для работы без блокировки вызывающего кода есть <code>web.start(client, "GET", url)</code> и опрос <code>web.done(*request)</code>.</p>
+<p>Сервер на POSIX по умолчанию обслуживает до 1024 соединений с keep-alive, лимитом тела 64 МиБ и таймаутом 30 с. Чтобы управлять остановкой, создайте <code>server := web.listen(address)?</code>, запустите <code>running := task web.serve(server.clone(), routes)</code>, вызовите <code>web.close(*server)</code> и дождитесь <code>running.wait()</code>. Для собственного цикла событий используйте <code>web.serve_pending(*server, routes)</code>. Выберите один способ обслуживания для каждого слушателя. Примеры с локальными соединениями есть в <a>проверках HTTP</a>.</p>
+<h3 id="асинхронный-запрос">Асинхронный запрос</h3>
+<pre class="kontur"><code>import &quot;std:http&quot;
+import &quot;std:fmt&quot;
+
+fun begin_save(data: &amp;string) -&gt; http.Request {
+    headers: map[string, string]
+    headers[&quot;Authorization&quot;] = &quot;Bearer token&quot;
+    headers[&quot;X-Client&quot;] = &quot;kontur&quot;
+    return http.post(&quot;https://example.com/save&quot;, data,
+        headers: headers, timeout: 10, max_bytes: 4194304)
+}
+
+fun main() -&gt; void or string {
+    request := begin_save(&quot;{{\&quot;level\&quot;:3}}&quot;)
+    response := http.wait(*request)? // ожидание в задаче или отдельной программе
+    fmt.println(&quot;HTTP {response.status}: {response.body}&quot;)
+    return ok
+}</code></pre>
+<p><code>&amp;string</code> и <code>headers: &amp;map[string, string]</code> читают аргументы, не перемещая их. Транспорт копирует входные байты до возврата: локальная карта <code>begin_save</code> может освободиться, а возвращённый Request продолжает владеть операцией. В приложении сохраните Request в состоянии и опрашивайте <code>http.done(*request)</code> из update: результат имеет тип <code>(http.Response or string)?</code>; <code>none</code> означает, что запрос ещё не завершён. При наличии результата <code>switch</code> различает <code>ok response</code> и <code>fail message</code>. <code>http.wait</code> возвращает <code>http.Response or string</code>. <code>http.progress(request)</code> принимает <code>&amp;Request</code>, поэтому не забирает его владение.</p>
+<p><code>request(method, url, body, content_type, headers, timeout, max_bytes, credentials)</code> поддерживает произвольный допустимый метод; <code>get</code> и <code>post</code> дают те же named options. Заголовок Content-Type из карты заменяет стандартный и отправляется один раз. 4xx/5xx являются обычным Response с кодом, а не транспортной ошибкой. Тело — собственные байты <code>string</code>, включая NUL. Имена response headers приводятся к lowercase.</p>
+<p>По умолчанию ответ ограничен 16 МиБ и 30 секундами. <code>max_bytes</code> ограничивает ответ, отдельно от upload; входное тело может быть до 256 МиБ. <code>set_limit(*r, n)</code> меняет лимит, <code>set_timeout(*r, seconds)</code> задаёт новый deadline от текущего времени, <code>progress(r)</code> возвращает received/total (total=0, если неизвестен). Заголовки, framing и временные буферы также ограничены. Это ограничения очередей/байтов, а не обещание общего RSS браузера или ОС.</p>
+<p><code>done</code> отдаёт ответ один раз; повторный <code>wait</code> возвращает явную ошибку. <code>cancel</code> отменяет запрос, а автоматический drop освобождает незавершённую операцию. Request — единственный владелец; готовый Response остаётся действительным после освобождения Request. Присваивание нового запроса освобождает прежний.</p>
+<h2 id="websocket">WebSocket</h2>
+<pre class="kontur"><code>import &quot;std:ws&quot;
+
+socket := ws.connect(&quot;wss://example.com/room&quot;,
+    protocols: {&quot;kontur.game&quot;}, message_limit: 1048576, queued_limit: 4194304)
+if ws.state(*socket) == ws.State.Open {
+    if ws.send(*socket, &quot;hello&quot;) {
+        /* принято в очередь */
+    }
+    for message in ws.receive(*socket) {
+        // message.text — собственные байты; message.binary различает формат.
+    }
+}
+ws.close(*socket, code: 4001, reason: &quot;done&quot;)</code></pre>
+<p>Текст/двоичные/пустые сообщения, сборка фрагментов, ping/pong и закрытие выполняются транспортом. <code>protocol</code>, <code>buffered</code>, <code>error</code> и <code>wait</code> дают выбранный subprotocol, размер исходящей очереди, диагностику <code>string?</code> и ожидание. <code>ws.error</code> возвращает <code>none</code>, если причины ошибки нет. <code>send</code>/<code>send_binary</code> возвращают false при backpressure, сохраняя Open: можно повторить позже. Ошибка протокола, UTF-8, handshake или переполнение входящей очереди переводят Socket в Failed.</p>
+<p>По умолчанию одно сообщение и очередь ограничены 16 МиБ; число пустых сообщений также ограничено. Общая строка subprotocols — до 4096 байт. Handshake имеет свой bounded buffer, поэтому маленькая очередь сообщений не мешает соединению. Socket владеет соединением; drop отменяет незавершённое, а explicit close даёт отправиться close-frame. Поздний callback не меняет переиспользованную ручку.</p>
+<h2 id="платформенные-правила">Платформенные правила</h2>
+<ul>
+<li>В браузере действуют обычные CORS и TLS. <code>credentials: true</code> включает cookies там, где это разрешено браузером/сервером. Свои Host/Cookie/Origin и другие запрещённые request headers не подменяются; возвращается понятная ошибка.</li>
+<li>У браузерного WebSocket нельзя задать произвольные handshake headers: используйте cookies или subprotocol. Для close браузер разрешает 1000 и 3000..4999; неподдерживаемый код возвращает Failed с диагностикой.</li>
+<li>Redirect не выполняется автоматически. Используйте конечный URL; native видит 3xx, а недоступный браузеру opaque redirect даёт транспортную ошибку. Браузер управляет декомпрессией; received считает возвращённые байты, Content-Length может описывать wire bytes или быть скрыт CORS.</li>
+<li>HTTP/WS servers и raw TCP/UDP <code>std:net</code> остаются POSIX-функциями. <code>listen</code> на Windows/web возвращает явную ошибку; это не эмуляция сервера в браузере.</li>
+<li>Web-клиенты требуют сборки Emscripten. Офлайн-редактор HTML использует xcc/WASI: он проверяет типы сетевого кода, но запуск сети выдаёт явное требование Emscripten.</li>
+</ul>
+<p>Windows/Wine: HTTP и остальные WebSocket сценарии проверены. Wine 10 имеет собственный дефект auto-Pong (теряет payload); строгий тест его обнаруживает. Диагностический прогон пропускает только этот случай и не считается полной проверкой Microsoft Windows. В CI добавлен отдельный native Windows тест.</p>
+<h2 id="проверки-и-исходники">Проверки и исходники</h2>
+<pre class="sh"><code>python3 lang/dev/tools/checks/check_http_headers.py lang/kontur --asan --framing
+python3 lang/dev/tools/checks/check_ws_protocol.py --compiler lang/kontur
+python3 lang/dev/tools/checks/check_network_clients.py --compiler lang/kontur --target linux --asan
+python3 lang/dev/tools/checks/check_network_clients.py --compiler lang/kontur --target linux --tls
+python3 lang/dev/tools/checks/check_network_clients.py --compiler lang/kontur --target web</code></pre>
+<p>Где править встроенные исходники, описано в <a>руководстве по рантайму</a>. Python/Node используются тестами, а не игровым runtime или обычным нативным сборщиком.</p>
+</main></body></html>
