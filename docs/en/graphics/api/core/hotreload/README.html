@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reloading a running game · Kontur</title><link rel="stylesheet" href="../../../../../reference.css"><link rel="alternate" hreflang="ru" href="../../../../../graphics/api/core/hotreload/README.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../../../../en.html#top">Kontur</a><a href="../../../../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../../../../graphics/api/core/hotreload/README.html">Русский</a></nav></header>
+<main>
+<h1 id="reloading-a-running-game">Reloading a running game</h1>
+<details><summary>On this page</summary><ul><li><a href="#try-it-on-linux">Try it on Linux</a></li><li><a href="#what-happens-when-you-save">What happens when you save</a></li><li><a href="#preserving-state">Preserving state</a></li><li><a href="#module-lifetime">Module lifetime</a></li></ul></details>
+<h2 id="try-it-on-linux">Try it on Linux</h2>
+<p>Use a full compiler and a project with an engine window loop. From the repository root, create a project and start it in watch mode.</p>
+<pre><code class="language-sh">clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
+./lang/kontur init --engine cube
+./lang/kontur run cube --watch
+</code></pre>
+<p>Change the body of an existing game script function and save it. A successful reload prints <code>hotreload: code replaced; state and graphics preserved</code>. Stop watching with Ctrl+C. To restart with the same build, keep the directory and command-line options.</p>
+<p>The engine handles reloads for scripts and <code>system.run</code> callbacks such as <code>init</code>, <code>update</code>, <code>draw</code>, <code>gui</code> and <code>final</code>. A normal change to a function body requires no extra import, registration or export.</p>
+<h2 id="what-happens-when-you-save">What happens when you save</h2>
+<ul>
+<li>A failed compile leaves the last working version running. Correct the problem and save again.</li>
+<li>The engine applies a compatible module between frames. It retains field values, object positions, the window and graphics resources. It does not rerun <code>init</code> or repeat an initializer that has already executed.</li>
+<li>Changes to data layout, signatures, function sets, embedded assets, build parameters, native code or shared helpers may require a new executable. After it builds successfully, the engine asks the game to save state and restarts. Keeping a session across a restart requires game support.</li>
+</ul>
+<p>This mode is for Linux development. Ordinary Android, iOS, Windows, web and Linux releases call functions directly. For a mobile game, iterate on shared logic under Linux and build a new APK for device tests.</p>
+<h2 id="preserving-state">Preserving state</h2>
+<p>Under <code>when build.hotreload</code> the window configuration accepts two optional callbacks.</p>
+<table>
+<thead>
+<tr>
+<th>Callback</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>after_reload</code></td>
+<td>Receives the new <code>u64</code> generation after a successful module swap. Refresh derived data here.</td>
+</tr>
+<tr>
+<td><code>before_reload</code></td>
+<td>Runs before a restart and returns <code>void or string</code>. A failure keeps the current process alive.</td>
+</tr>
+</tbody></table>
+<p>In watch mode <code>KONTUR_DEV_SNAPSHOT</code> gives the development snapshot path. Write a temporary file first and rename it when complete. If <code>KONTUR_DEV_RESTART=1</code>, read the snapshot after the world is initialized and check its version. The project defines the format, validation and restoration rules. Keep snapshots and replaceable modules local to the build.</p>
+<h2 id="module-lifetime">Module lifetime</h2>
+<p>The first build creates typed function entries, compatibility data in <code>.hot</code> and body fingerprints in <code>.hot.bodies</code>. A replacement library contains all bodies differing from the base executable. A second edit preserves the first and reverting restores the original body. A message such as <code>compiling 1/1009 procedure bodies</code> means one function entered the module. Without fingerprints the builder compiles a full module.</p>
+<p>The loader checks the ABI and compatibility before installing a module. A call keeps its version alive until it returns, including task and panic paths. Supported 64-bit builds use a mask and generation counter for unchanged functions and take a lock during a concurrent update. Cleanup, shared state and support code stay in the host.</p>
+<footer><a href="../../../../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

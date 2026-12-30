@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Настройки приложения · Контур</title><link rel="stylesheet" href="../../../reference.css"></head><body id="top"><header><nav><a href="../../../index.html#top">Kontur</a><a href="../../../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Настройки приложения · Контур</title><link rel="stylesheet" href="../../../reference.css"><link rel="alternate" hreflang="en" href="../../../en/graphics/tools/builder/MANIFEST.html"></head><body id="top"><header><nav><a href="../../../ru.html#top">Kontur</a><a href="../../../ru.html#handbook">Справочники</a><a href="#top">Наверх</a><a lang="en" hreflang="en" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../../en/graphics/tools/builder/MANIFEST.html">English</a></nav></header><main>
 <h1 id="настройки-приложения">Настройки приложения</h1>
 <details><summary>На этой странице</summary><ul><li><a href="#новый-проект">Новый проект</a></li><li><a href="#управление-производительностью-в-maink">Управление производительностью в main.k</a></li><li><a href="#совместимость-с-типизированным-buildk">Совместимость с типизированным build.k</a></li><li><a href="#совместимость-с-projectmanifest">Совместимость с project.manifest</a></li><li><a href="#сборка-из-workspace">Сборка из workspace</a></li></ul></details>
 <h2 id="новый-проект">Новый проект</h2>
@@ -41,10 +41,10 @@ config.game({
     renderers: {android: {&quot;gles&quot;, &quot;gles2&quot;}},
     android: {application_id: &quot;dev.aamorous.kontur.codepath&quot;, min_sdk: 29}
 })</code></pre>
-<p>На Android движок попробует GLES 3, затем GLES 2. Точку входа и отрисовку смотрите в <a href="../../../index.html#commands">примере приложения</a>. Проверьте настройки готового проекта и соберите его из корня репозитория.</p>
+<p>На Android движок попробует GLES 3, затем GLES 2. Точку входа и отрисовку смотрите в <a href="../../../ru.html#commands">примере приложения</a>. Проверьте настройки готового проекта и соберите его из корня репозитория.</p>
 <pre class="sh"><code>./lang/kontur project-tool projects/codepath/main.k config
 ./lang/kontur build projects/codepath --os linux</code></pre>
-<p>Отдельный файл <code>build.k</code> нужен для дополнительных действий на компьютере разработчика. <a href="../../../index.html#commands">Руководство по сборке</a> описывает подготовку ресурсов, варианты проекта и внешние инструменты.</p>
+<p>Отдельный файл <code>build.k</code> нужен для дополнительных действий на компьютере разработчика. <a href="../../../ru.html#commands">Руководство по сборке</a> описывает подготовку ресурсов, варианты проекта и внешние инструменты.</p>
 <h2 id="управление-производительностью-в-maink">Управление производительностью в main.k</h2>
 <p>Для игры на телефоне сначала выберите частоту кадров, минимальную чёткость 3D и бюджет памяти текстур. Все поля необязательны. В примере обычный предел составляет 60 кадров в секунду, при сильном нагреве он снижается до 30.</p>
 <pre class="kontur"><code>import &quot;engine:config&quot;

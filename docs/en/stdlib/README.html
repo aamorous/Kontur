@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Standard library · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../stdlib/README.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../stdlib/README.html">Русский</a></nav></header>
+<main>
+<h1 id="standard-library">Standard library</h1>
+<details><summary>On this page</summary><ul><li><a href="#finding-a-package">Finding a package</a></li><li><a href="#ownership-and-byte-boundaries">Ownership and byte boundaries</a></li><li><a href="#binary-messages">Binary messages</a></li><li><a href="#a-priority-queue">A priority queue</a></li><li><a href="#urls-paths-and-arguments">URLs, paths and arguments</a></li><li><a href="#structured-text-and-archives">Structured text and archives</a></li><li><a href="#files-codecs-and-subprocesses">Files, codecs and subprocesses</a></li></ul></details>
+<p>Import a package with <code>import &quot;std:strings&quot;</code>. The full compiler carries its standard packages with it. Kontur implements the data formats, algorithms and most of the file API. Native code handles system calls and low-level primitives. See <a href="../../en.html#std">runnable examples for each package</a> and <a href="https://github.com/aamorous/Kontur/tree/main/source/std">the library source</a>.</p>
+<h2 id="finding-a-package">Finding a package</h2>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Packages</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Text, formatting and parsing</td>
+<td><code>fmt</code>, <code>strings</code>, <code>regex</code>, <code>glob</code>, <code>markdown</code></td>
+</tr>
+<tr>
+<td>Numbers, random data and ordering</td>
+<td><code>math</code>, <code>rand</code>, <code>sort</code>, <code>heap</code></td>
+</tr>
+<tr>
+<td>Structured values and files</td>
+<td><code>binary</code>, <code>json</code>, <code>jsonstream</code>, <code>csv</code>, <code>cbor</code>, <code>xml</code>, <code>zip</code>, <code>xz</code>, <code>tar</code></td>
+</tr>
+<tr>
+<td>Command-line programs</td>
+<td><code>args</code>, <code>os</code>, <code>process</code>, <code>time</code>, <code>datetime</code></td>
+</tr>
+<tr>
+<td>Services</td>
+<td><code>url</code>, <code>net</code>, <code>rpc</code>, <code>http</code>, <code>ws</code>, <code>db</code>, <code>dbadmin</code>, <code>serverops</code></td>
+</tr>
+<tr>
+<td>Program structure</td>
+<td><code>temp</code>, <code>thread</code>, <code>reflect</code>, <code>embed</code></td>
+</tr>
+</tbody></table>
+<h2 id="ownership-and-byte-boundaries">Ownership and byte boundaries</h2>
+<p>Strings carry bytes. Lengths, indices and slices use <strong>byte offsets</strong>. A slice can cut through a UTF-8 character. When a protocol requires text, validate it with <code>strings.valid_utf8</code>. The validator accepts NUL and rejects malformed or incomplete characters.</p>
+<p>A borrowed string is valid only as long as its owner. Use <code>.clone()</code> to keep a result past that boundary. In particular, trimming a string can produce a borrowed slice. Operations such as splitting into fields or joining strings have different allocation costs. Check the function signature and use <code>kontur check file.k --copies</code> to inspect copies.</p>
+<p>Some decoders can modify a destination before reporting a failure. To keep settings unchanged on failure, parse a candidate and commit it on success.</p>
+<pre><code class="language-k">fun update(text: &amp;string, settings: *Settings) -&gt; void or string {
+    candidate := settings.clone()
+    json.decode(text, *candidate)?
+    settings = candidate
+    return ok
+}
+</code></pre>
+<h2 id="binary-messages">Binary messages</h2>
+<p>Use <code>binary.read_u8</code> and <code>binary.write_u8</code> for one byte. For larger numeric fields choose the explicit byte order, as in <code>read_u32_le</code> or <code>write_u16_be</code>. Reads take a byte offset and return a value or an error. Writes append to a mutable string.</p>
+<p>For a typed message, pass the whole value to <code>binary.encode</code>. Each of these three fields occupies four bytes. The destination supplies the schema on decode. Both endpoints must agree on field types and order.</p>
+<pre><code class="language-k">import &quot;std:binary&quot;
+
+struct Move {
+    tick: u32
+    x, y: f32
+}
+
+fun round_trip(move: &amp;Move) -&gt; Move or string {
+    bytes := binary.encode(move)
+    decoded: Move
+    binary.decode(&amp;bytes, *decoded)?
+    return ok decoded
+}
+
+fun main() -&gt; void or string {
+    move := Move{tick: 42, x: 2, y: -1}
+    result := round_trip(&amp;move)?
+    assert(result == move)
+    return ok
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Representation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Fixed-width integers and <code>rune</code></td>
+<td>Declared width, little-endian, two’s complement for signed integers</td>
+</tr>
+<tr>
+<td><code>int</code></td>
+<td>ZigZag followed by unsigned LEB128, 1 to 10 bytes</td>
+</tr>
+<tr>
+<td><code>f16</code>, <code>f32</code>, <code>f64</code></td>
+<td>Little-endian IEEE 754 bits</td>
+</tr>
+<tr>
+<td><code>bool</code>, <code>T?</code></td>
+<td>Byte 0 or 1, followed by the payload for a present optional</td>
+</tr>
+<tr>
+<td><code>enum</code>, <code>set[E]</code></td>
+<td>Zero-based index or bit mask in unsigned LEB128</td>
+</tr>
+<tr>
+<td><code>string</code></td>
+<td>Unsigned LEB128 byte length followed by raw bytes</td>
+</tr>
+<tr>
+<td><code>list[T]</code>, <code>T[N]</code></td>
+<td>Elements in order, with an unsigned LEB128 count for lists</td>
+</tr>
+<tr>
+<td><code>map[string, T]</code></td>
+<td>Count followed by key-value pairs in iteration order</td>
+</tr>
+<tr>
+<td>Records and tuples</td>
+<td>Fields in declaration order, one zero byte for an empty record</td>
+</tr>
+</tbody></table>
+<p>The format uses shortest-form LEB128 and rejects bad flags, malformed lengths and invalid values. A list of points with three <code>f32</code> fields takes 12 bytes per point plus the count. For <a href="../reference/NETWORKING.html#rpc-over-tcp">typed RPC</a>, pass the structure directly. RPC adds its framing and applies the codec.</p>
+<h3 id="compact-floating-point-values">Compact floating-point values</h3>
+<p>Pair <code>encode_compact</code> with <code>decode_compact</code>. For <code>f32</code> and <code>f64</code> the first byte encodes a small integer, negative zero or the count of bytes used for the significant part of the IEEE representation. Omitted low bytes are restored as zeros.</p>
+<table>
+<thead>
+<tr>
+<th>First byte</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0 through 127</td>
+<td>ZigZag integer from −64 through 63</td>
+</tr>
+<tr>
+<td>128</td>
+<td>Negative zero</td>
+</tr>
+<tr>
+<td>128 + n</td>
+<td>The highest <code>n</code> bytes of the representation in little-endian order</td>
+</tr>
+</tbody></table>
+<p>For <code>f64</code>, 0 and −1 use one byte each, 1.25 uses three and 0.1 uses nine. Measure representative data before choosing compact encoding. The remaining types, including <code>f16</code>, retain the usual layout.</p>
+<h2 id="a-priority-queue">A priority queue</h2>
+<p>Use <code>std:heap</code> with a <code>list[T]</code> and a <code>fun(&amp;T, &amp;T) -&gt; bool</code> comparator. The comparator returns true for the element to remove first. <code>build</code> rearranges a list in linear time. <code>push</code> and <code>pop</code> maintain the heap in logarithmic time. Equal elements have no stable order. After direct edits, rebuild or check the invariant with <code>is_valid</code>.</p>
+<h2 id="urls-paths-and-arguments">URLs, paths and arguments</h2>
+<ul>
+<li><code>url.encode_component</code> percent-encodes everything except ASCII letters, digits and <code>-_.~</code>. <code>encode_path</code> also preserves separators. <code>parse</code> supports absolute URLs and relative references. It checks escapes, ports and IPv6 syntax. Parsing a URL does not authorize a network destination.</li>
+<li><code>url.query_parse</code> retains repeated pairs. Use form mode for form-style plus signs. The default limits are 1 MiB input, 10,000 pairs and 256 KiB per component.</li>
+<li><code>glob.match</code> works on path text. <code>*</code> and <code>?</code> stay within one segment. A separate <code>**</code> segment matches zero or more segments. Character classes include ranges and negation. Set <code>char_classes: false</code> to treat brackets literally. Matching is case-sensitive by default.</li>
+<li>For a command-line program, take <code>args: list[string]</code> in <code>main</code>. Index zero contains the program name. The <code>std:args</code> package describes options and positional arguments, validates required and repeated values and renders usage. The parser defaults to 4,096 arguments and 1 MiB.</li>
+<li><code>datetime</code> parses RFC 3339 and ISO 8601 dates and stores fractions to nanosecond precision. An unspecified offset stays unspecified. Converting such a value to Unix time needs a known offset.</li>
+</ul>
+<h2 id="structured-text-and-archives">Structured text and archives</h2>
+<p><strong>CSV and TSV.</strong> Use <code>csv.parse</code> and <code>csv.encode</code> with a separator. The reader supports quoted fields, escaped quotes and multiline text. Empty input, an empty record and a quoted empty field produce distinct results. Apply limits to total bytes, rows, cells and field sizes.</p>
+<p><strong>Streaming JSON.</strong> <code>jsonstream.create</code> defaults to 128 levels, a 1 MiB token and 64 KiB chunks. Feed a chunk, consume events until <code>NeedInput</code> and then supply the next chunk. After <code>finish</code>, drain through <code>End</code> to validate the suffix. Number events retain their original spelling, so large integers need no conversion to <code>f64</code>.</p>
+<p><strong>CBOR.</strong> The value type distinguishes bytes from text and signed values from unsigned ones. Encoding limits include depth, item count and output bytes. <code>canonical: true</code> selects deterministic encoding under RFC 8949.</p>
+<p><strong>Markdown.</strong> <code>markdown.render</code> produces HTML with bounded input, output and nesting. It supports headings, code blocks, lists, links and inline markup. The renderer limits URL schemes. Review the embedding context when displaying untrusted content.</p>
+<p><strong>Archives and XML.</strong> The <a href="TAR.html">TAR guide</a> covers uncompressed USTAR and v7 archives, safe names and byte extraction. The <a href="XML.html">XML guide</a> covers parsing, editing and preserving source spelling. For ZIP, gzip and XZ see <a href="../../en.html#archives">archives</a>.</p>
+<h2 id="files-codecs-and-subprocesses">Files, codecs and subprocesses</h2>
+<p>Use <code>crypto.hex</code> and <code>crypto.unhex</code> to transport binary data as hexadecimal text. For file checksums, <code>std:crypto</code> also provides SHA-256 over bytes or incrementally supplied chunks.</p>
+<p><code>os.open</code> returns an owned file handle. <code>read(*file, size: 65536)</code> returns bytes or an error, with an empty result at EOF. Negative sizes and invalid limits fail. Use <code>os.write_atomic</code> for replacement and <code>replace_existing: false</code> to require a fresh destination. Check the platform before relying on seek or exclusive creation in a browser sandbox.</p>
+<p><code>process.start</code> launches a child and returns a handle. Keep the handle until you close it. <code>poll</code> returns −1 while running, −2 for an invalid handle or the exit code on completion. Prefer an explicit argument list and avoid passing untrusted text to a shell. Native process and filesystem capabilities depend on the target.</p>
+<p><a href="../reference/DATABASE.html">Embedded database</a> · <a href="../reference/NETWORKING.html">Networking</a> · <a href="../reference/SEMANTICS.html">Value semantics</a></p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

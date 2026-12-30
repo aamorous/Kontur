@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kontur Web · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../web/README.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../web/README.html">Русский</a></nav></header>
+<main>
+<h1 id="kontur-web">Kontur Web</h1>
+<details><summary>On this page</summary><ul><li><a href="#build-and-export">Build and export</a></li><li><a href="#check-format-and-run">Check, format and run</a></li><li><a href="#interactive-input">Interactive input</a></li><li><a href="#test">Test</a></li></ul></details>
+<p>Kontur Web checks, formats and runs Kontur source inside a browser worker. The <a href="../../en.html">book</a> ships a self-contained compiler in <a href="https://github.com/aamorous/Kontur/blob/main/docs/kontur-web.js">docs/kontur-web.js</a>. You can copy that file next to your HTML page. The engine and Android SDK are excluded.</p>
+<h2 id="build-and-export">Build and export</h2>
+<p>To regenerate the compiler you need a native Kontur build, Git, make, llvm-ar, a WebAssembly C toolchain and the XCC dependencies. See the <a href="../../en.html#distribution">distribution chapter</a>. From the repository root, run</p>
+<pre><code class="language-sh">clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
+./lang/kontur self web --refresh
+./lang/kontur self web -o public
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>kontur self web -o public</code></td>
+<td>A loader that fetches a versioned binary on demand</td>
+</tr>
+<tr>
+<td><code>kontur self web --single -o offline</code></td>
+<td>One file for online or offline use</td>
+</tr>
+<tr>
+<td><code>kontur self web --xz -o small</code></td>
+<td>A smaller archive with additional decoding work</td>
+</tr>
+<tr>
+<td><code>kontur self web --xz --single -o portable</code></td>
+<td>The XZ payload and decoder in one file</td>
+</tr>
+</tbody></table>
+<p>The XZ export uses the same encoder as <code>kontur pack</code>. Running <code>--refresh</code> builds a WebAssembly decoder and stores it in the development bundle. Only XZ exports include that decoder.</p>
+<p>Include <code>&lt;script src=&quot;kontur-web.js&quot;&gt;&lt;/script&gt;</code> as an ordinary script. For a split export, publish the corresponding <code>kontur-web-&lt;hash&gt;.bin</code> next to it. Serve the binary as <code>application/octet-stream</code> without adding a gzip content encoding to the already compressed payload. Retain older binaries while cached loaders may still reference them.</p>
+<p>The browser needs WebAssembly and Web Workers. Gzip exports also require <code>DecompressionStream</code>. Your content security policy must allow the script, WebAssembly, a worker created from a blob URL and any archive fetch. Isolate untrusted programs on a separate origin without access to user data.</p>
+<h2 id="check-format-and-run">Check, format and run</h2>
+<p>The loader exposes <code>window.KonturWeb</code>. Set <code>&lt;html lang=&quot;en&quot;&gt;</code> for English or <code>&lt;html lang=&quot;ru&quot;&gt;</code> for Russian diagnostics. Each request reads the current document language. The default is English.</p>
+<pre><code class="language-k">import &quot;std:fmt&quot;
+
+fun double(n: int) -&gt; int = n * 2
+
+fun main() {
+    fmt.println(double(21))
+}
+</code></pre>
+<ol>
+<li>Check <code>KonturWeb.available</code>.</li>
+<li>Pass the source to <code>KonturWeb.tool(source, [&quot;check&quot;, &quot;/work/example.k&quot;, &quot;--os&quot;, &quot;web&quot;, &quot;--debug&quot;])</code>. The promise returns <code>code</code>, <code>out</code> and <code>err</code>. Parse <code>out</code> as JSON to read <code>diagnostics</code>.</li>
+<li>Use <code>KonturWeb.tool(source, [&quot;fmt&quot;, &quot;/work/example.k&quot;])</code> to format the source. The <code>file</code> property holds the new text. Earlier editor integrations can keep using the original Russian filename in either language.</li>
+<li>Call <code>KonturWeb.run(source, onMessage, 10000, 30000)</code> for a 10-second execution limit and a separate 30-second build limit. The promise reports submission and startup failures. Wait for the completion event in <code>onMessage</code>.</li>
+<li>To cancel, call <code>KonturWeb.stop()</code>. Wait for the previous job to finish before starting another one.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th><code>message.kind</code></th>
+<th>Editor behavior</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>built</code></td>
+<td>The build succeeded and the program is starting.</td>
+</tr>
+<tr>
+<td><code>out</code>, <code>err</code></td>
+<td>Append <code>text</code> as plain text to the corresponding output panel.</td>
+</tr>
+<tr>
+<td><code>frame</code></td>
+<td>Show the new frame and separate <code>stderr</code>. Accept input when <code>waiting</code> is true.</td>
+</tr>
+<tr>
+<td><code>done</code></td>
+<td>Show the exit code. The example prints 42.</td>
+</tr>
+<tr>
+<td><code>error</code>, <code>cfail</code>, <code>crash</code></td>
+<td>Display the diagnostic in <code>text</code>.</td>
+</tr>
+<tr>
+<td><code>timeout</code>, <code>stopped</code></td>
+<td>Enable the run button and report the stop.</td>
+</tr>
+</tbody></table>
+<h2 id="interactive-input">Interactive input</h2>
+<p>Declare <code>export fun kontur_on_key(key: i32) -&gt; bool</code> to receive keys after <code>main</code> runs. The worker sends a frame after <code>main</code> and after each callback. If the frame has no text, you can keep the previous one. Returning <code>true</code> waits for another key. Returning <code>false</code> exits with code 0.</p>
+<p>While <code>waiting</code> is true, pass a printable ASCII code from 32 to 126 to <code>KonturWeb.sendKey(code)</code>. It returns true when the key is accepted. The worker processes keys in order, with at most 16 pending keystrokes. Waiting for input does not count toward the execution limit. Each callback has its own <code>limitMs</code>. Pass <code>buildMs</code> to give <code>main</code> a budget separate from compilation.</p>
+<p>The <a href="../../en.html#web-maze">WASD maze</a> keeps its state between frames and draws with <code>fmt</code>.</p>
+<h2 id="test">Test</h2>
+<p>Run <code>node lang/web/check.cjs</code> with Playwright and Chromium installed. Set <code>CHROMIUM</code> to override the executable path. You can pass additional export directories to test their bundles as well. See the <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/check.cjs">integration test</a>, <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/loader.js">loader</a> and <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/worker.js">worker</a>.</p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

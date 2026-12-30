@@ -1,6 +1,6 @@
 ## Потоки и parallel for
 
-[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#threads)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/ru.html#threads)
 
 `parallel for` делит круги цикла между ядрами. Менять можно только своё: `nums[i]`
 (где `i` — переменная цикла), `x` цикла `for *x` и сборки `+=`,
@@ -35,6 +35,8 @@ fun main() {
     fmt.println("{total}")
 }
 ```
+
+**Ожидается ошибка компиляции**
 
 ```k error
 fun main() {

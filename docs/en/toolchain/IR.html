@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reading Kontur’s intermediate code · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../toolchain/IR.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../toolchain/IR.html">Русский</a></nav></header>
+<main>
+<h1 id="reading-kontur-s-intermediate-code">Reading Kontur’s intermediate code</h1>
+<details><summary>On this page</summary><ul><li><a href="#follow-a-single-function">Follow a single function</a></li><li><a href="#compare">Comparing MIR, C and machine code</a></li><li><a href="#which-optimizations-are-legal">Which optimizations are legal?</a></li><li><a href="#checks-and-caches">Checks and caches</a></li></ul></details>
+<p>The compiler resolves packages and <code>when</code> selections, parses declarations, checks types, computes constants, specializes generic functions and checks ownership and lifetimes. For supported functions the next stages are HIR, MIR, optimized MIR and C. Clang then produces target instructions for a native release.</p>
+<pre><code class="language-text">Kontur → typed HIR → MIR → optimized MIR → C → native executable
+</code></pre>
+<p>HIR keeps much of the shape of the source. MIR makes control flow explicit. A typed SSA graph represents values, blocks, arguments and edges. Structured lowering also records the order of effects such as cleanup, borrowing and task suspension. Both paths preserve the meaning of the original operation, including conditional evaluation of expressions that may panic.</p>
+<h2 id="follow-a-single-function">Follow a single function</h2>
+<p>Save this as <code>main.k</code>. Reading the program arguments keeps the inputs dependent on the invocation. The function returns the smaller of the argument count and the byte length of the program name.</p>
+<pre><code class="language-k">import &quot;std:fmt&quot;
+
+#verify
+    out: result &lt;= a &amp;&amp; result &lt;= b
+    out: result == a || result == b
+fun minimum(a, b: int) -&gt; int = a &lt; b ? a : b
+
+fun main(args: list[string]) {
+    fmt.println(minimum(args.len, args[0].len))
+}
+</code></pre>
+<pre><code class="language-sh">kontur ir main.k --pretty --hir
+kontur ir main.k --pretty --optimized
+kontur ir main.k --asm
+kontur c main.k --ir
+</code></pre>
+<h3 id="hir">HIR</h3>
+<pre><code class="language-text">i64 minimum(i64 a, i64 b) {
+    return ((a &lt; b) ? a : b)
+}
+</code></pre>
+<p>The two possible results are still written as a conditional expression. In this view <code>i64</code> represents Kontur’s signed 64-bit <code>int</code>.</p>
+<h3 id="optimized-mir">Optimized MIR</h3>
+<pre><code class="language-text">i64 minimum(i64 a, i64 b) {
+entry:
+    bool v1 = a &lt; b
+    branch v1, b2, b3
+
+b2:
+    jump b4
+
+b3:
+    jump b4
+
+b4:
+    i64 v2 = phi(b2: a, b3: b)
+    return v2
+}
+</code></pre>
+<p><code>entry</code> is the first basic block. <code>branch</code> chooses a successor based on <code>v1</code>. <code>phi</code> associates each predecessor with the value arriving along that edge. From <code>b2</code> the result is <code>a</code>, from <code>b3</code> it is <code>b</code>. Each SSA name has one definition. A <code>phi</code> does not require a physical instruction with that name.</p>
+<h3 id="output-formats">Output formats</h3>
+<p>Without <code>--pretty</code> the header <code>kontur.ir 1</code> identifies the listing version. Declarations include an ID based on the package, name, types, parameter modes, result and specialization. File-local and anonymous declarations include source identity. Nodes can carry locations after <code>@</code>.</p>
+<p><code>ir --asm</code> prints symbolic MIR with local labels, useful for reading the control flow. <code>kontur c</code> uses the readable structured C path. <code>--ir</code> selects C from optimized IR, <code>--raw</code> skips formatting and <code>--split DIR</code> separates application code and runtime headers.</p>
+<h2 id="compare">Comparing MIR, C and machine code</h2>
+<pre><code class="language-sh">kontur compare main.k minimum --no-inline
+kontur verify main.k minimum
+</code></pre>
+<p><code>compare</code> captures the checked function before and after MIR optimization, the emitted C body and the instructions for one symbol from the linked ELF. <code>--no-inline</code> helps keep a function available as a separate symbol. It changes the compilation settings, so measure the delivered binary separately.</p>
+<p>The comparison produced this C body on Linux x86-64 with Clang 19.</p>
+<pre><code class="language-c">static int64_t k__minimum(int64_t v1, int64_t v2) {
+	return v1 &lt; v2 ? v1 : v2;
+}
+</code></pre>
+<p>The same run reported these instructions and counts.</p>
+<pre><code class="language-text">Native linux/amd64 k__minimum
+    +0x0000  mov    rax,rsi
+    +0x0003  cmp    rdi,rsi
+    +0x0006  cmovl  rax,rdi
+    +0x000a  ret
+
+MIR branches=1 -&gt; 1 removed=0 checked-index=0 -&gt; 0
+Native instructions=4 bytes=11 conditional=0 selects=1 jumps=0 calls=0
+</code></pre>
+<p>The MIR branch became a conditional move on this machine. To check the shape for a specific target, run <code>kontur compare main.k minimum --no-inline --branchless</code>. Other builds may select different instructions.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>What causes a nonzero exit</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>--branchless</code></td>
+<td>A conditional native branch in the selected symbol</td>
+</tr>
+<tr>
+<td><code>--max-mir-branches N</code></td>
+<td>More than N optimized MIR branches</td>
+</tr>
+<tr>
+<td><code>--min-removed N</code></td>
+<td>Fewer than N removed MIR branches</td>
+</tr>
+<tr>
+<td><code>--max-checks N</code></td>
+<td>Too many checked index operations or unavailable SSA counts</td>
+</tr>
+<tr>
+<td><code>--max-instructions N</code></td>
+<td>More than N instructions in the symbol</td>
+</tr>
+<tr>
+<td><code>--max-bytes N</code></td>
+<td>A symbol body larger than N bytes</td>
+</tr>
+</tbody></table>
+<p>Use <code>--source</code> for source positions and <code>--objdump PATH</code> to select a target-aware disassembler. The ELF comparison path needs a supported 64-bit little-endian Linux host and suitable target tools. An inlined, unused or stripped function may have no separate body to inspect. Look at its caller or use <code>--no-inline</code>.</p>
+<p>These thresholds count instructions or operations in a selected body. They cannot certify speed, constant-time execution, callees or the returned value. <a href="VERIFY.html">Function verification</a> uses a solver to compare the typed source, optimized MIR and decoded machine instructions for a supported subset.</p>
+<h2 id="which-optimizations-are-legal">Which optimizations are legal?</h2>
+<p>MIR passes propagate constants and copies, fold expressions, reuse common subexpressions, infer ranges, simplify branches and remove unused values. After a control-flow rewrite the compiler recomputes reachability. A branch can become an unconditional jump when all observations establish the same outcome. An unreachable block alone provides no proof.</p>
+<ul>
+<li><strong>Side effects.</strong> The live roots include potential panics, stores, calls, lifetime operations, scheduling points and terminators. Dependencies include call arguments and surviving <code>phi</code> inputs. Only live invariant work is a candidate for moving into a loop preheader.</li>
+<li><strong>Bounds.</strong> To remove an index check, each incoming path must establish a nonnegative index and a sufficient length. A fixed array has a known extent. For a borrowed list, the analysis can use the minimum length established across the incoming edges. Failure to prove either bound keeps the runtime check and the original panic location.</li>
+<li><strong>Mutation.</strong> Writing an element keeps the list length but can invalidate a previous load. Removing a second bounds check and reusing a previous value are separate decisions.</li>
+<li><strong>Loops.</strong> For an induction variable, the starting range, limit, step and dominating edge into the body matter. The proof must also handle inclusive upper bounds without overflowing at the largest signed integer.</li>
+<li><strong>Stable descriptors.</strong> When a borrowed list header cannot change, length and element accesses may use a local descriptor snapshot. Ownership changes, scheduling and interfering writes can invalidate this plan. The verifier checks the assumptions before emission.</li>
+</ul>
+<h2 id="checks-and-caches">Checks and caches</h2>
+<p>New MIR graphs are checked before and after optimization. The verifier validates edge targets, operand types, definitions, dominance and incoming values at joins. Use <code>kontur self verify-ir</code> for internal pass tests or <code>kontur build main.k --no-cache</code> to rebuild the program without reusing cached work.</p>
+<p>Ordinary builds can reuse typed results, IR and generated C. <code>--incremental</code> also separates native compilation units. One edited function can invalidate neighboring functions in its unit. Declaration and interface resolution still run. Object keys include compiler identity, options, environment and the actual preprocessed input. Unsupported external dependencies can disable reuse.</p>
+<p>A cache hit validates the inputs and integrity of the saved record. A release still requests Clang’s LLVM verification for the same preprocessed input. Use a private, trusted cache directory. Timing reports separate lowering and IR checks from C emission and the native compile and link steps.</p>
+<p><a href="SELF_HOSTING.html">How the compiler builds itself</a> · <a href="../../en.html#commands">Command reference</a> · <a href="https://github.com/aamorous/Kontur/tree/main/source/compiler">Source tree</a></p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Typed tables in memory and on disk · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../reference/DATABASE.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../reference/DATABASE.html">Русский</a></nav></header>
+<main>
+<h1 id="typed-tables-in-memory-and-on-disk">Typed tables in memory and on disk</h1>
+<details><summary>On this page</summary><ul><li><a href="#save-a-score">Save a score</a></li><li><a href="#query-a-table">Query a table</a></li><li><a href="#transfer-coins-atomically">Transfer coins atomically</a></li><li><a href="#concurrency">Concurrent access</a></li><li><a href="#binary-attachments">Binary attachments</a></li><li><a href="#memory-durability-and-recovery">Memory, durability and recovery</a></li><li><a href="#evolving-a-schema">Evolving a schema</a></li><li><a href="#running-a-service">Running a service</a></li></ul></details>
+<p>Use <code>std:db</code> for an embedded, single-process store with typed rows, indexes and transactions. The compiler derives a schema from your structures. Your code can read <code>game.players.get(42)?</code> regardless of the storage mode.</p>
+<ul>
+<li>Choose <code>storage = memory</code> for temporary state. Closing the process discards it.</li>
+<li>Choose <code>storage = disk</code> to persist updates in a binary journal. The process retains a catalog, indexes and a bounded row cache.</li>
+</ul>
+<p>For multiple independent writers, complex joins, SQL, replication or role-based access, consider a database server such as PostgreSQL. The API below works directly with tables inside one application.</p>
+<h2 id="save-a-score">Save a score</h2>
+<p>Save this program as <code>main.k</code>. The field <code>players</code> gives the table its name. The application supplies the primary key <code>id</code>.</p>
+<pre><code class="language-k">import (
+    &quot;std:db&quot;
+    &quot;std:fmt&quot;
+)
+
+struct Player {
+    id: int
+    name: string
+    score: int
+    coins: int
+}
+
+struct Game {
+    players: db.Table[Player]
+}
+
+fun main() -&gt; void or string {
+    game: Game = db.open_config(&quot;game.conf&quot;)?
+    defer {
+        _ = game.close()
+    }
+    game.players.index(p -&gt; p.score)?
+    if !game.players.contains(42)? {
+        player := Player{id: 42, name: &quot;Lena&quot;, score: 100, coins: 25}
+        game.players.insert(&amp;player)?
+    }
+    player := game.players
+        .update_returning(42, p -&gt; p.score += 5)?
+    place := game.players.order_by_desc(p -&gt; p.score).rank(42)?
+    fmt.println(&quot;{player.name} · score {player.score} · rank {place}&quot;)
+    return ok
+}
+</code></pre>
+<p>Put <code>game.conf</code> next to it and run <code>kontur run main.k</code> from that directory twice.</p>
+<pre><code class="language-text">storage = disk
+path = game.db
+cache_mb = 64
+durable = true
+create = true
+</code></pre>
+<p>The first run prints <code>Lena · score 105 · rank 1</code>. The second prints <code>Lena · score 110 · rank 1</code>. Paths in the configuration are relative to the configuration file. Write the values without quotes. For a temporary leaderboard, replace the entire configuration with <code>storage = memory</code>. Disk options are invalid in that mode.</p>
+<p>You can also open a database directly. Choose one of these initializers in place of <code>db.open_config</code>.</p>
+<pre><code class="language-k">game: Game = db.open(&quot;game.db&quot;, cache_mb: 64)?
+</code></pre>
+<pre><code class="language-k">game: Game = db.open(db.Config{storage: db.Storage.Memory})?
+</code></pre>
+<p>The path overload and a file configuration default to <code>cache_mb = 16</code>, <code>durable = true</code> and <code>create = true</code>. Use <code>create = false</code> to require an existing database. When constructing a <code>db.Config</code> directly, omitted fields take ordinary zero values. Specify the disk options explicitly.</p>
+<h2 id="query-a-table">Query a table</h2>
+<pre><code class="language-k">threshold := 1000
+best := game.players
+    .where(p -&gt; p.score &gt;= threshold)
+    .order_by_desc(p -&gt; p.score)
+    .limit(100)
+    .all()?
+
+names := game.players.order_by_desc(p -&gt; p.score).limit(10).select(p -&gt; p.name).all()?
+place := game.players.order_by_desc(p -&gt; p.score).rank(42)?
+</code></pre>
+<p>A <code>where</code> expression compares columns to independent values using <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code> or <code>&gt;=</code>. Combine conditions with <code>&amp;&amp;</code>, <code>||</code>, <code>!</code> and parentheses. Right-hand values are evaluated once in source order when the query is formed. Row evaluation short-circuits. Repeated <code>where</code> calls combine with AND. The terminal operation reads the current data. Clone a query before extending it if you need both forms.</p>
+<table>
+<thead>
+<tr>
+<th>Intent</th>
+<th>Expression</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Insert or replace a row</td>
+<td><code>game.players.upsert(&amp;player)?</code></td>
+</tr>
+<tr>
+<td>Insert a batch in one transaction</td>
+<td><code>game.players.insert_all(&amp;rows)?</code></td>
+</tr>
+<tr>
+<td>Fetch rows in key order, retaining duplicates</td>
+<td><code>game.players.get_many(&amp;ids)?</code></td>
+</tr>
+<tr>
+<td>Award one point per key occurrence</td>
+<td><code>game.players.update_many(&amp;ids, p -&gt; p.score += 1)?</code></td>
+</tr>
+<tr>
+<td>Test membership</td>
+<td><code>game.players.contains(42)?</code></td>
+</tr>
+<tr>
+<td>Find one match</td>
+<td><code>game.players.where(p -&gt; p.name == &quot;Lena&quot;).first()?</code></td>
+</tr>
+<tr>
+<td>Test a predicate</td>
+<td><code>game.players.any(p -&gt; p.coins == 0)?</code></td>
+</tr>
+<tr>
+<td>Page through scores</td>
+<td><code>game.players.order_by_desc(p -&gt; p.score).offset(10).limit(10).all()?</code></td>
+</tr>
+<tr>
+<td>Count matching rows</td>
+<td><code>game.players.where(p -&gt; p.score &gt; 0).count()?</code></td>
+</tr>
+<tr>
+<td>Award a bonus</td>
+<td><code>game.players.where(p -&gt; p.score &gt;= 1000).update(p -&gt; p.coins += 10)?</code></td>
+</tr>
+<tr>
+<td>Delete a player</td>
+<td><code>game.players.delete(42)?</code></td>
+</tr>
+</tbody></table>
+<p>A missing row causes <code>get</code>, <code>first</code>, <code>update(id, ...)</code>, <code>update_returning</code>, <code>delete(id)</code> and <code>rank</code> to fail. <code>get_many</code> fails if any requested key is missing. Aggregates include <code>sum</code>, <code>avg</code>, <code>min</code> and <code>max</code>.</p>
+<p>Declare an index once during startup. Repeating the same declaration is safe. Disk storage records the index definition. For integer and Boolean keys the ordered tree stores subtree sizes. Tied scores are ordered by increasing ID. With a matching index, an ordered, limited query can stop after finding enough matches.</p>
+<h3 id="unique-values-and-groups">Unique values and groups</h3>
+<pre><code class="language-k">names := game.players
+    .select(p -&gt; p.name)
+    .distinct()
+    .all()?
+
+groups := game.players
+    .where(p -&gt; p.score &gt;= 1000)
+    .group_by(p -&gt; p.name)
+    .count()?
+
+for group in &amp;groups {
+    fmt.println(&quot;{group.key}: {group.count}&quot;)
+}
+</code></pre>
+<p><code>distinct</code> preserves the first observed value. <code>group_by(...).count()</code> returns a list of <code>db.Group[V]</code> records with <code>key</code> and <code>count</code> fields.</p>
+<h2 id="transfer-coins-atomically">Transfer coins atomically</h2>
+<p>Add this function to the first program. Both players must exist. The checks reject a nonpositive amount, a transfer to the same player, insufficient funds and signed overflow.</p>
+<pre><code class="language-k">fun transfer(game: &amp;Game, from, to, amount: int) -&gt; void or string {
+    if amount &lt;= 0 || from == to {
+        return fail &quot;Invalid amount or recipient&quot;
+    }
+    return game.transaction(tx -&gt; {
+        sender := tx.players.get(from)?
+        recipient := tx.players.get(to)?
+        if sender.coins &lt; amount || recipient.coins &gt; 9223372036854775807 - amount {
+            return fail &quot;Cannot transfer coins&quot;
+        }
+        tx.players.update(from, p -&gt; p.coins -= amount)?
+        tx.players.update(to, p -&gt; p.coins += amount)?
+    })
+}
+</code></pre>
+<p>Within the callback, read and write through <code>tx</code>. It observes its own updates and other operations wait. Returning <code>fail</code> rolls back both changes. The <code>?</code> suffix propagates a failed operation. Use <code>transaction_with(*context, (tx, value) -&gt; { ... })</code> when the callback needs a mutable external value. The transaction handle expires at the end of the callback. Keep it local to the callback and out of other tasks.</p>
+<h2 id="concurrency">Concurrent access</h2>
+<p>Open the database once. Give each task a <code>game.clone()</code> handle to the same storage. Reads can proceed together. A reader holds shared access while assembling the result. A cache miss can use positional file reads.</p>
+<p>For short updates, <code>update_returning</code> runs a callback once under the write lock and returns the committed version.</p>
+<pre><code class="language-k">player := game.players
+    .update_returning(42, p -&gt; {
+        if p.coins &lt; 5 {
+            return fail &quot;Not enough coins&quot;
+        }
+        p.coins -= 5
+    })?
+</code></pre>
+<p>The primary key must remain unchanged. A failed callback preserves the previous row and indexes. For slower work use optimistic concurrency.</p>
+<pre><code class="language-k">saved := game.players.try_update(1, p -&gt; p.coins += bonus)?
+if !saved {
+    return fail &quot;Player changed. Load the latest row and retry&quot;
+}
+</code></pre>
+<p><code>try_update</code> copies the row, computes and encodes the change outside the write lock, then checks the version before committing. The application chooses whether to retry. Keep external effects, such as charging a payment or sending a message, outside the callback. A database rollback cannot undo them. For diagnostics, set <code>track_reads = true</code> and inspect <code>(game.info()?).peak_readers</code>.</p>
+<h2 id="binary-attachments">Binary attachments</h2>
+<p>Place a small <code>report.pdf</code> in the working directory before running this separate example.</p>
+<pre><code class="language-k">import &quot;std:db&quot;
+
+struct Attachment {
+    id: int
+    name: string
+    data: db.Blob
+}
+
+struct Archive {
+    files: db.Table[Attachment]
+}
+
+fun main() -&gt; void or string {
+    archive: Archive = db.open(&quot;archive.kdb&quot;)?
+    defer {
+        _ = archive.close()
+    }
+    archive.files.upsert(Attachment{id: 1, name: &quot;report.pdf&quot;, data: db.read_file(&quot;report.pdf&quot;)?})?
+    file := archive.files.get(1)?
+    return file.data.save(&quot;copy.pdf&quot;)
+}
+</code></pre>
+<p><code>db.Blob</code> can hold any bytes, including zeros and invalid UTF-8. <code>db.blob(bytes)</code> takes ownership of an existing string buffer. Store the file name and content type in separate columns when needed. The binary record includes the byte length followed by the bytes. <code>db.read_file</code> limits the input to 16 MiB. The <strong>entire encoded row</strong> must also fit in 16 MiB, including its key, other fields and lengths.</p>
+<h2 id="memory-durability-and-recovery">Memory, durability and recovery</h2>
+<p>At open time the disk backend reads the journal and maps each ID to the offset, size, version and checksum of its row. Recent row bodies may stay in memory. Under pressure the cache can skip one-off reads and admit a row on repeated access. <code>cache_mb = 0</code> disables caching of row bodies. Indexes, temporary results and the OS page cache have separate costs. The row cache budget includes an estimated 64 bytes per entry. Use <code>game.info()?</code> to inspect <code>cache_rows</code> and cache activity.</p>
+<p>The <code>KONTURDB1</code> journal appends one frame per transaction with a sequence number, length and CRC32. Frame payloads and the estimated index rollback log each have a 64 MiB limit. Split large imports into batches. With <code>durable = true</code> the file is synchronized before an update is acknowledged. Disabling this reduces synchronization cost but a power failure can lose acknowledged updates.</p>
+<p><code>db check</code> reports incomplete tails. Opening a file can truncate the final incomplete record after the schema and indexes have been checked. Preserve a copy of a damaged database before attempting recovery. Use <code>game.backup(&quot;game-copy.db&quot;)?</code> for a consistent snapshot of a running database, including an in-memory one. Schedule large snapshots away from busy periods because they hold a lock.</p>
+<p>With the database closed, run these commands from the compiler checkout.</p>
+<pre><code class="language-sh">./lang/kontur db info game.db
+./lang/kontur db check game.db
+./lang/kontur db compact game.db game-small.db
+./lang/kontur db check game-small.db
+</code></pre>
+<p><code>compact</code> and <code>backup</code> require an unused destination. Check the result before changing the configured path.</p>
+<h2 id="evolving-a-schema">Evolving a schema</h2>
+<p>Every row requires <code>id: int</code>. Other fields may use <code>int</code>, <code>string</code>, <code>bool</code>, <code>f64</code> or <code>db.Blob</code>. At open time the catalog checks names, types and field order. Add tables or append columns at the end of a row. Old records receive zero, false, an empty string or an empty blob as appropriate.</p>
+<p>Take a snapshot before migrating. Renaming, reordering, changing a type or removing a column requires explicit migration. This includes changing a string to a blob. Update all tools that read the database before using a new column type.</p>
+<h2 id="running-a-service">Running a service</h2>
+<p>Keep the database in the service process. Share request and reply types with clients and return only the fields they need. The optional diagnostic endpoint is disabled by default. To expose metadata, explicitly start <code>dbadmin.listen(settings.admin, game.monitor()?)?</code> and serve it from a separate task. Keep the listener local and restrict access to its key file. Use a protected channel for remote administration.</p>
+<p><a href="../../en.html#std-db">Try a table in the browser</a> · <a href="NETWORKING.html#rpc-over-tcp">RPC over TCP</a> · <a href="https://github.com/aamorous/Kontur/blob/main/source/std/db.k">Implementation</a></p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

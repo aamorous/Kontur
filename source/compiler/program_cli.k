@@ -100,10 +100,14 @@ when build.os != "web" {
             return 1
         }
         cmd := kc_cli_args()
-        defer kc_cli_release(cmd)
         kc_cli_push(cmd, out)
         cli_append(cmd, args, 2)
-        return kc_cli_here(cmd)
+        // The internal tool returns its command report on stdout. Route a
+        // failed command to stderr without matching localized text.
+        report := cli_capture(cmd)
+        cli_write(&report.output, report.code != 0)
+        cli_write(&report.errors, true)
+        return report.code
     }
 
     fun cli_debugger(command, out: int) {
@@ -166,4 +170,3 @@ when build.os != "web" {
         return kc_cli_here(cmd)
     }
 }
-

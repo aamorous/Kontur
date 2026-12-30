@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TCP, RPC, HTTP and WebSocket · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../reference/NETWORKING.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../reference/NETWORKING.html">Русский</a></nav></header>
+<main>
+<h1 id="tcp-rpc-http-and-websocket">TCP, RPC, HTTP and WebSocket</h1>
+<details><summary>On this page</summary><ul><li><a href="#typed-tcp">Typed TCP</a></li><li><a href="#rpc-over-tcp">RPC over TCP</a></li><li><a href="#rpc-pipeline">Pipelining requests</a></li><li><a href="#raw-tcp-streams">Raw TCP streams</a></li><li><a href="#http-routes">HTTP routes</a></li><li><a href="#websocket">WebSocket</a></li><li><a href="#operating-a-service">Operating a service</a></li></ul></details>
+<p>Use <code>std:net</code> when you control a TCP protocol, <code>std:rpc</code> for typed requests and replies, <code>std:http</code> for HTTP routes and clients, and <code>std:ws</code> for WebSocket messages. In the browser use HTTP or WebSocket for a remote connection. A local RPC handler can run in the browser without opening a socket.</p>
+<h2 id="typed-tcp">Typed TCP</h2>
+<pre><code class="language-k">import &quot;std:net&quot;
+
+struct Move {
+    tick: u32
+    x, y: f32
+}
+
+fun exchange(conn: &amp;net.Conn, move: &amp;Move) -&gt; Move or string {
+    if !net.send(conn, move) {
+        return fail &quot;send queue is full or connection is closed&quot;
+    }
+    reply: Move
+    net.receive(conn, *reply)?
+    return ok reply
+}
+</code></pre>
+<p><code>net.send</code> encodes a structure according to its field types and order. Both endpoints must agree on the schema. A frame begins with version byte <code>1</code> and a little-endian <code>u32</code> count of the bytes that follow. <code>net.receive</code> consumes exactly one frame. The next frame stays buffered. A waiting task lets other tasks use the worker.</p>
+<p>The default incoming limit is 64 MiB including the header. Set <code>max_bytes</code> to bound the body and <code>max_alloc</code> to bound decoding. Configure the transport queues with <code>net.set_limits</code>. A full queue or unavailable connection makes <code>send</code> return <code>false</code>.</p>
+<p>Use one reader per connection. Cancelling a read before any bytes arrive leaves the connection usable. A partial, oversized or incorrectly versioned frame closes the connection. If decoding a complete frame fails, the destination retains its previous value.</p>
+<h3 id="sending-bytes">Sending bytes</h3>
+<ul>
+<li><code>net.send(conn, bytes)</code> sends a string as unframed bytes. <code>net.send_value(conn, bytes)</code> gives it a typed frame for <code>net.receive</code>.</li>
+<li><code>net.send_frame(conn, body)</code> adds the five-byte header to an existing byte buffer. An optional <code>prefix: u8</code> becomes the first body byte. The body including the prefix must contain at least one byte.</li>
+<li><code>net.receive_frame(conn)?</code> returns a complete body. <code>net.exchange_frame(conn, body)?</code> reserves a read before sending and waits for one response. <code>net.exchange_tagged(conn, body, *tag)?</code> exchanges a one-byte operation code as well.</li>
+</ul>
+<h2 id="rpc-over-tcp">RPC over TCP</h2>
+<p>Try this complete program on a native system with sockets. Binding to port 0 asks the OS for a free port. Both sides use the same process here.</p>
+<pre><code class="language-k">import &quot;std:rpc&quot;
+
+struct Player {
+    id: u32
+    name: string
+    x, y: f32
+}
+
+fun main() -&gt; void or string {
+    server := rpc.listen(&quot;127.0.0.1:0&quot;)?
+    defer rpc.close(server)
+    client := rpc.dial(&quot;127.0.0.1:{rpc.port(server)}&quot;)?
+    defer rpc.close(client)
+    peer := rpc.accept(server)?
+    defer rpc.close(peer)
+
+    rpc.send(client, Player{id: 7, name: &quot;Kira&quot;, x: 1.5, y: -2})?
+    player: Player = rpc.recv(peer)?
+    rpc.send(peer, &amp;player.name)?
+    name: string = rpc.recv(client)?
+    assert(name == &quot;Kira&quot;)
+    return ok
+}
+</code></pre>
+<p><code>rpc.send</code> and <code>rpc.recv</code> exchange values in an agreed order. Each frame is compatible with <code>net.send_value</code> and <code>net.receive</code>. For a TLS client use <code>rpc.dial(address, tls: true)?</code>. Always close connections and listeners.</p>
+<h3 id="requests-and-replies">Requests and replies</h3>
+<p>Keep both sides’ public types and operation codes in a shared package. For example, put this in <code>protocol/messages.k</code>.</p>
+<pre><code class="language-k">package protocol
+
+pub const get_user = u8(1)
+
+pub struct GetUser {
+    pub id: u32
+}
+
+pub struct User {
+    pub id: u32
+    pub name: string
+}
+
+pub fun rpc_code(query: &amp;GetUser) -&gt; u8 = get_user
+</code></pre>
+<p>An operation code must be a constant, nonzero <code>u8</code>. Import the package in the client and server. The client supplies the request and the expected reply type.</p>
+<pre><code class="language-k">user: protocol.User = rpc.request(conn, protocol.GetUser{id: 42})?
+</code></pre>
+<p>The server reads a frame, checks authorization and selects the operation. <code>rpc.decode</code> verifies that the operation matches the request type.</p>
+<pre><code class="language-k">call := rpc.receive(conn)?
+switch call.operation {
+case protocol.get_user:
+    query: protocol.GetUser = rpc.decode(&amp;call)?
+    rpc.reply(call, protocol.User{id: query.id, name: &quot;Kira&quot;})?
+default:
+    rpc.reject(call, &quot;Unknown operation&quot;)?
+}
+</code></pre>
+<p>The <a href="https://github.com/aamorous/Kontur/tree/main/lang/docs/examples/rpc">complete example</a> also demonstrates deletion and a raw byte payload. From the repository root on Linux, start the server in one terminal and the client in a second one.</p>
+<pre><code class="language-sh">./lang/kontur run lang/docs/examples/rpc/server
+</code></pre>
+<pre><code class="language-sh">./lang/kontur run lang/docs/examples/rpc/client
+</code></pre>
+<p>The client looks up user 42, sends a binary buffer, checks the returned digest and deletes the user. The output starts with <code>42 Kira</code> and ends with <code>Removed: true</code>. Restart the example server to restore its initial data.</p>
+<h3 id="test-the-handler-without-tcp">Test the handler without TCP</h3>
+<p><code>rpc.local</code> accepts a request and a function of type <code>fun(&amp;Q) -&gt; R or string</code>. It checks the operation and the request and reply budgets while running in the current task. A local call measures no network latency. <a href="../../en.html#game-rpc-db">Run the game and database example</a> in your browser.</p>
+<h3 id="frame-format">Frame format</h3>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Encoding</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Transport header</td>
+<td>Version <code>01</code>, then the body length as a little-endian <code>u32</code></td>
+</tr>
+<tr>
+<td>Request</td>
+<td>Operation byte followed by the request</td>
+</tr>
+<tr>
+<td>Success</td>
+<td>The same operation byte followed by the reply</td>
+</tr>
+<tr>
+<td>Rejection</td>
+<td>Zero byte followed by the error message</td>
+</tr>
+</tbody></table>
+<p>With the types above, <code>GetUser{id: 42}</code> occupies ten bytes, <code>01 05 00 00 00 01 2a 00 00 00</code>. Each side controls its input size. A request or reply limit includes the operation byte. Use <code>max_alloc</code> for a separate decoding budget.</p>
+<p>For a file or already encoded data, give the operation a distinct code. <code>rpc.request_bytes</code> and <code>rpc.reply_bytes</code> carry a byte buffer without another encoding step. <code>rpc.payload(&amp;call)</code> borrows the payload. Finish reading it before moving the call into a reply. Validate the content and length in your application.</p>
+<p>One connection has one active reader. A second request while the first awaits a reply fails before it is sent. For independent parallel calls use separate connections. A server rejection produces <code>fail</code> and normally keeps the connection open. If waiting is interrupted after sending, the connection closes. The server may already have applied the operation.</p>
+<h2 id="rpc-pipeline">Pipelining requests</h2>
+<p>When all keys are known, a client can send several requests before waiting for the last reply. The server must support the keys you request.</p>
+<pre><code class="language-k">queries: list[protocol.GetUser] = {{id: 42}, {id: 7}, {id: 42}}
+users: list[protocol.User] = rpc.pipeline(conn, &amp;queries, max_bytes: 1024, max_alloc: 2048)?
+</code></pre>
+<p>This returns three results in order, with two for key 42. Start with 8 to 16 requests and measure tail latency and throughput. An empty list does no I/O.</p>
+<p><code>rpc.receive_ready</code> waits for the first complete frame and collects any complete frames that are already buffered up to <code>limit</code>. A partial next frame stays pending. A read-only service can authorize the keys, fetch the corresponding rows, then send one public reply per key. For example, after the permission checks, preserve order and duplicates when reading the <a href="DATABASE.html">players table</a>.</p>
+<pre><code class="language-k">calls := rpc.receive_ready(conn, limit: 32, max_bytes: 64)?
+ids: list[int]
+for call in &amp;calls {
+    query: protocol.GetUser = rpc.decode(call, max_alloc: 32)?
+    ids.push(int(query.id))
+}
+rows := game.players.get_many(&amp;ids)?
+replies: list[protocol.User]
+for row in &amp;rows {
+    replies.push(protocol.User{id: u32(row.id), name: row.name.clone()})
+}
+rpc.reply_many(calls, &amp;replies)?
+</code></pre>
+<ul>
+<li><code>rpc.reply_many</code> takes 1 to 256 calls on the same connection and an equal number of replies in their original order. Each outgoing batch is limited to 1 MiB including headers.</li>
+<li>A pipeline accepts up to 256 requests sharing one nonzero operation code. The default incoming limit is 64 KiB per frame and 256 KiB per decoded reply. Each limit multiplied by the window size must fit in 64 MiB. <code>receive_ready</code> also bounds <code>limit × max_bytes</code> at 64 MiB.</li>
+<li>An invalid parameter before sending leaves the connection usable. A rejected, failed or malformed exchange partway through a pipeline closes it so later callers cannot consume stale replies. Earlier commands may already have run. Use a transaction and an operation ID for changes that require atomicity and safe retries.</li>
+</ul>
+<h2 id="raw-tcp-streams">Raw TCP streams</h2>
+<p><code>net.recv_into(conn, *buffer, max_bytes: n)</code> appends available bytes and returns the count. On zero, check the connection and wait with <code>net.wait(conn)</code> as appropriate. The default polling chunk is at most 256 KiB, subject to the incoming limit. Reserve the buffer once, process a chunk, then clear it for reuse.</p>
+<p>For a dedicated OS thread, <code>net.stream(*conn)?</code> takes ownership of an open plain TCP socket. Finish framed reads and drain the send queue before transferring it. <code>net.send(*stream, bytes)?</code> waits for acceptance of all bytes. <code>net.read_exact(*stream, *buffer, count)?</code> keeps bytes already read if the stream breaks. <code>net.send_file(*stream, path)?</code> sends a regular file. These operations use the calling OS thread. Leaving scope or calling <code>net.close(*stream)</code> closes the stream.</p>
+<h2 id="http-routes">HTTP routes</h2>
+<p>This example dispatches a local request first and then listens on loopback. Stop it with Ctrl+C.</p>
+<pre><code class="language-k">import (
+    web &quot;std:http&quot;
+    &quot;std:fmt&quot;
+)
+
+struct Greeting {
+    pub message: string
+}
+
+fun hello(q: &amp;web.Incoming) -&gt; web.Response {
+    name := web.param(q, &quot;name&quot;) or &quot;friend&quot;
+    return web.json(Greeting{message: &quot;Hello, {name}!&quot;})
+}
+
+fun main() -&gt; void or string {
+    routes: web.Router
+    web.handle(*routes, r&quot;GET /hello/{name}&quot;, hello)?
+    response := web.dispatch(&amp;routes, &quot;GET&quot;, &quot;/hello/Ada&quot;)
+    value: Greeting = web.read_json(&amp;response)?
+    fmt.println(value.message)
+    return web.listen_and_serve(&quot;127.0.0.1:8080&quot;, routes)
+}
+</code></pre>
+<p>Raw strings preserve the braces in route templates. A literal segment has priority over a parameter. Registration rejects ambiguous routes. Path segments are decoded separately. <code>web.query(q, &quot;tag&quot;)</code> returns the first value and <code>q.query_pairs</code> holds all pairs. <code>web.header</code> ignores case. Return <code>web.text(&quot;bad request&quot;, 400)</code> to signal a client error. HEAD can use GET. For a known path and the wrong method the router returns status 405 and <code>Allow</code>.</p>
+<p>On POSIX, defaults are 1,024 connections, keep-alive, a 64 MiB body limit and a 30-second timeout. For client-first protocols, <code>defer_accept: true</code> can delay an initial wakeup until data arrives on Linux and Android. Keep it off for server-first protocols.</p>
+<h3 id="asynchronous-clients">Asynchronous clients</h3>
+<pre><code class="language-k">import &quot;std:http&quot;
+import &quot;std:fmt&quot;
+
+fun begin_save(data: &amp;string) -&gt; http.Request {
+    headers: map[string, string]
+    headers[&quot;X-Client&quot;] = &quot;kontur&quot;
+    return http.post(&quot;https://example.com/save&quot;, data,
+        headers: &amp;headers, timeout: 10, max_bytes: 4194304)
+}
+
+fun main() -&gt; void or string {
+    request := begin_save(&quot;{{\&quot;level\&quot;:3}}&quot;)
+    response := http.wait(*request)? // Wait inside a task or a command-line program.
+    fmt.println(&quot;HTTP {response.status}: {response.body}&quot;)
+    return ok
+}
+</code></pre>
+<p>Replace the example URL with your service. The transport copies the body and headers before returning. Keep the <code>Request</code> in application state. Poll <code>http.done(*request)</code> from <code>update</code> or use <code>http.wait</code> from a task. <code>none</code> means the operation is pending. Consume the result once. Use <code>http.progress</code> to inspect progress or <code>http.cancel</code> to stop the operation.</p>
+<p>Defaults are 16 MiB for the response and a 30-second timeout. A response limit does not constrain the upload. Browser requests follow CORS and TLS rules. <code>credentials: true</code> allows cookies where the browser and server permit them. Use the final URL because redirects are not followed automatically.</p>
+<h2 id="websocket">WebSocket</h2>
+<p>Open the socket once. In an application, check the state and drain messages during updates. Close the socket when leaving the room.</p>
+<pre><code class="language-k">import &quot;std:ws&quot;
+
+socket := ws.connect(&quot;wss://example.com/room&quot;,
+    protocols: {&quot;kontur.game&quot;}, message_limit: 1048576, queued_limit: 4194304)
+if ws.state(*socket) == ws.State.Open {
+    if ws.send(*socket, &quot;hello&quot;) {
+        /* Queued. */
+    }
+    for message in ws.receive(*socket) {
+        // message.text owns its bytes. message.binary identifies binary data.
+    }
+}
+ws.close(*socket, code: 4001, reason: &quot;done&quot;)
+</code></pre>
+<p>The transport handles text, binary and empty messages, fragmentation, ping, pong and close. <code>ws.send</code> and <code>ws.send_binary</code> can return <code>false</code> under backpressure while the socket stays open. Retry later. Protocol errors, invalid UTF-8, failed handshakes or incoming queue overflow can put the socket in <code>Failed</code>. Inspect <code>ws.error</code> and <code>ws.buffered</code>.</p>
+<p>Browsers restrict handshake headers. Use a suitable subprotocol or cookies. Browser close codes are 1000 or 3000 through 4999. The server must authorize requests independently of the client identifier.</p>
+<h2 id="operating-a-service">Operating a service</h2>
+<p><code>std:serverops</code> supports HTTP, TCP, UDP and WebSocket services. Handle command-line control before opening the main database. Give each instance a separate status file. The summary is replaced atomically at startup, every three seconds and at orderly shutdown. Use <code>status --json</code> for machine-readable output.</p>
+<p><a href="../stdlib/README.html#binary-messages">Binary values</a> · <a href="https://github.com/aamorous/Kontur/blob/main/source/std/net.k">Network source</a> · <a href="https://github.com/aamorous/Kontur/blob/main/source/std/rpc.k">RPC source</a></p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

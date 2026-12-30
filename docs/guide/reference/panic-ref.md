@@ -1,6 +1,6 @@
 ## Паники
 
-[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#panic-ref)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/ru.html#panic-ref)
 
 Паника — ошибка в программе во время работы: она останавливает программу и пишет, где и что. Ниже приведены примеры и сообщения при запуске.
 
@@ -514,7 +514,7 @@ struct Rect {
 }
 
 union Shape {
-    Circle,
+    Circle
     Rect
 }
 

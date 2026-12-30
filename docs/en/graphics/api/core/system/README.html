@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Android frame rate and thermal status · Kontur</title><link rel="stylesheet" href="../../../../../reference.css"><link rel="alternate" hreflang="ru" href="../../../../../graphics/api/core/system/README.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../../../../en.html#top">Kontur</a><a href="../../../../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../../../../graphics/api/core/system/README.html">Русский</a></nav></header>
+<main>
+<h1 id="android-frame-rate-and-thermal-status">Android frame rate and thermal status</h1>
+<details><summary>On this page</summary><ul><li><a href="#request-a-frame-rate">Request a frame rate</a></li><li><a href="#adapt-quality-to-temperature">Adapt quality to temperature</a></li><li><a href="#distinguish-display-and-gpu-changes">Distinguish display and GPU changes</a></li></ul></details>
+<h2 id="request-a-frame-rate">Request a frame rate</h2>
+<p>Set <code>Config.max_fps</code> or call <code>system.set_fps_limit(n)?</code>. Values from 1 to 1,000 cap frames per second. Zero follows the window loop or display. A cap sets a ceiling. It cannot guarantee that the GPU will finish on time.</p>
+<p>On Android 11 or later, a limit above 60 also requests that refresh rate for the current surface. Android chooses the actual display mode. The engine repeats the request after a surface change and removes it when the cap drops to 60 or below. Android 10 only uses the software limiter.</p>
+<h2 id="adapt-quality-to-temperature">Adapt quality to temperature</h2>
+<p>Call <code>system.watch_thermal()</code> during loading to subscribe to native updates. Subscribing leaves the FPS limit unchanged. Setting <code>performance.thermal_fps</code> makes the engine subscribe for you.</p>
+<p><code>system.thermal_status()</code> reports the latest Android status from 0 to 6. Level 2 means moderate heat and 3 means severe heat. A value of -1 means no reading is available yet, the platform is unsupported or you have not subscribed. When status is unknown, use measured frame times.</p>
+<h2 id="distinguish-display-and-gpu-changes">Distinguish display and GPU changes</h2>
+<p>On Android 11 and newer, <code>system.display_refresh_hz()</code> reports the last Choreographer update in whole hertz. The value can change during play. It returns zero before the first update, when no callback is available or on another platform. Compare it with measured GPU time and application FPS to tell a display mode change from slower rendering.</p>
+<p>See <a href="../../../MOBILE_PERF.html">mobile profiling</a> and <a href="../../../../../en.html#mobile-pacing">frame pacing settings</a>.</p>
+<footer><a href="../../../../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

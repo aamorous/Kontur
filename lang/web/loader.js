@@ -1,9 +1,9 @@
 // Kontur Web: the examples built and run in the browser. KonturWeb.run(code, on)
 // — on({kind: "built" | "out" | "err" | "error" | "cfail" | "done" | "crash" | "timeout" | "stopped", text, code, ms}).
 // run(code, on, limitMs, buildMs) optionally budgets compilation separately.
-// KonturWeb.tool(code, args) — the compiler run so over the code (in /work/пример.k):
-// ["check", "/work/пример.k", "--at", "3:5"], ["fmt", "/work/пример.k"] — a promise of {code, out,
-// err, file}: what an editor asks while the code is written.
+// KonturWeb.tool(code, args) runs compiler tools in the virtual filesystem.
+// ["check", "/work/example.k", "--at", "3:5"] and ["fmt", "/work/example.k"]
+// return a promise of {code, out, err, file}. The old /work/пример.k path also works.
 (function () {
     "use strict";
     var worker = null,

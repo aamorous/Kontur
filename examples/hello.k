@@ -1,5 +1,5 @@
 import "std:fmt"
 
 fun main() {
-    fmt.println("Привет, Контур!")
+    fmt.println("Hello, Kontur!")
 }

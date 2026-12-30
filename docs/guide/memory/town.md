@@ -1,9 +1,8 @@
 ## Пример: игра «Городок»
 
-[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#town)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/ru.html#town)
 
 Герои с сумками, лавка, враги в `pool`, бой, задания, чат, union и json в одной программе. Явные `.clone()` показывают места, где копия запрошена автором; дополнительные автоматические копии значений показывает `kontur check town.k --copies`. Программа также находится в `lang/docs/examples/23_town.k`.
-
 
 ```k run
 // town.k — маленькая игра «Городок»: герои, лавка, враги, задания, чат, сохранение.
@@ -20,9 +19,9 @@ import "std:temp"
 // --- типы ---------------------------------------------------------------------------
 
 enum Kind {
-    Weapon,
-    Armor,
-    Potion,
+    Weapon
+    Armor
+    Potion
     Junk
 }
 
@@ -74,8 +73,8 @@ struct Say {
 }
 
 union Event {
-    Hit,
-    Heal,
+    Hit
+    Heal
     Say
 }
 

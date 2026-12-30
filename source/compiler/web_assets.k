@@ -178,11 +178,11 @@ when build.os != "web" {
         src := web_url(tr_text(kc_cli_base(tc_native_text(executable))))
         text: string
         text.push("<!doctype html>\n")
-        text.push("<html lang=\"ru\"><meta charset=\"utf-8\"><meta name=\"generator\" content=\"Kontur\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
+        text.push("<html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"generator\" content=\"Kontur\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n")
         text.push("<title>Kontur</title><style>html,body{{margin:0;background:#161a20;color:#eee;height:100%}}canvas{{display:block;width:100%;height:100%}}#status{{position:fixed;top:0;left:0;margin:8px}}</style>\n")
-        text.push("<canvas id=\"canvas\" width=\"640\" height=\"480\" tabindex=\"0\"></canvas><pre id=\"status\">Загрузка…</pre>\n")
-        text.push("<script>var Module={{canvas:document.getElementById('canvas'),print:function(t){{console.log(t)}},printErr:function(t){{console.error(t)}},onRuntimeInitialized:function(){{document.getElementById('status').hidden=true;this.canvas.focus()}},onAbort:function(e){{var s=document.getElementById('status');s.hidden=false;s.textContent='Ошибка запуска: '+e}}}};</script>\n")
-        text.push("<script async src=\"{src}\" onerror=\"document.getElementById('status').textContent='Не удалось загрузить приложение'\"></script></html>\n")
+        text.push("<canvas id=\"canvas\" width=\"640\" height=\"480\" tabindex=\"0\"></canvas><pre id=\"status\">Loading…</pre>\n")
+        text.push("<script>var Module={{canvas:document.getElementById('canvas'),print:function(t){{console.log(t)}},printErr:function(t){{console.error(t)}},onRuntimeInitialized:function(){{document.getElementById('status').hidden=true;this.canvas.focus()}},onAbort:function(e){{var s=document.getElementById('status');s.hidden=false;s.textContent='Could not start the application. '+e}}}};</script>\n")
+        text.push("<script async src=\"{src}\" onerror=\"document.getElementById('status').textContent='Could not load the application'\"></script></html>\n")
         dest := tc_native_text(page)
         work := kc_cli_workdir(kc_path_parent(dest))
         if work == 0 {

@@ -3,7 +3,7 @@ import "std:fmt"
 position: int
 
 fun draw() {
-    fmt.println("Позиция {position}")
+    fmt.println("Position {position}")
 }
 
 fun main() {

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Preparing shaders during scene loading · Kontur</title><link rel="stylesheet" href="../../../../../reference.css"><link rel="alternate" hreflang="ru" href="../../../../../graphics/api/graphics/model/README.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../../../../en.html#top">Kontur</a><a href="../../../../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../../../../graphics/api/graphics/model/README.html">Русский</a></nav></header>
+<main>
+<h1 id="preparing-shaders-during-scene-loading">Preparing shaders during scene loading</h1>
+<details><summary>On this page</summary><ul><li><a href="#spread-work-across-frames">Spread work across frames</a></li><li><a href="#prepare-palette-pipelines">Prepare palette pipelines</a></li></ul></details>
+<h2 id="spread-work-across-frames">Spread work across frames</h2>
+<p>When a loading screen is already visible, call <code>model.prewarm_step(*renderer, i)?</code> for one index at a time after <code>model.open</code> and <code>model.glow</code> setup. Start at zero and finish at <code>model.PREWARM_STEPS - 1</code>. Calling the same step again reuses the prepared variant. To prepare them all together, use <code>model.prewarm(*renderer)?</code>.</p>
+<h2 id="prepare-palette-pipelines">Prepare palette pipelines</h2>
+<p>For levels with many solid walls or floors, prepare the Vulkan opaque palette variant with <code>model.prewarm_palette(*renderer)?</code>. For double-sided surfaces use <code>model.prewarm_palette(*renderer, true)?</code>. Each call creates at most one pipeline and reuses it on subsequent calls.</p>
+<p>See <a href="../../../SHADERS.html">shader stages</a> and <a href="../../../MOBILE_PERF.html">mobile frame timing</a>.</p>
+<footer><a href="../../../../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

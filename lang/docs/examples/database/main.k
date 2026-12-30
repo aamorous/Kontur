@@ -1,4 +1,4 @@
-// Учебный сервис. RPC отдаёт только публичную часть рейтинга на loopback.
+// This example exposes only public leaderboard fields over loopback RPC.
 import (
     "std:db"
     "std:dbadmin"
@@ -24,14 +24,14 @@ struct Game {
 
 fun transfer(game: &Game, from, to, amount: int) -> void or string {
     if amount <= 0 || from == to {
-        return fail "Неверная сумма или получатель"
+        return fail "Invalid amount or recipient"
     }
     return game
         .transaction(tx -> {
             sender := tx.players.get(from)?
             recipient := tx.players.get(to)?
             if sender.coins < amount || recipient.coins > 9223372036854775807 - amount {
-                return fail "Нельзя провести перевод"
+                return fail "Cannot transfer coins"
             }
             tx.players
                 .update(from, p -> p.coins -= amount)?
@@ -46,13 +46,13 @@ fun prepare(game: &Game) -> void or string {
     if game.players.count()? == 0 {
         players: list[Player] = {
             {
-                id: 1, name: "Аня", score: 1250, coins: 500
+                id: 1, name: "Anya", score: 1250, coins: 500
             },
             {
-                id: 2, name: "Илья", score: 1760, coins: 30
+                id: 2, name: "Ilya", score: 1760, coins: 30
             },
             {
-                id: 3, name: "Оля", score: 1250, coins: 70
+                id: 3, name: "Olya", score: 1250, coins: 70
             }
         }
         game.players.insert_all(&players)?
@@ -90,16 +90,16 @@ fun print_top(rows: &list[PublicScore]) {
 fun serve_client(conn: net.Conn, game: Game) -> void or string {
     defer rpc.close(conn)
     if !net.set_limits(conn, 4096, 65536) {
-        return fail "Не удалось задать ограничения RPC"
+        return fail "Could not set RPC limits"
     }
     for i in 0..1024 {
         call := rpc.receive(conn, max_bytes: 64)?
         if call.operation != 1 {
-            return rpc.reject(call, "Неизвестная операция")
+            return rpc.reject(call, "Unknown operation")
         }
         request: Top = rpc.decode(&call, max_alloc: 32)?
         if request.limit < 1 || request.limit > 100 {
-            return rpc.reject(call, "Запросите от 1 до 100 мест")
+            return rpc.reject(call, "Request between 1 and 100 entries")
         }
         rows := leaders(&game, request.limit)?
         rpc.reply(call, &rows)?
@@ -114,7 +114,7 @@ fun worker(queue: &chan[net.Conn], game: Game) -> void or string {
             rpc.close(conn)
             continue
         }
-        // Срок на всё соединение. Ошибки одного клиента не останавливают остальных.
+        // The timeout covers the entire connection. Other clients keep running if one fails.
         _ = group(timeout: 5.0) {
             task serve_client(conn, game.clone())
         }
@@ -133,7 +133,7 @@ fun accept_clients(listener: net.Listener, queue: &chan[net.Conn]) -> void or st
         }
     }
     if !os.stopping() && !task.stopping() {
-        return fail "Сервер завершил приём соединений"
+        return fail "The server stopped accepting connections"
     }
     return ok
 }
@@ -155,7 +155,7 @@ fun serve(game: &Game, settings: &db.Config) -> void or string {
     queue := chan[net.Conn](32)
     fmt.println("RPC {address}")
     if settings.admin.enabled {
-        fmt.println("Метаданные 127.0.0.1:{dbadmin.port(&admin)}")
+        fmt.println("Metadata 127.0.0.1:{dbadmin.port(&admin)}")
     }
     group {
         task stop_server(listener, admin.clone())
@@ -185,7 +185,7 @@ fun main(args: list[string]) -> void or string {
     settings := db.Config{storage: db.Storage.Memory}
     if args.len > 1 {
         if args.len != 3 || (args[1] != "demo" && args[1] != "serve") {
-            return fail "Пример запуска — game demo game.conf, game serve game.conf или game top"
+            return fail "Run game demo game.conf, game serve game.conf or game top"
         }
         settings = db.read_config(args[2])?
     }
@@ -202,13 +202,13 @@ fun main(args: list[string]) -> void or string {
         rank := game.players
             .order_by_desc(p -> p.score)
             .rank(1)?
-        fmt.println("{player.name}  ·  монет {player.coins}  ·  место {rank}")
+        fmt.println("{player.name}  ·  coins {player.coins}  ·  rank {rank}")
     }
     return ok
 }
 
-// Вывод:
-// 1. Илья  1760
-// 2. Аня  1250
-// 3. Оля  1250
-// Аня  ·  монет 400  ·  место 2
+// Output
+// 1. Ilya  1760
+// 2. Anya  1250
+// 3. Olya  1250
+// Anya  ·  coins 400  ·  rank 2

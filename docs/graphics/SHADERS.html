@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Шейдеры на Контуре · Контур</title><link rel="stylesheet" href="../reference.css"></head><body id="top"><header><nav><a href="../index.html#top">Kontur</a><a href="../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Шейдеры на Контуре · Контур</title><link rel="stylesheet" href="../reference.css"><link rel="alternate" hreflang="en" href="../en/graphics/SHADERS.html"></head><body id="top"><header><nav><a href="../ru.html#top">Kontur</a><a href="../ru.html#handbook">Справочники</a><a href="#top">Наверх</a><a lang="en" hreflang="en" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../en/graphics/SHADERS.html">English</a></nav></header><main>
 <h1 id="шейдеры-на-контуре">Шейдеры на Контуре</h1>
 <details><summary>На этой странице</summary><ul><li><a href="#меш-с-материалом">Меш с материалом</a></li><li><a href="#стандартная-вершина-и-текстуры">Стандартная вершина и текстуры</a></li><li><a href="#типы-и-ограничения">Типы и ограничения</a></li><li><a href="#отдельные-модули">Отдельные модули</a></li><li><a href="#инструменты-и-форматы">Инструменты и форматы</a></li><li><a href="#формулы-на-контуре">Формулы на Контуре</a></li></ul></details>
 <p>Шейдеры пишутся в файлах <code>.k</code>. Стадии получают типизированные параметры и возвращают результат через <code>return</code>. Компилятор связывает стадии по типам, назначает входы и ресурсы, проверяет раскладку и встраивает выбранные форматы. GLSL используется внутри цепочки сборки для передачи кода инструментам SPIR-V. Прямой ввод GLSL, строковые тела и старые директивы удалены.</p>
@@ -84,9 +84,8 @@ fun main() {
 kontur run main.k
 kontur build main.k</code></pre>
 <h2 id="инструменты-и-форматы">Инструменты и форматы</h2>
-<p>Для программы с <code>embed.shader</code> или <code>embed.program</code> достаточно <code>kontur build main.k</code>. Если в <code>PATH</code> нет ни <code>kontur-shaderc</code>, ни <code>glslangValidator</code>, компилятор использует комплект для хоста на Linux и Windows x64, macOS x64 и arm64. Без шейдеров этот шаг пропускается. Для запуска инструментов вручную можно получить путь даже вне проекта.</p>
-<pre class="sh"><code>export KONTUR_SHADERC=&quot;$(./lang/kontur project-tool engine shaders --executable)&quot;</code></pre>
-<p>В игровой бинарник, APK и WASM компиляторы шейдеров не включаются. Архивы и манифесты лежат в <code>lang/vendor/shaders/prebuilt/</code>. Если компилятор C поддерживает <code>#embed</code>, сборка CLI включает доступный архив своего хоста. Установка проверяет размер и SHA-256. Пустая переменная <code>KONTUR_SHADERC=</code> выбирает раздельные утилиты для обычного исходного файла.</p>
+<p>В публичный репозиторий входят исходники движка. Готовые архивы компиляторов шейдеров поставляются отдельно. Добавьте <code>glslangValidator</code>, <code>spirv-opt</code>, <code>spirv-val</code> и <code>spirv-cross</code> в <code>PATH</code> или задайте путь к совместимому исполняемому файлу <code>kontur-shaderc</code> в <code>KONTUR_SHADERC</code>. Проекты без шейдеров пропускают этот шаг.</p>
+<p>В поставке с архивом для хоста компилятор проверяет размер и SHA-256 при установке комплекта в кеш. В игровой бинарник, APK и WASM эти инструменты не входят.</p>
 <table>
 <thead>
 <tr class="header">
@@ -164,9 +163,7 @@ kontur build main.k</code></pre>
 </tbody>
 </table>
 <p>В пределах сборки общие стадии используются повторно. В дисковом кеше учитываются содержимое сгенерированного модуля, инструменты, режим и цель. Проверки восстанавливают повреждённые записи. Для старых версий OpenGL применяется отдельный порядок оптимизаций, который сохраняет допустимые циклы. Из фрагментных стадий удаляются неиспользуемые входы.</p>
-<p>Для проверки из корня рабочего пространства выполните</p>
-<pre class="sh"><code>lang/kontur run lang/dev/graphics/tests/integration/shader_checks.k -- lang/kontur all</code></pre>
-<p>Режим <code>--all</code> дополнительно требует инструменты всех проверяемых форматов. См. проверки компилятора и пример с проверкой пикселей.</p>
+<p>Для проверки отдельного модуля выполните <code>kontur shader shaders/sprite.k --check</code>. Для каждого выходного формата установите инструменты из таблицы выше.</p>
 <h2 id="формулы-на-контуре">Формулы на Контуре</h2>
 <h3 id="записи-в-буфере-gpu">Записи в буфере GPU</h3>
 <p>В отдельном файле шейдера входом и результатом <code>@compute</code> может быть одна и та же запись. Каждая параллельная операция читает и возвращает свой элемент. Например, сохраните этот модуль в <code>shaders/advance.k</code>.</p>

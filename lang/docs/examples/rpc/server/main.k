@@ -12,7 +12,7 @@ fun handle(call: rpc.Call, users: *map[u32, string]) -> void or string {
         if name := &users.get(query.id) {
             rpc.reply(call, protocol.User{id: query.id, name: name.clone()})?
         } else {
-            rpc.reject(call, "пользователь не найден")?
+            rpc.reject(call, "user not found")?
         }
     case protocol.delete_user:
         query: protocol.DeleteUser = rpc.decode(&call)?
@@ -22,7 +22,7 @@ fun handle(call: rpc.Call, users: *map[u32, string]) -> void or string {
         digest := crypto.sha256(rpc.payload(&call))
         rpc.reply_bytes(call, &digest)?
     default:
-        rpc.reject(call, "неизвестная операция")?
+        rpc.reject(call, "unknown operation")?
     }
     return ok
 }
@@ -33,7 +33,7 @@ fun main(args: list[string]) -> void or string {
     defer rpc.close(listener)
     fmt.println("TCP {rpc.port(listener)}")
     users: map[u32, string]
-    users[42] = "Кира"
+    users[42] = "Kira"
     for {
         conn := rpc.accept(listener)?
         defer rpc.close(conn)

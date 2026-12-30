@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TAR archives in memory · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../stdlib/TAR.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../stdlib/TAR.html">Русский</a></nav></header>
+<main>
+<h1 id="tar-archives-in-memory">TAR archives in memory</h1>
+<details><summary>On this page</summary><ul><li><a href="#reading-and-writing">Reading and writing</a></li><li><a href="#resource-limits">Resource limits</a></li><li><a href="#paths-and-validation">Paths and validation</a></li></ul></details>
+<p><a href="../../en.html#std-tar">Run an example</a> · <a href="https://github.com/aamorous/Kontur/tree/main/source/std/tar.k">Source</a></p>
+<p><code>std:tar</code> reads uncompressed POSIX USTAR and legacy v7 archives. It writes deterministic USTAR. Neither operation touches the filesystem.</p>
+<pre><code class="language-k">import &quot;std:tar&quot;
+
+fun main() -&gt; void or string {
+    bytes := tar.write({{name: &quot;assets/data.bin&quot;, data: &quot;A\x00B&quot;, mode: 420}})?
+    archive := tar.read(&amp;bytes)?
+    data := tar.extract(&amp;archive, 0)?
+    assert(data == &quot;A\x00B&quot;)
+    return ok
+}
+</code></pre>
+<h2 id="reading-and-writing">Reading and writing</h2>
+<p><code>read(data, limits: default_limits()) -&gt; Archive or string</code> returns an archive that owns <code>source</code>, <code>entries</code> and <code>total</code>. Each <code>Entry</code> records the name, kind (<code>Kind.File</code> or <code>Kind.Directory</code>), byte offset, size, mode, UID, GID and modification time. Directory names end in <code>/</code>. The call <code>extract(archive, index) -&gt; string or string</code> checks the index and byte range before returning the exact payload. Directories return an empty string.</p>
+<p><code>write(files, limits: default_limits()) -&gt; string or string</code> accepts <code>File</code> values with <code>name</code>, <code>data</code>, <code>is_dir</code>, <code>mode</code>, <code>uid</code>, <code>gid</code> and <code>mtime</code>. Numeric metadata defaults to zero. For a name longer than 100 bytes, a slash must split it into a prefix of at most 155 bytes and a final component of at most 100 bytes. Negative and unrepresentable octal fields fail. The writer emits two zero end blocks.</p>
+<h2 id="resource-limits">Resource limits</h2>
+<p>Start with <code>limits := tar.default_limits()</code>. These settings bound both reading and writing. Both APIs keep the archive in memory.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>archive_bytes</code></td>
+<td>64 MiB</td>
+</tr>
+<tr>
+<td><code>entry_bytes</code></td>
+<td>16 MiB</td>
+</tr>
+<tr>
+<td><code>total_bytes</code></td>
+<td>64 MiB</td>
+</tr>
+<tr>
+<td><code>entries</code></td>
+<td>4,096</td>
+</tr>
+<tr>
+<td><code>name_bytes</code></td>
+<td>255 bytes</td>
+</tr>
+</tbody></table>
+<p>Zero data or entry limits permit an empty archive. The archive limit must allow the 1,024-byte terminator.</p>
+<h2 id="paths-and-validation">Paths and validation</h2>
+<p>The reader checks unsigned header checksums, octal fields, entry ranges, zero padding, both end blocks and zero trailing blocks. Unsupported features include links, devices, FIFOs, sparse and contiguous files, GNU and PAX extensions and base-256 numbers. TAR has no payload checksum. Combine it with <a href="../../en.html#std-xz">XZ</a> for TAR.XZ or use <a href="../../en.html#archives">ZIP</a>.</p>
+<p><code>safe_name(name, limit: 255)</code> requires valid UTF-8 and portable relative paths. It rejects traversal, absolute paths, drive and UNC prefixes, backslashes, control bytes, reserved Windows names and punctuation, empty or dot components, and trailing dots or spaces. Reading and writing reject duplicate paths and file/directory conflicts using ASCII and Russian Cyrillic lowercasing without full Unicode normalization.</p>
+<p>If you write the extracted bytes to disk, use a trusted new directory. Reject existing aliases and avoid following filesystem links in each component. <code>safe_name</code> only checks the name.</p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

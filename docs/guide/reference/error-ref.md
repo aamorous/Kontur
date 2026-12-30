@@ -1,6 +1,6 @@
 ## Ошибки компилятора
 
-[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#error-ref)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/ru.html#error-ref)
 
 Здесь собраны короткие программы и сообщения компилятора при их проверке. Ошибки — по-русски, с местом и подсказкой, как исправить.
 
@@ -584,7 +584,7 @@ struct B {
     y: int
 }
 union U {
-    A,
+    A
     B
 }
 
@@ -612,7 +612,7 @@ struct Rect {
     w: f64
 }
 union Shape {
-    Rect,
+    Rect
     Label
 }
 
@@ -638,7 +638,7 @@ struct B {
     y: int
 }
 union U {
-    A,
+    A
     B
 }
 
@@ -1115,11 +1115,11 @@ fun main() {
 <details><summary>с set[Button] — Button или такой же set, а здесь Mode <span>— e88_set_vec_errors.k</span></summary><div class="inner">
 <p>Ошибки set и векторов — при компиляции.</p>
 <div class="code"><pre class="k">enum Button {
-    Left,
+    Left
     Jump
 }
 enum Mode {
-    A,
+    A
     B
 }
 
@@ -1184,7 +1184,7 @@ fun main() {}</pre></div>
 <details><summary>поле kind: omitempty — для чисел, bool, string, list, map, set и T? (у Kind нет «пусто») <span>— e90_tag_check.k</span></summary><div class="inner">
 <p>Что тегу не подходит по типу поля — и опечатки в именах: компилятор подскажет.</p>
 <div class="code"><pre class="k">enum Kind {
-    A,
+    A
     B
 }
 struct Player {

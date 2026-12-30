@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Таблицы Kontur в памяти и на диске · Контур</title><link rel="stylesheet" href="../reference.css"></head><body id="top"><header><nav><a href="../index.html#top">Kontur</a><a href="../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Таблицы Kontur в памяти и на диске · Контур</title><link rel="stylesheet" href="../reference.css"><link rel="alternate" hreflang="en" href="../en/reference/DATABASE.html"></head><body id="top"><header><nav><a href="../ru.html#top">Kontur</a><a href="../ru.html#handbook">Справочники</a><a href="#top">Наверх</a><a lang="en" hreflang="en" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../en/reference/DATABASE.html">English</a></nav></header><main>
 <h1 id="таблицы-kontur-в-памяти-и-на-диске">Таблицы Kontur в памяти и на диске</h1>
 <details><summary>На этой странице</summary><ul><li><a href="#первый-запуск">Первый запуск</a></li><li><a href="#файлы-в-таблице">Файлы в таблице</a></li><li><a href="#что-находится-в-озу">Что находится в ОЗУ</a></li><li><a href="#запросы-и-рейтинг">Запросы и рейтинг</a></li><li><a href="#перевод-между-двумя-игроками">Перевод между двумя игроками</a></li><li><a href="#параллельное-чтение-и-конкурентные-изменения">Параллельное чтение и конкурентные изменения</a></li><li><a href="#файл-сбои-и-смена-схемы">Файл, сбои и смена схемы</a></li><li><a href="#работающий-сервис-и-доступ-с-пк">Работающий сервис и доступ с ПК</a></li><li><a href="#что-выбрать-для-сервиса">Что выбрать для сервиса</a></li></ul></details>
 <p>Игра или сервис один раз открывает базу. В обработчике запроса достаточно <code>player := game.players.get(42)?</code>. Код чтения одинаковый для обоих режимов.</p>
@@ -33,7 +33,7 @@ fun main() -&gt; void or string {
     game.players.index(p -&gt; p.score)?
     if !game.players.contains(42)? {
         player := Player{id: 42, name: &quot;Лена&quot;, score: 100, coins: 25}
-        game.players.insert(player)?
+        game.players.insert(&amp;player)?
     }
     player := game.players
         .update_returning(42, p -&gt; p.score += 5)?
@@ -98,7 +98,7 @@ best := game.players
 
 names := game.players.order_by_desc(p -&gt; p.score).limit(10).select(p -&gt; p.name).all()?
 place := game.players.order_by_desc(p -&gt; p.score).rank(42)?</code></pre>
-<p><code>p</code> — произвольное имя параметра, можно написать <code>player -&gt; player.score</code>. Стрелка в <code>where</code> описывает сравнение одной колонки с независимым значением. Поддерживаются <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, булевы поля, <code>&amp;&amp;</code>, <code>||</code>, <code>!</code> и скобки. Например, <code>.where(p -&gt; (p.score &gt;= 1000 &amp;&amp; p.online) || p.id == 42)</code>. Независимые значения справа от сравнений вычисляются один раз в порядке записи при создании запроса. При проверке строки действует короткое замыкание. Несколько вызовов <code>where</code> объединяют условия через «и». Запрос хранит условия, а результат читает при <code>all</code>, <code>first</code>, <code>count</code> или другой завершающей операции. Для повторного использования запроса при добавлении условий можно взять его <code>.clone()</code>.</p>
+<p><code>p</code> — произвольное имя параметра, можно написать <code>player -&gt; player.score</code>. Стрелка в <code>where</code> описывает сравнение одной колонки с независимым значением. Поддерживаются <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, булевы поля, <code>&amp;&amp;</code>, <code>||</code>, <code>!</code> и скобки. Например, <code>.where(p -&gt; (p.score &gt;= 1000) || p.id == 42)</code>. Независимые значения справа от сравнений вычисляются один раз в порядке записи при создании запроса. При проверке строки действует короткое замыкание. Несколько вызовов <code>where</code> объединяют условия через «и». Запрос хранит условия, а результат читает при <code>all</code>, <code>first</code>, <code>count</code> или другой завершающей операции. Для повторного использования запроса при добавлении условий можно взять его <code>.clone()</code>.</p>
 <table>
 <thead>
 <tr class="header">
@@ -109,23 +109,23 @@ place := game.players.order_by_desc(p -&gt; p.score).rank(42)?</code></pre>
 <tbody>
 <tr class="odd">
 <td>Добавить запись с уникальным ключом</td>
-<td><code>game.players.insert(player)?</code></td>
+<td><code>game.players.insert(&amp;player)?</code></td>
 </tr>
 <tr class="even">
 <td>Добавить или заменить по <code>id</code></td>
-<td><code>game.players.upsert(player)?</code></td>
+<td><code>game.players.upsert(&amp;player)?</code></td>
 </tr>
 <tr class="odd">
 <td>Вставить список одной транзакцией</td>
-<td><code>game.players.insert_all(rows)?</code></td>
+<td><code>game.players.insert_all(&amp;rows)?</code></td>
 </tr>
 <tr class="even">
 <td>Прочитать ключи в порядке запроса с повторами</td>
-<td><code>game.players.get_many(ids)?</code></td>
+<td><code>game.players.get_many(&amp;ids)?</code></td>
 </tr>
 <tr class="odd">
 <td>Начислить по одному очку за каждое вхождение ключа</td>
-<td><code>game.players.update_many(ids, p -&gt; p.score += 1)?</code></td>
+<td><code>game.players.update_many(&amp;ids, p -&gt; p.score += 1)?</code></td>
 </tr>
 <tr class="even">
 <td>Проверить наличие ключа</td>
@@ -171,7 +171,7 @@ place := game.players.order_by_desc(p -&gt; p.score).rank(42)?</code></pre>
     .all()?
 
 groups := game.players
-    .where(p -&gt; p.score &gt;= 1000 &amp;&amp; p.online)
+    .where(p -&gt; p.score &gt;= 1000)
     .group_by(p -&gt; p.name)
     .count()?
 

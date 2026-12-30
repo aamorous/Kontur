@@ -16,6 +16,6 @@ fun main(args: list[string]) -> void or string {
     assert(digest == crypto.sha256(blob))
     fmt.println("SHA-256 {crypto.hex(&digest)}")
     removed: bool = rpc.request(conn, protocol.DeleteUser{id: 42})?
-    fmt.println("Удалён: {removed}")
+    fmt.println("Removed: {removed}")
     return ok
 }

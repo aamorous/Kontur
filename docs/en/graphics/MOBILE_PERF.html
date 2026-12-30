@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mobile rendering performance · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../graphics/MOBILE_PERF.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../graphics/MOBILE_PERF.html">Русский</a></nav></header>
+<main>
+<h1 id="mobile-rendering-performance">Mobile rendering performance</h1>
+<details><summary>On this page</summary><ul><li><a href="#decide-what-to-measure">Decide what to measure</a></li><li><a href="#choose-an-initial-profile">Choose an initial profile</a></li><li><a href="#reduce-3d-resolution-when-gpu-time-runs-over">Reduce 3D resolution when GPU time runs over</a></li><li><a href="#draw-less-geometry">Draw less geometry</a></li><li><a href="#materials-uploads-and-resource-lifetimes">Materials, uploads and resource lifetimes</a></li><li><a href="#canvas-and-the-3d-pass">Canvas and the 3D pass</a></li><li><a href="#what-the-backends-reuse">What the backends reuse</a></li></ul></details>
+<p>Start with a release build on the target phone. Record the device, backend, resolution, refresh rate and scene. Measure at the beginning and again after sustained use. A phone can spend its first few minutes at a higher clock speed than it can maintain.</p>
+<h2 id="decide-what-to-measure">Decide what to measure</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>First check</th>
+<th>Useful measurements</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A static editor drains the battery</td>
+<td>Enable <code>window.event_driven</code></td>
+<td>Idle frames, CPU wakeups and time spent on rendering</td>
+</tr>
+<tr>
+<td>Smooth at first, then slow</td>
+<td>Set a frame cap and check thermal state</td>
+<td>Frame time over several minutes, device temperature status</td>
+</tr>
+<tr>
+<td>Lowering resolution helps</td>
+<td>Measure a smaller 3D target</td>
+<td>GPU time, frame p50 and p95, visual quality</td>
+</tr>
+<tr>
+<td>Lowering resolution has little effect</td>
+<td>Inspect update and draw preparation</td>
+<td>CPU time, visible groups, draw calls and uploads</td>
+</tr>
+<tr>
+<td>Stutter on the first use of a material</td>
+<td>Check prewarming and asset uploads</td>
+<td>Cold start, first use, warm frame time and peak memory</td>
+</tr>
+<tr>
+<td>Slow camera movement through a large world</td>
+<td>Profile culling, streaming and overdraw</td>
+<td>Number of visible triangles, upload bytes, memory and GPU time</td>
+</tr>
+</tbody></table>
+<p>At 60 FPS the entire frame has about 16.7 ms. At 30 FPS it has about 33.3 ms. Use <code>window.profiler</code> to find the stage that consumes the time. Compare the same camera path, content and quality settings. Record the first-use cost separately.</p>
+<h2 id="choose-an-initial-profile">Choose an initial profile</h2>
+<p>The <a href="tools/builder/MANIFEST.html#performance">configuration guide</a> shows a 60 FPS profile with a 30 FPS thermal cap, a 0.75 minimum render scale, a 96 MiB streaming budget and optional prewarming. These are starting values for a particular scene. Tune them with the target device in hand.</p>
+<p>For a static document, give the window a chance to idle. Call <code>system.request_frame()</code> after data changes or <code>system.request_frame_after(0.5)</code> for a delayed update. The engine already responds to input and resizing. If the application continues to render while idle, check which part of the program is requesting more frames.</p>
+<p>For a continuous game loop keep event-driven mode off. A display capable of 120 Hz can still run a 60 FPS game. An explicit cap can reduce sustained power use. See <a href="api/core/system/README.html">Android thermal limits</a>.</p>
+<h2 id="reduce-3d-resolution-when-gpu-time-runs-over">Reduce 3D resolution when GPU time runs over</h2>
+<p>Set <code>performance.min_render_scale</code> in the configuration or enable it once in <code>init</code> after opening the scene.</p>
+<pre><code class="language-k">if !model.set_dynamic_resolution(60, minimum: 0.75) {
+    model.set_scale(1)
+}
+</code></pre>
+<p>The target rate must be 15 to 240 FPS and the minimum scale 0.5 to 1. At 0.75 on each axis the 3D target has 56.25% of its original pixels. A separate interface stays at display resolution. Read the scale with <code>model.scene_scale()</code> or switch to manual control using <code>model.set_scale(1)</code>. For an explicit renderer use <code>model.dynamic_resolution(*r, 60)</code> and <code>model.current_scale(&amp;r)</code>.</p>
+<p>The controller uses completed GPU timings without blocking. It consumes each measurement once. Six measurements above 105% of the budget reduce scale by 1/16. Ninety below 70% raise it by 1/16. After a change it waits 24 measurements. If timing is unavailable, enabling the controller returns <code>false</code>.</p>
+<p>A resize may recreate render targets. Scaling up a smaller image costs an extra pass. Check CPU preparation time first when the limiting work is on the CPU.</p>
+<h2 id="draw-less-geometry">Draw less geometry</h2>
+<p>For an opaque wall in perspective, register <code>model.occluder(*r, centre, u, v)</code> after <code>model.begin</code> and before the objects behind it. The two vectors are half-edges. Register only solid panels drawn in the current frame. Break a wall into separate panels around a doorway. A transparent section cannot hide the geometry behind it.</p>
+<p>The renderer uses a conservative 40 by 24 depth grid, grouped into 4 by 4 tiles. A group contributes a bound only when fully covered. Occlusion tests cost CPU time. Compare large hidden objects, mostly visible views and scenes without occluders.</p>
+<h3 id="clusters-of-triangles">Clusters of triangles</h3>
+<p>For a large, spatially ordered mesh, create a meshlet plan when loading the resource.</p>
+<pre><code class="language-k">terrain := model.meshlets(&amp;vertices, &amp;indices, triangles: 128)?
+</code></pre>
+<p>Draw it with <code>model.draw(terrain)?</code>. The group size ranges from 16 to 1,024 consecutive triangles, with a possibly smaller last group. Grouping unrelated triangles produces loose bounds. Try reordering at build time if the input order is poor.</p>
+<p>On Vulkan with compute on the graphics queue, multi-draw indirect and at least 32 groups, GPU culling can write the instance count for each group directly into the draw commands. This avoids a CPU readback. It costs a dispatch, a barrier and additional per-frame storage. The CPU path remains available when GPU culling is disabled, unavailable or incompatible with current occlusion testing.</p>
+<p>To prepare the data in a <code>build.k</code> step, create the vertex and index lists and write the packed resource.</p>
+<pre><code class="language-k">resource := model.bake_meshlets(&amp;vertices, &amp;indices, triangles: 32, reorder: true)?
+os.write_atomic(&quot;.build/terrain.kmb&quot;, &amp;resource)?
+</code></pre>
+<p>Then load the embedded result in the application.</p>
+<pre><code class="language-k">terrain = model.load_meshlets(embed.file(&quot;.build/terrain.kmb&quot;))?
+</code></pre>
+<p>Ordinary meshes avoid a meshlet plan. For a project whose scenes all use simple lighting, test <code>-Dmodel_compact_only=true</code>. It affects every scene in that build. Check visual output in all levels before adopting it.</p>
+<h2 id="materials-uploads-and-resource-lifetimes">Materials, uploads and resource lifetimes</h2>
+<ul>
+<li>Keep geometry and materials alive between frames. Use <code>shader.update</code> to change parameters. <a href="api/graphics/model/README.html">Prewarming</a> moves some first-use work to startup and increases memory use.</li>
+<li>Keep changed ranges small. Dirty-buffer tracking allows each in-flight frame to upload only the data it needs. There is no benefit in replacing an entire mesh when a small range changes.</li>
+<li>The streaming budget includes space for replacements. Check transient peaks while changing scenes. The upload time budget limits when new operations start. A large operation can end later.</li>
+<li>Free a mesh after the queue no longer references it. <code>model.free(*r, mesh)</code> can fail while the mesh, an LOD or a shadow mesh is in use. A failed <code>model.free_batch</code> leaves the batch available to retry. Releasing an asset or assembly can clear its owner while queued resources remain alive until the renderer can release them.</li>
+<li>Offscreen color and depth attachments use deferred destruction. Avoid forcing a GPU wait just to dispose of a render target.</li>
+</ul>
+<h2 id="canvas-and-the-3d-pass">Canvas and the 3D pass</h2>
+<p>Compatible adjacent primitives can share a batch. Keep texture, clipping, blend state and sampler choices consistent when visual order allows. Preserve the order of transparent draws. The streaming driver defaults to two in-flight slots. A third can help a busy device at the cost of memory and possible latency.</p>
+<p>At full scale compatible 3D and UI work can share a frame submission. At lower scale the 3D pass draws to a smaller target and the interface remains sharp. Test depth, transparency, clipping, input coordinates and resize transitions whenever changing this setup.</p>
+<h2 id="what-the-backends-reuse">What the backends reuse</h2>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>Reuse strategy</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>OpenGL, GLES and WebGL 2</td>
+<td>Vertex array state, enabled attributes and divisors are configured per pipeline and slot. Redundant buffer state changes can be skipped.</td>
+</tr>
+<tr>
+<td>Vulkan</td>
+<td>Reusable transfer slots, cached bindings and descriptor sets reduce repeated work. A busy transfer slot still needs its synchronization signal.</td>
+</tr>
+<tr>
+<td>D3D12</td>
+<td>Shared sampler tables and resource view snapshots reduce repeated binding. Required resource transitions stay in place.</td>
+</tr>
+<tr>
+<td>Metal, Vulkan and D3D12</td>
+<td>Streaming uploads and uniforms can be written into persistently mapped frame buffers.</td>
+</tr>
+<tr>
+<td>WebGPU</td>
+<td>Draws with the same active bindings can share a bind group within a frame slot.</td>
+</tr>
+</tbody></table>
+<p>A reduction in API calls is useful only when it improves the metric you care about. A software backend or emulator can check image correctness and control flow. Use real mobile hardware for power, thermal behavior and GPU performance measurements.</p>
+<p><a href="../../en.html#frame-report">Frame-time analysis example</a> · <a href="SHADERS.html">Shader reference</a> · <a href="tools/builder/MANIFEST.html">Game settings</a></p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

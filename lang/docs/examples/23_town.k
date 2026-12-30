@@ -14,9 +14,9 @@ import "std:temp"
 // --- типы ---------------------------------------------------------------------------
 
 enum Kind {
-    Weapon,
-    Armor,
-    Potion,
+    Weapon
+    Armor
+    Potion
     Junk
 }
 
@@ -68,8 +68,8 @@ struct Say {
 }
 
 union Event {
-    Hit,
-    Heal,
+    Hit
+    Heal
     Say
 }
 

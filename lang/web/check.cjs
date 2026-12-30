@@ -38,7 +38,7 @@ const server = http.createServer((request, response) => {
         response.writeHead(204);
         return response.end();
     }
-    if (!["/index.html", "/kontur-web.js"].includes(name)) {
+    if (!["/index.html", "/ru.html", "/en.html", "/kontur-web.js"].includes(name)) {
         response.writeHead(404);
         return response.end();
     }
@@ -46,7 +46,7 @@ const server = http.createServer((request, response) => {
         "Content-Type",
         name.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8",
     );
-    response.end(fs.readFileSync(path.join(docs, name === "/index.html" && fs.existsSync(path.join(docs, "ru.html")) ? "ru.html" : name.slice(1))));
+    response.end(fs.readFileSync(path.join(docs, name.slice(1))));
 });
 (async () => {
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -80,6 +80,14 @@ const server = http.createServer((request, response) => {
         assert(JSON.parse(result.out).diagnostics.length > 0);
         const english = JSON.parse(result.out).diagnostics[0];
         assert.match(english.msg, /expected int, found &string/);
+        const newPath = await tool('fun main() { value: int = "bad" }\n',
+            ["check", "/work/example.k", "--os", "web", "--debug"]);
+        assert.notEqual(newPath.code, 0);
+        assert.deepEqual(JSON.parse(newPath.out).diagnostics[0], { ...english, file: "/work/example.k" });
+        const formatted = await tool("fun main(){ x:=1\n}\n", ["fmt", "/work/example.k"]);
+        assert.equal(formatted.code, 0, formatted.err);
+        assert.match(formatted.file, /fun main\(\) \{/);
+        cases.push("English filename and legacy editor path in the same worker");
         await page.evaluate(() => document.documentElement.lang = "ru");
         const russian = JSON.parse((await check('fun main() { value: int = "bad" }\n')).out).diagnostics[0];
         assert.match(russian.msg, /нужен int/);
@@ -244,8 +252,8 @@ const server = http.createServer((request, response) => {
             await run(program, output.replace(/^\/\/ /gm, ""));
             cases.push("WASM " + name);
         }
-        const lesson = (id) => {
-            const section = markdown.split("```k run id=" + id + "\n")[1];
+        const lesson = (id, book = markdown) => {
+            const section = book.split("```k run id=" + id + "\n")[1];
             assert.ok(section, "missing lesson " + id);
             return section.split("\n```")[0];
         };
@@ -253,6 +261,18 @@ const server = http.createServer((request, response) => {
         await run(lesson("web-greeting"), "Сумма 108\n");
         await run(lesson("archive-roundtrip"), "map/title.txt — 12 байт\nmap/tiles.bin — 3 байт\nОстров\n");
         cases.push("WASM documentation, ZIP and gzip with UTF-8 text and binary data");
+        const englishRoot = path.join(docs, "en");
+        const englishToc = fs.readFileSync(path.join(englishRoot, "doc.md"), "utf8");
+        const englishBook = Array.from(englishToc.matchAll(/\]\((guide\/[^)]+\.md)\)/g),
+            ([, file]) => fs.readFileSync(path.join(englishRoot, file), "utf8")).join("\n");
+        await page.evaluate(() => document.documentElement.lang = "en");
+        await run(lesson("two-squares", englishBook), "25\n");
+        await run(lesson("first-animation", englishBook), "3.0 s\n");
+        await run(lesson("web-greeting", englishBook), "Sum 108\n");
+        await run(lesson("archive-roundtrip", englishBook), "map/title.txt — 6 bytes\nmap/tiles.bin — 3 bytes\nIsland\n");
+        await run(lesson("game-rpc-db", englishBook), "Moves 8 · charge 0 · score 18\nBeacon lit!\n");
+        await page.evaluate(() => document.documentElement.lang = "ru");
+        cases.push("English task, animation, archive and RPC lessons run in WebAssembly");
         const frames = lesson("frame-report");
         await run(frames, "Опоздало 2 из 4\nХудший кадр занял 19000 мкс\n");
         await run(frames.replace("&frames, 60", "&frames, 30"), "Опоздало 0 из 4\nХудший кадр занял 19000 мкс\n");
@@ -546,7 +566,15 @@ fun main() -> void or string {
             );
         });
         cases.push("HTML inline error recovery");
+        await page.goto(base + "/index.html#task-example");
+        assert.equal(await page.locator("html").getAttribute("lang"), "en");
+        const switcher = page.locator(".book-languages a:visible");
+        await switcher.click();
+        await page.waitForURL(base + "/ru.html#task-example");
+        assert.equal(await page.locator("html").getAttribute("lang"), "ru");
         await page.goto(base + "/index.html#web-maze");
+        await page.waitForURL(base + "/ru.html#web-maze");
+        cases.push("Book language follows the selected chapter and persists on the default route");
         const maze = page.locator("#section-web-maze .ex");
         const play = maze.getByRole("button", { name: "запустить", exact: true });
         const screen = maze.locator(".playfield");

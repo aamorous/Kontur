@@ -133,7 +133,7 @@ class Box:
     def to_string(self):
         p = self.v["p"]
         if int(p) == 0:
-            return "box (пуст)"
+            return "box (empty)"
         return p.dereference()
 
 

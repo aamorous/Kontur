@@ -1,88 +1,45 @@
-# Контур
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-dark.svg">
+    <img src="docs/assets/kontur-light.svg" width="262" alt="Kontur">
+  </picture>
 
-Контур — компилируемый язык для приложений, игр и серверов. Компилятор проверяет типы и владение памятью, оптимизирует промежуточное представление MIR и генерирует C. Затем Clang собирает исполняемый файл.
+  **A compiled language for apps, games and servers.**
 
-[Открыть книгу в браузере](https://aamorous.github.io/Kontur/) · [Читать на GitHub](docs/doc.md) · [Как устроены исходники](docs/source.md) · [Простые примеры](examples/)
+  [Try it in your browser](https://aamorous.github.io/Kontur/en.html#web-maze) · [Book](https://aamorous.github.io/Kontur/en.html) · [Install](docs/install.md) · [Examples](examples/) · [Benchmarks](benchmarks/tasks/) · [Русский](README.ru.md)
+</div>
 
-Начните с [первой программы](https://aamorous.github.io/Kontur/#start) или откройте [лабиринт](https://aamorous.github.io/Kontur/#web-maze). Нажмите «Запустить» один раз и управляйте движением клавишами W, A, S, D или кнопками под экраном.
+## Why Kontur?
 
-## Setup
+- **Own your data.** The compiler checks who can read or change a value. There’s no garbage collector.
+- **Run work in parallel.** Start a task with `task`, wait for its result or send values through a channel.
+- **Build a game in one language.** Write game logic and shaders in Kontur. The compiler packages them with the engine.
 
-### macOS
+```k
+import "std:fmt"
 
-Если Clang ещё не установлен, выполните `xcode-select --install` и дождитесь завершения установки. Затем выполните из нового каталога:
+fun square(n: int) -> int = n * n
+
+fun main() {
+    left := task square(3)
+    right := task square(4)
+    fmt.println(left.wait() + right.wait())
+}
+```
+
+[Run this example](https://aamorous.github.io/Kontur/en.html#task-example) · [Compare tasks in Kontur, Go, Java, Elixir and Gleam](benchmarks/tasks/)
+
+## Get started
+
+With Git and Clang on Linux or macOS, run
 
 ```sh
 git clone https://github.com/aamorous/Kontur.git
 cd Kontur
 clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur self install
-./lang/kontur run examples/hello.k
+./lang/kontur run examples/tasks.k
 ```
 
-После установки откройте новый терминал. Команда `kontur` доступна из любого каталога. При первом запуске загрузочный компилятор может собрать рабочую версию и сохранить её в кэше.
+The program prints `25`. Compiler messages default to English. Choose Russian with `--lang ru`.
 
-### Linux
-
-Установите Clang, Git и системные заголовки C с помощью менеджера пакетов вашей системы. Из корня клона:
-
-```sh
-clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur self install
-./lang/kontur build examples/hello.k -o ./hello
-./hello
-```
-
-На Linux первый компилятор также можно собрать через GCC. Для сборки нативных релизов Контур использует проверки Clang.
-
-## Проверка установки
-
-После сборки запустите из корня репозитория
-
-```sh
-./lang/kontur test
-```
-
-В этом выпуске команда запускает [три встроенных теста](source/runtime/smoke.k).
-Они проверяют множественное присваивание при свёртке констант, целочисленную
-математику на границах диапазона, сортировку списка и чтение строк.
-Успешный прогон завершается сообщением `3 тестов, не прошло: 0`.
-
-По умолчанию на компьютере используются ASan и UBSan. На macOS проверка
-утечек по умолчанию отключена для совместимости с Apple Clang. Если вы
-уже задали `ASAN_OPTIONS`, команда сохранит ваши настройки. Для запуска
-без санитайзеров выполните `./lang/kontur test --plain`.
-
-Путь к файлу или каталогу можно передать явно. Дополнительные проверки
-компилятора и стандартной библиотеки находятся в [tests/regressions](tests/regressions/).
-
-```sh
-./lang/kontur test tests/regressions --strict-c
-./lang/kontur test tests/regressions --plain --strict-c
-```
-
-## Первая программа
-
-```k
-import "std:fmt"
-
-fun main() {
-    fmt.println("Привет, Контур!")
-}
-```
-
-Остальные примеры показывают [аргументы](examples/args.k), [условия и циклы](examples/loops.k), [обработку ошибок](examples/results.k) и [ввод с клавиатуры в браузере](examples/keyboard.k).
-
-## Что в репозитории
-
-- [lang/kontur.c](lang/kontur.c) — полный исходник компилятора с загрузочной секцией, рантаймом, стандартной библиотекой, сборщиком и встроенным движком.
-- [source/](source/) — модули компилятора, рантайма и стандартной библиотеки, разложенные по файлам для чтения.
-- [lang/web/](lang/web/) — загрузчик и обработчик выполнения Kontur Web.
-- [docs/](docs/) — интерактивная книга. Для работы без сети откройте `docs/index.html` после скачивания репозитория. Оставьте `kontur-web.js` рядом с ним.
-- [examples/](examples/) — небольшие самостоятельные программы.
-
-В выпуск входят исходники. Дополнительные пакеты SDK, готовые бинарники платформ и отдельные приложения поставляются отдельно. Для обычных примеров выше достаточно Clang.
-
-## Лицензия
-
-Оригинальные исходники Контура распространяются по [Apache License 2.0](LICENSE). Сторонние компоненты сохраняют свои условия. [Уведомления и тексты лицензий](third_party/)
+[Compiler source](docs/source.en.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Third-party notices](third_party/)

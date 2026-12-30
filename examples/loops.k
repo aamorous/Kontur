@@ -7,5 +7,5 @@ fun main() {
             sum += n
         }
     }
-    fmt.println("Сумма чётных чисел от 1 до 10: {sum}")
+    fmt.println("Sum of even numbers from 1 to 10: {sum}")
 }

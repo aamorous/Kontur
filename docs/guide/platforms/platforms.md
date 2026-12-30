@@ -1,6 +1,6 @@
 ## Разные платформы и when
 
-[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#platforms)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/ru.html#platforms)
 
 `when` также знает `build.debug` и флаги сборки. Импорт для условия `when` не нужен;
 в обычном выражении нужен `import "std:build"`. Флаг без значения — `true`,
@@ -79,12 +79,16 @@ fun main() {
 
 Опечатка в имени системы была бы «ложью» везде — поэтому это ошибка:
 
+**Ожидается ошибка компиляции**
+
 ```k error
 fun main() {
     when build.os == "windos" {
     }
 }
 ```
+
+**Ожидается ошибка компиляции**
 
 ```k error
 fun main() {

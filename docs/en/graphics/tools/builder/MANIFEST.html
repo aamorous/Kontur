@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Configuring an engine project · Kontur</title><link rel="stylesheet" href="../../../../reference.css"><link rel="alternate" hreflang="ru" href="../../../../graphics/tools/builder/MANIFEST.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../../../en.html#top">Kontur</a><a href="../../../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../../../graphics/tools/builder/MANIFEST.html">Русский</a></nav></header>
+<main>
+<h1 id="configuring-an-engine-project">Configuring an engine project</h1>
+<details><summary>On this page</summary><ul><li><a href="#a-small-configuration">A small configuration</a></li><li><a href="#performance">Performance controls in main.k</a></li><li><a href="#platform-assets-and-build-settings">Platform, assets and build settings</a></li><li><a href="#optional-host-build-steps">Optional host build steps</a></li><li><a href="#existing-project-manifest-files">Existing project.manifest files</a></li></ul></details>
+<p>The full compiler can create a complete, editable <code>main.k</code>. Start in an unused directory.</p>
+<pre><code class="language-sh">kontur init --engine --print
+kontur init --engine cube
+kontur project-tool cube/main.k config
+kontur run cube
+</code></pre>
+<p><code>--print</code> previews the template without writing it. The second command creates a rotating cube with a <code>config.game</code> declaration followed by the game code. It refuses to overwrite <code>main.k</code>, <code>scripts/main.k</code> or <code>project.manifest</code>. Running the example requires the <a href="../../SHADERS.html#tools">shader tools</a> and a graphics driver.</p>
+<p>Change <code>window.max_fps</code> from 60 to 30 and enable <code>window.fps_counter</code>. Rebuild and compare the displayed rate. The <code>project-tool</code> command shows the resolved settings without launching the game.</p>
+<h2 id="a-small-configuration">A small configuration</h2>
+<p>Add one <code>config.game</code> declaration after the imports in <code>main.k</code>. When editing the template, replace its existing configuration. This example describes an event-driven window and a preferred order for Android graphics APIs.</p>
+<pre><code class="language-k">import &quot;engine:config&quot;
+
+config.game({
+    title: &quot;Notes&quot;,
+    window: {width: 400, height: 780, event_driven: true},
+    renderers: {android: {&quot;gles&quot;, &quot;gles2&quot;}},
+    android: {application_id: &quot;org.example.notes&quot;, min_sdk: 29}
+})
+</code></pre>
+<p>The order means GLES 3 first, with GLES 2 as a fallback. Use an application ID you control before distributing an app. Keep rendering callbacks and the entry point in the program.</p>
+<h2 id="performance">Performance controls in main.k</h2>
+<p>For a phone, set a frame cap, a minimum 3D scale and a texture budget first. Tune other limits based on measurements.</p>
+<pre><code class="language-k">import &quot;engine:config&quot;
+
+config.game({
+    title: &quot;Mobile scene&quot;,
+    window: {
+        width: 960, height: 540, clear: {0.035, 0.045, 0.06, 1},
+        max_fps: 60, fps_counter: false, profiler: false
+    },
+    performance: {
+        min_render_scale: 0.75,
+        texture_budget_mib: 96,
+        thermal_fps: 30,
+        prewarm_shaders: true
+    },
+    resources: {upload_bytes: 4194304, uploads: 1, upload_ms: 2},
+    renderers: {android: {&quot;native&quot;}, linux: {&quot;gl&quot;}},
+    android: {application_id: &quot;org.example.kontur.mobile&quot;, min_sdk: 26}
+})
+</code></pre>
+<p>The <code>run_game()</code> entry path applies the configuration automatically. For a direct <code>system.run</code> call, pass <code>settings: game_window()</code> as the generated project does. It supplies window dimensions, clear color and frame settings.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>window.max_fps</code></td>
+<td>60</td>
+<td>Frame cap from 1 to 1,000. Zero removes the extra engine cap. Adaptive resolution accepts 0 or 15 to 240.</td>
+</tr>
+<tr>
+<td><code>window.event_driven</code></td>
+<td><code>false</code></td>
+<td>Idle between input events in editors and menus. Leave off for continuous animation.</td>
+</tr>
+<tr>
+<td><code>performance.min_render_scale</code></td>
+<td>1</td>
+<td>Lower bound per axis from 0.5 to 1. A value of 1 disables adaptive scaling. A value of 0.75 permits 56.25% of the original 3D pixels. A separate UI can remain at full resolution.</td>
+</tr>
+<tr>
+<td><code>performance.thermal_fps</code></td>
+<td>0</td>
+<td>On Android API 30+, add a cap of 1 to 240 FPS under thermal pressure. Zero disables monitoring. This setting can only reduce the frame rate.</td>
+</tr>
+<tr>
+<td><code>performance.texture_budget_mib</code></td>
+<td>128</td>
+<td>1 to 2,047 MiB per texture streaming service, including replacement space. An explicit byte budget passed when opening the service takes priority.</td>
+</tr>
+<tr>
+<td><code>performance.prewarm_shaders</code></td>
+<td><code>false</code></td>
+<td>Prepare additional two-sided material and shadow variants during startup. This trades startup time and memory for less work on their first draw.</td>
+</tr>
+<tr>
+<td><code>resources.upload_bytes</code></td>
+<td>4,194,304</td>
+<td>Upload byte budget per frame, from 1 to 268,435,456 bytes.</td>
+</tr>
+<tr>
+<td><code>resources.uploads</code></td>
+<td>1</td>
+<td>Start 1 to 1,024 upload operations per frame.</td>
+</tr>
+<tr>
+<td><code>resources.upload_ms</code></td>
+<td>2</td>
+<td>Time budget for starting uploads, from 0.01 to 1,000 ms. An operation already in progress can finish later.</td>
+</tr>
+</tbody></table>
+<p>Use <code>window.profiler: true</code> to inspect the cost of frame stages. Disable diagnostic overlays for final timings. Compare sustained performance on the target device after it has warmed up.</p>
+<p><a href="../../MOBILE_PERF.html">Mobile performance</a> · <a href="../../api/core/system/README.html">Thermal limits</a> · <a href="../../api/graphics/model/README.html">Shader prewarming</a></p>
+<h2 id="platform-assets-and-build-settings">Platform, assets and build settings</h2>
+<ul>
+<li>Set <code>title</code>, <code>version</code> and <code>version_code</code> once. In <code>project</code> choose the output name, target and architecture. Select size or speed per platform in <code>optimize</code>.</li>
+<li>List preferred backends in <code>renderers</code>. The <code>&quot;native&quot;</code> choice uses the platform’s default chain. Apple platforms use Metal. Select only backends supported by the project and installed SDKs.</li>
+<li>Asset paths are relative to the assets directory. <code>assets.include</code> selects inputs. For web builds, <code>assets.late</code> keeps selected files on the server outside the initial preload. The generated catalog records the staged paths, sizes and checksums. Atlas settings control source, output, padding and maximum texture size.</li>
+<li>Use <code>android</code> for the application ID, API levels, orientation, icons, permissions and signing. Replace the debug signing configuration for a release and keep credentials out of the repository. Use <code>apple.bundle_id</code> for Apple targets and <code>web</code> for the web app name, icon and display settings.</li>
+<li><code>network</code> describes the server, client identity and TLS mode. A client ID alone grants no access. <code>audio.web</code> selects the browser audio path.</li>
+<li>With <code>run_game()</code> use <code>scripts</code> for explicit script factories or <code>script_order</code> for ordering. Select effects in <code>effects.include</code> without duplicates. Available names include <code>flash</code>, <code>outline</code>, <code>gray</code>, <code>dissolve</code>, <code>wave</code>, <code>sway</code>, <code>grade</code>, <code>blur</code> and <code>sharp</code>.</li>
+</ul>
+<p>Target-specific command-line options override configured values. Restart the project after changing settings or embedded shaders. <a href="../../api/core/hotreload/README.html">Hot reload</a> can preserve game state for compatible code changes.</p>
+<h2 id="optional-host-build-steps">Optional host build steps</h2>
+<p>A <code>build.k</code> file can perform extra work on the development computer before compilation. Keep the ordinary settings in <code>main.k</code>. An explicit custom recipe can select target-specific build steps with <code>project.recipe</code> and <code>project.custom_targets</code>.</p>
+<p>Older projects may have a <code>// kontur:engine</code> host program importing <code>engine:project</code> and calling <code>project.configure</code>. Its <code>project.Config</code> is an ordinary typed record. Omitted fields take the language’s zero values, so specify the window size and UI zoom where required.</p>
+<h2 id="existing-project-manifest-files">Existing project.manifest files</h2>
+<p>The builder still recognizes <code>project.manifest</code> in older projects. The game and window sections describe identity, script order and display. Other sections select rendering, assets and platform packaging. For example, these are explicit renderer priorities in the older file format.</p>
+<pre><code class="language-toml">[renderers]
+windows = [&quot;d3d12&quot;, &quot;d3d11&quot;, &quot;gl&quot;, &quot;gl2&quot;]
+android = [&quot;vulkan&quot;, &quot;gles&quot;, &quot;gles2&quot;]
+linux = [&quot;vulkan&quot;, &quot;gl&quot;, &quot;gl2&quot;]
+</code></pre>
+<p>Use <code>kontur project-tool PATH config</code> to inspect a project before migrating. If you generate a new template for comparison, use an empty directory. Copy the appropriate values into the single <code>config.game</code> declaration. Review paths and platform identifiers, then run a build for each target. The builder checks unknown keys, paths and limits before compiling the project.</p>
+<p><a href="../../../../en.html#mobile-scene">Rotating cube</a> · <a href="../../../../en.html#android-build">Android builds</a></p>
+<footer><a href="../../../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

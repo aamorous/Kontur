@@ -402,7 +402,7 @@ function consoleStreams(say, lang) {
 // between calls so input can use postMessage on ordinary static hosting.
 function runInteractive(module, id, say, lang) {
     let out, err;
-    const program = instantiate(module, ["пример"], {}, (data) => out.write(data), (data) => err.write(data));
+    const program = instantiate(module, [lang === "ru" ? "пример" : "example"], {}, (data) => out.write(data), (data) => err.write(data));
 
     function frame(action) {
         let text = "", stderr = "", code = null, failure = null;
@@ -568,6 +568,15 @@ async function expandArchive(m) {
     if (at !== m.size || !m.kontur || !m.cc) throw new Error(m.lang === "ru" ? "Неполный архив Kontur Web" : "Incomplete Kontur Web archive");
 }
 
+// Older editors pass the Russian filename even when requesting English
+// diagnostics. Keep exactly one source in /work when the editor switches.
+const examplePath = "/work/example.k";
+const legacyPath = "/work/пример.k";
+function setSource(path, source) {
+    files.delete(path === examplePath ? legacyPath : examplePath);
+    files.set(path, enc.encode(source));
+}
+
 self.onmessage = async (ev) => {
     const m = ev.data;
     const lang = m.lang === "ru" ? "ru" : "en";
@@ -601,7 +610,8 @@ self.onmessage = async (ev) => {
         // that fit), kontur fmt: what an editor asks while it's written; the file after, too)
         const t0 = performance.now();
         try {
-            files.set("/work/пример.k", enc.encode(m.code));
+            const path = m.tool.includes(examplePath) ? examplePath : legacyPath;
+            setSource(path, m.code);
             const o = collect(),
                 e = collect();
             const code = run(kontur, ["kontur"].concat(m.tool), { KONTUR_LANG: lang }, o, e);
@@ -611,7 +621,7 @@ self.onmessage = async (ev) => {
                 code,
                 out: o.text(),
                 err: e.text(),
-                file: dec.decode(files.get("/work/пример.k") || new Uint8Array(0)),
+                file: dec.decode(files.get(path) || new Uint8Array(0)),
                 ms: Math.round(performance.now() - t0),
             });
         } catch (err) {
@@ -636,8 +646,9 @@ self.onmessage = async (ev) => {
             await runProject(m.project, say, lang);
             return;
         }
-        for (const p of ["/work/пример.k", "/work/x.c", "/work/x.wasm"]) files.delete(p);
-        files.set("/work/пример.k", enc.encode(m.code + "\n"));
+        for (const p of ["/work/x.c", "/work/x.wasm"]) files.delete(p);
+        const path = lang === "ru" ? legacyPath : examplePath;
+        setSource(path, m.code + "\n");
         // 1. Kontur → C
         say("stage", { stage: "kontur" });
         const c = collect(),
@@ -645,7 +656,7 @@ self.onmessage = async (ev) => {
         // (xcc takes no case inside a block: a task made into steps is one — each task on a stack here)
         const code1 = run(
             kontur,
-            ["kontur", "c", "/work/пример.k", "--os", "web", "--debug"],
+            ["kontur", "c", path, "--os", "web", "--debug"],
             { KONTUR_STACKFUL: "1", KONTUR_LANG: lang },
             c,
             ce,
@@ -684,7 +695,7 @@ self.onmessage = async (ev) => {
         const [out, err] = consoleStreams(say, lang);
         let code3;
         try {
-            code3 = run(prog, ["пример"], {}, out.write, err.write);
+            code3 = run(prog, [lang === "ru" ? "пример" : "example"], {}, out.write, err.write);
         } finally {
             out.close();
             err.close();

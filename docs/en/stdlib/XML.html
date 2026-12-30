@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>XML documents · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../stdlib/XML.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../stdlib/XML.html">Русский</a></nav></header>
+<main>
+<h1 id="xml-documents">XML documents</h1>
+<details><summary>On this page</summary><ul><li><a href="#inspect-and-edit">Inspect and edit</a></li><li><a href="#what-the-parser-accepts">What the parser accepts</a></li><li><a href="#limits">Limits</a></li><li><a href="#splitting-and-snapshots">Splitting and snapshots</a></li></ul></details>
+<p><a href="../../en.html#std-xml">Run an example</a> · <a href="https://github.com/aamorous/Kontur/tree/main/source/std/xml.k">Source</a></p>
+<p><code>std:xml</code> reads one complete UTF-8 XML 1.0 document with a single root. It builds a bounded tree and preserves unchanged text during editing.</p>
+<pre><code class="language-k">import &quot;std:xml&quot;
+import &quot;std:fmt&quot;
+
+fun main() -&gt; void or string {
+    doc := xml.parse(&quot;&lt;root title=&#39;A &amp;amp; B&#39;&gt;&lt;!--keep--&gt;&lt;item/&gt;&lt;/root&gt;&quot;)?
+    xml.set_attr(*doc, doc.root, &quot;title&quot;, &quot;new &amp; value&quot;)
+    fmt.println(xml.write(&amp;doc))
+    return ok
+}
+</code></pre>
+<h2 id="inspect-and-edit">Inspect and edit</h2>
+<p><code>parse(src, limits: default_limits()) -&gt; Doc or string</code> returns a <code>Doc</code>. Its <code>nodes</code> array uses integer links. Inspect <code>root</code>, <code>top</code>, <code>Node.children</code>, <code>Node.parent</code>, <code>Node.kind</code> and ordered <code>Node.attrs</code>. Kinds are <code>Element</code>, <code>Text</code>, <code>CData</code>, <code>Comment</code> and <code>Pi</code>. Use <code>text(doc, span)</code> to borrow the stored text.</p>
+<ul>
+<li>Inspect the tree with <code>name</code>, <code>attr</code>, <code>has_attr</code>, <code>attr_i</code>, <code>attr_f</code>, <code>child</code>, <code>find_all</code> and <code>node_text</code>.</li>
+<li>Update attributes and text with <code>set_attr</code>, <code>remove_attr</code>, <code>set_text</code> and <code>append_text</code>.</li>
+<li>Change the tree with <code>append_element</code>, <code>add_element</code> for an indented insertion, <code>pair</code>, <code>copy_node</code>, <code>detach</code>, <code>insert_child</code> and <code>restore</code>.</li>
+</ul>
+<p>The mutation helpers refresh cached text. Direct field edits leave those caches stale. Supply valid XML names, characters and node indexes.</p>
+<p><code>write(doc)</code> and <code>node_xml(doc, node)</code> preserve the original BOM, declaration, whitespace, delimiters, attribute order, entity spelling, paired empty tags, comments, CDATA and processing instructions in untouched parts. Edited values are escaped. Decoded values use XML line-ending and attribute whitespace normalization. Whitespace character references retain the referenced character.</p>
+<h2 id="what-the-parser-accepts">What the parser accepts</h2>
+<p>The parser accepts XML 1.0 character and name ranges and an optional XML 1.0 UTF-8 declaration. It rejects XML 1.1, other encodings, DTDs and custom or external entities. Parsing uses no files or network access.</p>
+<p>Colons and <code>xmlns</code> are stored as written. Unbound prefixes are accepted. There is no namespace URI resolution, binding or expanded-attribute uniqueness check, schema validation or XInclude processing.</p>
+<h2 id="limits">Limits</h2>
+<p>By default the parser accepts up to 64 MiB of input, 2,000,000 nodes, 2,000,000 attributes, a depth of 256, 64 MiB of decoded <code>text_bytes</code> and 1,000,000 <code>entity_refs</code>. The text budget includes attributes, comments, CDATA and complete processing instructions. Modify <code>default_limits()</code> to lower individual limits. Counters may be zero. Depth must be between 1 and 1,024. Applications manage subsequent edits.</p>
+<h2 id="splitting-and-snapshots">Splitting and snapshots</h2>
+<p><code>write_parts(doc, nodes, marker: PARTS_MARK)</code> separates selected subtrees from common XML. <code>join_parts(parts, marker: PARTS_MARK)</code> restores them. The default marker is <code>&quot;\x00xml-parts\x00&quot;</code>. Selected subtrees are regrouped at their first position. Select consecutive siblings if exact placement matters.</p>
+<p>The <code>DevDoc</code>, <code>DevNode</code>, <code>DevAttr</code> and <code>DevSpan</code> descriptors and <code>dev_capture_*</code> and <code>dev_restore_*</code> helpers support snapshots independent of the original owner. <code>dev_validate</code> and <code>dev_validate_snapshot</code> check spans, links, parent cycles and parent chains up to 1,025 nodes. They check structural storage only. <code>dev_restore_doc</code> panics on invalid snapshot storage.</p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

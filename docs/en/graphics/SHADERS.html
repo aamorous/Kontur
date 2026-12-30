@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shaders in Kontur · Kontur</title><link rel="stylesheet" href="../../reference.css"><link rel="alternate" hreflang="ru" href="../../graphics/SHADERS.html"></head>
+<body id="top"><header><nav aria-label="Reference"><a href="../../en.html#top">Kontur</a><a href="../../en.html#handbook">Reference</a><a href="#top">Top</a><a lang="ru" hreflang="ru" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../../graphics/SHADERS.html">Русский</a></nav></header>
+<main>
+<h1 id="shaders-in-kontur">Shaders in Kontur</h1>
+<details><summary>On this page</summary><ul><li><a href="#an-orange-cube">An orange cube</a></li><li><a href="#textures-and-the-default-vertex-stage">Textures and the default vertex stage</a></li><li><a href="#interface-and-safety-rules">Interface and safety rules</a></li><li><a href="#embedding-a-standalone-program">Embedding a standalone program</a></li><li><a href="#tools">Tools and formats</a></li><li><a href="#gpu-compute">GPU compute</a></li></ul></details>
+<p>Write a shader in a <code>.k</code> file. Its function parameters specify the inputs and <code>return</code> supplies the output. Kontur connects compatible stages, assigns locations and resource bindings, checks the layout and embeds the variants needed by the renderer.</p>
+<h2 id="an-orange-cube">An orange cube</h2>
+<p>Save this as <code>main.k</code> and run <code>kontur run main.k</code> on a computer with <a href="#tools">shader tools</a> and a graphics driver. The engine creates the scene and handles frame boundaries.</p>
+<pre><code class="language-k">import &quot;engine:system&quot;
+import &quot;engine:model&quot;
+import &quot;engine:shader&quot;
+
+struct Paint {
+    color: vec4
+}
+
+cube: model.Mesh
+
+@shader
+struct Pixel {
+    position: vec4
+    color: vec4
+}
+
+@vertex
+fun project(v: shader.Vertex, camera: uniform shader.Camera) -&gt; Pixel {
+    return Pixel{position: camera.mvp * vec4{v.pos, 1}, color: v.color}
+}
+
+@fragment
+fun paint(p: Pixel, settings: uniform Paint) -&gt; vec4 {
+    return p.color * settings.color
+}
+
+fun init() -&gt; void or string {
+    model.look_at({0, 0, 4}, {}, 50)
+    base := model.cube()?
+    cube = shader.attach(base, vertex: project, fragment: paint, params: Paint{color: {1, 0.5, 0, 1}})?
+    return model.free(base)
+}
+
+fun draw() -&gt; void or string {
+    return model.draw(cube)
+}
+
+fun main() -&gt; void or string {
+    return system.run(title: &quot;Cube&quot;, width: 800, height: 600, init: init, draw: draw)
+}
+</code></pre>
+<p><code>shader.attach</code> returns a mesh with its own material. Both meshes share the geometry. The original keeps its material and can be released after attachment. Create a material during initialization, then update its parameters as needed. For example, these four calls inside <code>draw</code> draw two cubes from the same geometry.</p>
+<pre><code class="language-k">shader.update(cube, Paint{color: {1, 0, 0, 1}})?
+model.draw(cube, position: {-1, 0, 0})?
+shader.update(cube, Paint{color: {0, 1, 0, 1}})?
+model.draw(cube, position: {1, 0, 0})?
+</code></pre>
+<p>The default transform is the identity. Supply <code>position</code>, <code>rotation</code> and <code>scale</code> or a complete <code>transform</code>. For your own render passes pass a <code>model.Renderer</code> explicitly to <code>shader.attach(*renderer, mesh, ...)</code> and <code>shader.update(*renderer, mesh, params)</code>. Release unused meshes and textures with <code>model.free</code>. Closing the scene releases the remaining resources.</p>
+<h2 id="textures-and-the-default-vertex-stage">Textures and the default vertex stage</h2>
+<p>When only the fragment changes, use the built-in vertex stage. <code>shader.Pixel</code> gives the fragment access to <code>uv</code>, <code>normal</code> and <code>color</code>.</p>
+<pre><code class="language-k">@fragment
+fun textured(p: shader.Pixel, image: texture2D) -&gt; vec4 {
+    return sample(image, p.uv) * p.color
+}
+</code></pre>
+<p>Attach the fragment once during initialization.</p>
+<pre><code class="language-k">surface := shader.attach(mesh, fragment: textured)?
+</code></pre>
+<p>Create an RGBA8 texture with <code>model.texture(width, height, &amp;pixels)?</code> and draw with <code>model.draw(surface, texture: image)?</code>. A mesh material supports one <code>texture2D</code> and a sampler.</p>
+<p>Standalone modules also support <code>textureCube</code>, <code>texture2DArray</code> and an explicit <code>filter: sampler</code>. Pass it to <code>sample(image, filter, p.uv)</code>. For <code>texel_fetch</code> and <code>texture_size</code>, specify level 0. Direct texel reads clamp coordinates to the image bounds.</p>
+<h2 id="interface-and-safety-rules">Interface and safety rules</h2>
+<ul>
+<li><code>@shader</code> marks an interface record. The input to <code>@vertex</code> describes vertex attributes. Its return type must match the first parameter of <code>@fragment</code>. Use <code>position: vec4</code> or <code>pos: position vec4</code> for the clip-space position. The fragment returns a <code>vec4</code> color.</li>
+<li>Integer values passed between stages need flat interpolation, as in <code>id: flat u32</code>. Special inputs include <code>vertex_id</code>, <code>instance_id</code>, <code>front_facing</code> and <code>frag_coord</code>.</li>
+<li><code>settings: uniform Paint</code> is a read-only block. <code>Paint</code> is an ordinary structure with a compatible <code>std140</code> layout. It can contain scalars, vectors, matrices and suitably aligned fixed arrays. <code>shader.update</code> requires the original parameter type even when a second type has identical fields.</li>
+<li>Recursive calls, writes to read-only resources and constant indices outside an array are rejected. Dynamic indices are bounded. A <code>for i in 0..N</code> loop needs a constant upper bound. A loop may execute at most 4,096 iterations, with a combined limit of 65,536 for nested loops.</li>
+<li>Changes to embedded shaders require a restart. See <a href="api/core/hotreload/README.html">hot reload</a> for changes to game logic.</li>
+</ul>
+<h3 id="precision-and-optimization">Precision and optimization</h3>
+<p>Two compatible <code>vec2</code> fields can share a single <code>vec4</code> location between stages. Kontur reconstructs the fields in the fragment stage. The default is high precision. Keep it for projection, depth and large coordinates. Use <code>color: mediump vec4</code> for bounded data after checking the visible result on the target device. Hardware and drivers determine whether narrower operations are available.</p>
+<p>During release builds the optimizer folds constants, drops unused work and can move invariant expressions out of loops. Compare frame times on the device. A smaller shader may have the same cost when a pass is limited by texture traffic.</p>
+<h2 id="embedding-a-standalone-program">Embedding a standalone program</h2>
+<p>Use <code>embed.program(project, paint)</code> for stages declared together. For a separate module, keep it in a subdirectory so the shader structures stay out of the application package. Save the following in <code>shaders/sprite.k</code>.</p>
+<pre><code class="language-k">@shader
+struct Vertex {
+    pos: vec2
+    uv: vec2
+}
+
+@shader
+struct Pixel {
+    position: vec4
+    uv: vec2
+}
+
+@vertex
+fun project(v: Vertex) -&gt; Pixel {
+    return Pixel{position: vec4{v.pos, 0, 1}, uv: v.uv}
+}
+
+@fragment
+fun paint(p: Pixel, image: texture2D) -&gt; vec4 {
+    return sample(image, p.uv)
+}
+</code></pre>
+<p>In <code>main.k</code>, choose a fragment by name and select the output format.</p>
+<pre><code class="language-k">import &quot;std:embed&quot;
+
+fun main() {
+    program := embed.program(&quot;shaders/sprite.k&quot;, name: &quot;paint&quot;, target: &quot;spirv&quot;)
+    assert(program.vertex.len &gt; 0 &amp;&amp; program.fragment.len &gt; 0)
+}
+</code></pre>
+<pre><code class="language-sh">kontur shader shaders/sprite.k --check
+kontur run main.k
+kontur build main.k
+</code></pre>
+<p>A module can have one vertex function and several fragments, helpers and compute functions. For a single stage use <code>embed.shader(&quot;shaders/sprite.k&quot;, name: &quot;paint&quot;, target: &quot;wgsl&quot;)</code>. The program form returns an <code>embed.Program</code> for low-level rendering.</p>
+<h2 id="tools">Tools and formats</h2>
+<p>The public source checkout includes the engine sources. Install <code>glslangValidator</code>, <code>spirv-opt</code>, <code>spirv-val</code> and <code>spirv-cross</code> on PATH for the standard shader pipeline. Alternatively, point <code>KONTUR_SHADERC</code> at a compatible <code>kontur-shaderc</code> executable. Distributions that include a matching shader tool archive can unpack it into a verified cache. The public checkout omits those binary archives. Shader compilers run on the build host and stay out of the game executable, APK and WebAssembly output.</p>
+<table>
+<thead>
+<tr>
+<th>Target</th>
+<th>Output and additional requirements</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>spirv</code></td>
+<td>Optimized SPIR-V, checked by <code>spirv-val</code> before conversion</td>
+</tr>
+<tr>
+<td><code>reflect</code></td>
+<td>SPIRV-Cross JSON describing locations, blocks, textures, samplers and bindings</td>
+</tr>
+<tr>
+<td><code>glsl120</code></td>
+<td>GL 2.1, flattened blocks and <code>kg_attr_N</code> vertex inputs</td>
+</tr>
+<tr>
+<td><code>glsl330</code></td>
+<td>GL 3.3 with depth conversion and bindings assigned after linking</td>
+</tr>
+<tr>
+<td><code>essl100</code></td>
+<td>GLES 2 or WebGL 1 with flattened blocks, subject to SPIRV-Cross restrictions</td>
+</tr>
+<tr>
+<td><code>essl300</code></td>
+<td>GLES 3 or WebGL 2 with depth conversion</td>
+</tr>
+<tr>
+<td><code>msl</code></td>
+<td>Metal source with half-precision operations for relaxed precision</td>
+</tr>
+<tr>
+<td><code>metallib</code></td>
+<td><code>xcrun metal</code> and <code>xcrun metallib</code> with the macOS or iOS SDK</td>
+</tr>
+<tr>
+<td><code>hlsl50</code></td>
+<td>Shader Model 5.0 for D3D11, with DXBC cached after pipeline loading</td>
+</tr>
+<tr>
+<td><code>hlsl60</code></td>
+<td>Shader Model 6.0 with <code>min16float</code> for relaxed precision</td>
+</tr>
+<tr>
+<td><code>dxil</code></td>
+<td>Shader Model 6.0, compiled by <code>dxc</code> and validated by <code>dxv</code></td>
+</tr>
+<tr>
+<td><code>dxbc</code></td>
+<td>Shader Model 5.0, compiled by FXC from the Windows SDK</td>
+</tr>
+<tr>
+<td><code>wgsl</code></td>
+<td>WebGPU source validated by Tint</td>
+</tr>
+</tbody></table>
+<p>Common shader stages are reused within a build. On disk, the cache key includes the generated module, tool identity, build mode and target.</p>
+<h2 id="gpu-compute">GPU compute</h2>
+<h3 id="a-structured-buffer">A structured buffer</h3>
+<p>Save this module as <code>shaders/advance.k</code> and check it with <code>kontur shader shaders/advance.k --check</code>. Each invocation reads one record and returns the updated record.</p>
+<pre><code class="language-k">@shader
+struct Particle {
+    position_time: vec4
+    velocity: vec4
+    flags: uvec4
+}
+
+struct Step {
+    dt: vec4
+}
+
+@compute
+fun advance(p: Particle, step: uniform Step) -&gt; Particle {
+    next := p
+    next.position_time = p.position_time + p.velocity * step.dt.x
+    return next
+}
+</code></pre>
+<p>A record holds 1 to 16 fields of type <code>vec4</code>, <code>ivec4</code> or <code>uvec4</code> without modifiers or arrays. Each occupies 16 bytes in <code>std430</code>, so this record has a stride of 48 bytes. Binding 0 contains the array. Uniform parameters are separate. Groups contain 64 invocations along X. The compiler bounds the last partial group and checks the layout and stores in the generated SPIR-V.</p>
+<p>For a custom record the caller must bind buffers and dispatch the GPU work. The high-level <code>compute.apply</code> helper takes a list of <code>f32</code> values.</p>
+<h3 id="a-single-vulkan-dispatch">A single Vulkan dispatch</h3>
+<pre><code class="language-k">import &quot;engine:compute&quot;
+
+@compute fun energy(x: f32) -&gt; f32 = x * x + 2.0
+
+fun main() -&gt; void or string {
+    assert(energy(3.0) == 11.0)
+    values: list[f32] = {1, 2, 3}
+    energy(*values)?
+    assert(values[0] == 3 &amp;&amp; values[1] == 6 &amp;&amp; values[2] == 11)
+    return ok
+}
+</code></pre>
+<p>The scalar call computes one value. For a unique non-generic function, the call with one positional <code>*list[f32]</code> argument expands to <code>compute.apply(embed.shader(energy, target: &quot;spirv&quot;), *values)</code>. The return type is <code>void or string</code>. The <code>?</code> propagates a failure. An empty list succeeds immediately. For a nonempty list this call creates a pipeline, updates the list synchronously and releases the resources. If the GPU is unavailable the caller chooses how to handle the failure.</p>
+<h3 id="reusing-the-pipeline">Reusing the pipeline</h3>
+<pre><code class="language-k">import &quot;engine:compute&quot;
+import &quot;std:embed&quot;
+
+@compute fun energy(x: f32) -&gt; f32 = x * x + 2.0
+
+fun main() -&gt; void or string {
+    kernel := compute.open(embed.shader(energy, target: &quot;spirv&quot;), 1024)?
+    values: list[f32] = {1, 2, 3}
+    compute.run(*kernel, *values)?
+    assert(values[2] == 11)
+    return ok
+}
+</code></pre>
+<p><code>compute.open</code> needs a 64-bit Vulkan loader and host-coherent memory. It creates a device, pipeline and buffer once. Capacity must be between 1 and 4,194,240 elements. Each <code>run</code> copies data, dispatches the work and writes the results back into the list. A repeated length reuses the command buffer. Exceeding capacity fails before writing. Leaving scope releases the kernel.</p>
+<p>For a per-frame calculation, create the kernel during initialization and reuse it across frames. For small inputs measure the copying and queue wait as part of the cost. A CPU loop over the scalar function is a possible fallback.</p>
+<p><a href="MOBILE_PERF.html">Mobile performance</a> · <a href="../../en.html#player">Player input and drawing</a></p>
+<footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
+</main></body></html>

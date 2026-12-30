@@ -1,6 +1,6 @@
 ## Методы у типов
 
-[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#type-methods)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/ru.html#type-methods)
 
 Через точку доступны встроенные операции `xs.push(x)`, `frame.reset()` и `m.remove(k)`. В `button.on_click()` вызывается само поле-функция. Обычную функцию `fun price(order: &Order) -> int` можно вызвать как `price(order)` или `order.price()`.
 
@@ -1017,9 +1017,9 @@ fun main() -> void or string {
 правилам передачи владения и заимствований. У Copy-значения `.take()` просто
 копирует, а `.take(replacement)` действительно меняет источник.
 
-:::examples Примеры: методы у каждого типа
+### Примеры: методы у каждого типа
 
-:::rule string: len, push, clear, reserve, clone, take
+#### string: len, push, clear, reserve, clone, take
 ```k run
 import "std:fmt"
 
@@ -1032,9 +1032,8 @@ fun main() {
     fmt.println("{taken} {copy} {copy.len} [{s}]")
 }
 ```
-:::
 
-:::rule string: буфер для меняющегося текста
+#### string: буфер для меняющегося текста
 `reserve(n)` подготавливает ёмкость в байтах, сохраняя текст; `clear()` убирает
 текст, сохраняя буфер. После подготовки `clear` + `push` не выделяют память,
 пока новая строка помещается. Вид, параметр без `*` и `string in arena` только читают:
@@ -1056,9 +1055,8 @@ fun main() {
     }
 }
 ```
-:::
 
-:::rule list: push, pop, get, remove, swap_remove, clear, clone, take
+#### list: push, pop, get, remove, swap_remove, clear, clone, take
 ```k run
 import "std:fmt"
 
@@ -1073,9 +1071,8 @@ fun main() {
     fmt.println("{last} {second} {first} {copy.len} {nums.len}")
 }
 ```
-:::
 
-:::rule map: get, has, remove, clear, take()
+#### map: get, has, remove, clear, take()
 ```k run
 import "std:fmt"
 
@@ -1092,9 +1089,8 @@ fun main() {
     fmt.println("{a} {known} {ages.len}")
 }
 ```
-:::
 
-:::rule set: += -= in, len
+#### set: += -= in, len
 ```k run
 import "std:fmt"
 
@@ -1112,9 +1108,8 @@ fun main() {
     fmt.println("{held.len} {held.has(Button.Fire)} {held.has(Button.Jump)}")
 }
 ```
-:::
 
-:::rule pool: add, get, has, remove, take()
+#### pool: add, get, has, remove, take()
 ```k run
 import "std:fmt"
 
@@ -1137,9 +1132,8 @@ fun main() {
     }
 }
 ```
-:::
 
-:::rule структура: clone (глубокая), take
+#### структура: clone (глубокая), take
 ```k run
 import "std:fmt"
 
@@ -1156,9 +1150,8 @@ fun main() {
     fmt.println("{backup.name} {old.enemies.len} [{l.name}] {l.enemies.len}")
 }
 ```
-:::
 
-:::rule chan: send, recv, try_recv, close
+#### chan: send, recv, try_recv, close
 ```k run
 import "std:fmt"
 
@@ -1173,9 +1166,8 @@ fun main() {
     fmt.println("{a} {b} {c}")
 }
 ```
-:::
 
-:::rule task и thread: wait, ready
+#### task и thread: wait, ready
 ```k run
 import "std:fmt"
 
@@ -1189,9 +1181,8 @@ fun main() {
     fmt.println("{h.wait()} {t.wait()}")
 }
 ```
-:::
 
-:::rule atomic: load, store, add, swap, compare_swap
+#### atomic: load, store, add, swap, compare_swap
 ```k run
 import "std:fmt"
 
@@ -1204,9 +1195,8 @@ fun main() {
     fmt.println("{old} {prev} {ok} {count.load()}")
 }
 ```
-:::
 
-:::rule arena: used, reset; текстовая ошибка — обычная строка
+#### arena: used, reset; текстовая ошибка — обычная строка
 ```k run
 import "std:fmt"
 
@@ -1222,6 +1212,3 @@ fun main() {
     fmt.println("{tiles.len} {e}")
 }
 ```
-:::
-
-:::
