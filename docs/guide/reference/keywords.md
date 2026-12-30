@@ -1,6 +1,6 @@
 ## Слова языка
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#keywords)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#keywords)
 
 | слово | где |
 |---|---|

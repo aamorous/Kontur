@@ -1,6 +1,6 @@
 ## Отладка
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#debug)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#debug)
 
 **Стек при падении.** В отладочной сборке (`kontur run`, `--debug`, `--dev`) паника и падение (переполнение стека, чужая память) показывают, кто кого звал — местами в `.k`, рекурсия — одной строкой:
 
@@ -83,6 +83,6 @@ command = "kontur"
 args = ["lsp"]
 ```
 
-**Горячая перезагрузка.** На Linux `build watch` / `build watch SOURCE` автоматически собирают и подхватывают код обычных скриптов через движок. Данные, owners, callbacks, окно и GPU остаются у host; ABI, загрузчик и layout-токены в игре писать не нужно. Изменение схемы/main/manifest/native вызывает автоматическую пересборку host. `build.hotreload` — bool dev-сборки; в обычной сборке false, и `when` удаляет dev-импорты. [Механизм, проверки и границы](https://aamorous.github.io/kontur-lang/graphics/api/core/hotreload/README.html). Отдельный `--shared` собирает библиотеку с `export fun`; её хост вызывает `kontur_module_shutdown` перед выгрузкой. Мобильные/web release-сборки остаются монолитными.
+**Горячая перезагрузка.** На Linux `build watch` / `build watch SOURCE` автоматически собирают и подхватывают код обычных скриптов через движок. Данные, owners, callbacks, окно и GPU остаются у host; ABI, загрузчик и layout-токены в игре писать не нужно. Изменение схемы/main/manifest/native вызывает автоматическую пересборку host. `build.hotreload` — bool dev-сборки; в обычной сборке false, и `when` удаляет dev-импорты. [Механизм, проверки и границы](https://aamorous.github.io/Kontur/graphics/api/core/hotreload/README.html). Отдельный `--shared` собирает библиотеку с `export fun`; её хост вызывает `kontur_module_shutdown` перед выгрузкой. Мобильные/web release-сборки остаются монолитными.
 
 Число процессов сборки выбирается автоматически: CPU affinity и Linux cgroup quota учитываются. `--jobs N` или `KONTUR_JOBS=N` задаёт бюджет; `--jobs 1` отключает параллельность. На POSIX независимые процедуры генерируют C в отдельных процессах с побайтово одинаковым результатом; native C собирается параллельно и линкуется один раз. Проверка типов пока последовательная. На Windows/browser-host генерация C остаётся последовательной; Emscripten, PGO и Objective-C сохраняют вызов своей toolchain.

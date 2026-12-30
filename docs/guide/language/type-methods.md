@@ -1,6 +1,6 @@
 ## Методы у типов
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#type-methods)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#type-methods)
 
 Через точку доступны встроенные операции `xs.push(x)`, `frame.reset()` и `m.remove(k)`. В `button.on_click()` вызывается само поле-функция. Обычную функцию `fun price(order: &Order) -> int` можно вызвать как `price(order)` или `order.price()`.
 

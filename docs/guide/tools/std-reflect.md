@@ -1,6 +1,6 @@
 ## Рефлексия при компиляции
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#std-reflect)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#std-reflect)
 
 `reflect.fields[T]()` даёт постоянный массив описаний полей структуры в порядке
 объявления. У описания есть `name`, `type_name`, `offset`, `size`, `align`.

@@ -2,9 +2,9 @@
 
 Контур — компилируемый язык для приложений, игр и серверов. Компилятор проверяет типы и владение памятью, оптимизирует промежуточное представление MIR и генерирует C. Затем Clang собирает исполняемый файл.
 
-[Открыть книгу в браузере](https://aamorous.github.io/kontur-lang/) · [Читать на GitHub](docs/doc.md) · [Как устроены исходники](docs/source.md) · [Простые примеры](examples/)
+[Открыть книгу в браузере](https://aamorous.github.io/Kontur/) · [Читать на GitHub](docs/doc.md) · [Как устроены исходники](docs/source.md) · [Простые примеры](examples/)
 
-Начните с [первой программы](https://aamorous.github.io/kontur-lang/#start) или откройте [лабиринт](https://aamorous.github.io/kontur-lang/#web-maze). Нажмите «Запустить» один раз и управляйте движением клавишами W, A, S, D или кнопками под экраном.
+Начните с [первой программы](https://aamorous.github.io/Kontur/#start) или откройте [лабиринт](https://aamorous.github.io/Kontur/#web-maze). Нажмите «Запустить» один раз и управляйте движением клавишами W, A, S, D или кнопками под экраном.
 
 ## Setup
 
@@ -13,8 +13,8 @@
 Если Clang ещё не установлен, выполните `xcode-select --install` и дождитесь завершения установки. Затем выполните из нового каталога:
 
 ```sh
-git clone https://github.com/aamorous/kontur-lang.git
-cd kontur-lang
+git clone https://github.com/aamorous/Kontur.git
+cd Kontur
 clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
 ./lang/kontur self install
 ./lang/kontur run examples/hello.k

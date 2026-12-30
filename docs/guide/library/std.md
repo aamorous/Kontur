@@ -1,13 +1,13 @@
 ## Стандартная библиотека
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#std)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#std)
 
 `fmt`, `temp`, `thread`, `json`, `embed`, `reflect` встроены в компилятор. Читаемые исходники
 обычных пакетов находятся в `std/` и включены в конец `kontur.c` (часть 16):
 компилятор носит библиотеку в себе. Основная логика файловых API, бинарных
 форматов, SHA-256, URL/glob и очередей написана на Kontur; ОС и низкоуровневые
 примитивы обслуживает C-runtime. C++ не требуется. В программу попадает только
-то, что вызвано. [Контракты новых API](https://aamorous.github.io/kontur-lang/stdlib/README.html).
+то, что вызвано. [Контракты новых API](https://aamorous.github.io/Kontur/stdlib/README.html).
 
 | пакет | что в нём |
 |---|---|
@@ -40,7 +40,7 @@
 | `std:db` | Типизированные таблицы, транзакции, индексы, запросы и бинарный файл |
 | `std:rpc` | `dial listen port accept is_open close`, обмен значениями `send recv`, вызовы `request receive decode reply reject`, готовые байты `request_bytes payload reply_bytes` и локальный вызов `local` |
 | `std:http`, `std:ws` | клиенты HTTP/WebSocket на desktop/mobile/web; серверы на POSIX |
-| `std:embed` | `embed.file("data.bin")` встраивает байты. `embed.program(project, paint)` связывает шейдеры на Контуре. `embed.shader("shaders/sprite.k", name: "paint", target: "wgsl")` собирает одну стадию. [Инструменты и ограничения](https://aamorous.github.io/kontur-lang/graphics/SHADERS.html) |
+| `std:embed` | `embed.file("data.bin")` встраивает байты. `embed.program(project, paint)` связывает шейдеры на Контуре. `embed.shader("shaders/sprite.k", name: "paint", target: "wgsl")` собирает одну стадию. [Инструменты и ограничения](https://aamorous.github.io/Kontur/graphics/SHADERS.html) |
 | `std:reflect` | постоянные `fields[T]()`, `name[T]()`, `size[T]()`, `align[T]()` |
 | `std:thread`, `std:temp`, `std:build` | потоки, память кадра, платформа |
 
@@ -224,7 +224,7 @@ sparse, GNU/PAX и base-256 отвергаются.
 По умолчанию архив/сумма данных — 64 МиБ, запись — 16 МиБ, записей — 4096,
 имя — 255 байт. `safe_name` не проверяет существующее дерево назначения:
 приложение само выбирает доверенный каталог и способ записи без перехода
-по файловым ссылкам. [Подробный контракт](https://aamorous.github.io/kontur-lang/stdlib/TAR.html).
+по файловым ссылкам. [Подробный контракт](https://aamorous.github.io/Kontur/stdlib/TAR.html).
 
 ```k run
 import "std:tar"
@@ -263,7 +263,7 @@ XML 1.1 и другие кодировки возвращают ошибку. Д
 буквально, без разрешения URI и проверки связей префиксов. Лимиты по умолчанию:
 64 МиБ входа и раскодированного текста, 2 млн узлов и атрибутов,
 глубина 256, 1 млн ссылок. Они применяются к разбору; допустимость последующих
-изменений контролирует приложение. [Полный API](https://aamorous.github.io/kontur-lang/stdlib/XML.html).
+изменений контролирует приложение. [Полный API](https://aamorous.github.io/Kontur/stdlib/XML.html).
 
 ```k run
 import "std:xml"
@@ -537,7 +537,7 @@ fun main(args: list[string]) -> void or string {
 стадий `vertex`, `fragment` и `compute`. В движке `shader.attach(mesh, fragment: paint)?`
 создаёт меш с материалом, а `model.draw(mesh)?` ставит его в очередь на отрисовку.
 Команда `kontur shader shaders/sprite.k --check` выводит диагностику и список стадий.
-[Шейдеры и встроенные типы движка](https://aamorous.github.io/kontur-lang/graphics/SHADERS.html).
+[Шейдеры и встроенные типы движка](https://aamorous.github.io/Kontur/graphics/SHADERS.html).
 
 ### strings, sort, rand
 
@@ -855,17 +855,17 @@ Windows использует WinHTTP, браузер — Fetch и WebSocket. С�
 Сервер получает кадр через `call := rpc.receive(conn)?`, выбирает операцию через
 `switch call.operation`, читает её поля с помощью `rpc.decode(call)?` и отвечает
 через `rpc.reply(call, user)?`. Схема полей и числовые коды операций находятся
-в общем пакете приложения. [Формат кадров и запуск клиента и сервера](https://aamorous.github.io/kontur-lang/reference/NETWORKING.html#rpc-поверх-tcp)
+в общем пакете приложения. [Формат кадров и запуск клиента и сервера](https://aamorous.github.io/Kontur/reference/NETWORKING.html#rpc-поверх-tcp)
 
 Для нескольких независимых запросов одной операции есть
 `users: list[protocol.User] = rpc.pipeline(conn, queries)?`. Клиент посылает
 обычные кадры подряд и получает ответы в том же порядке. Сервер может брать
 готовые вызовы через `rpc.receive_ready` и отвечать через `rpc.reply_many`.
 При ошибке конвейера после отправки запросов соединение закрывается.
-Часть запросов могла выполниться. [Лимиты и пример](https://aamorous.github.io/kontur-lang/reference/NETWORKING.html#конвейер-rpc)
+Часть запросов могла выполниться. [Лимиты и пример](https://aamorous.github.io/Kontur/reference/NETWORKING.html#конвейер-rpc)
 
 Для локальной проверки протокола без сокетов есть `rpc.local`. Он работает
-и в браузере. [Пример игры с записью результата в таблицу](https://aamorous.github.io/kontur-lang/#game-rpc-db)
+и в браузере. [Пример игры с записью результата в таблицу](https://aamorous.github.io/Kontur/#game-rpc-db)
 
 Kontur Web проверяет типы HTTP/WS-примеров, но используемый XCC/WASI
 исполнитель не содержит сетевого транспорта. При запуске он явно сообщает,
@@ -1095,7 +1095,7 @@ fun main() -> void or string {
 с другими чтениями. Запись и транзакция получают исключительный доступ.
 Если вычисление долгое, `saved := game.players.try_update(1, p -> p.score += 10)?`
 вычислит изменение вне блокировки. При конфликте вернётся `false`, и результат
-этого вызова не будет записан. [Конфликты и повтор](https://aamorous.github.io/kontur-lang/reference/DATABASE.html#concurrency)
+этого вызова не будет записан. [Конфликты и повтор](https://aamorous.github.io/Kontur/reference/DATABASE.html#concurrency)
 
 ### Игра «Маяк» с RPC и таблицей игроков
 
@@ -1234,4 +1234,4 @@ fun main() -> void or string {
 
 
 SQLite и PostgreSQL удалены из компилятора и стандартной библиотеки.
-Актуальные операции с таблицами описаны в [справочнике базы данных](https://aamorous.github.io/kontur-lang/reference/DATABASE.html).
+Актуальные операции с таблицами описаны в [справочнике базы данных](https://aamorous.github.io/Kontur/reference/DATABASE.html).

@@ -1,14 +1,14 @@
 ## Команды
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#commands)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#commands)
 
 | команда | что делает |
 |---|---|
 | `kontur run файл.k -- аргументы` | собрать через Clang и запустить с аргументами |
 | `kontur init --engine game` | создать проект с движком и настройками в `game/main.k` |
-| `kontur setup android` | подготовить SDK и NDK для [сборки APK](https://aamorous.github.io/kontur-lang/#android-build) |
+| `kontur setup android` | подготовить SDK и NDK для [сборки APK](https://aamorous.github.io/Kontur/#android-build) |
 | `kontur analyze main.k` | найти потенциально дорогие операции без запуска |
-| `kontur profile main.k` | выполнить программу и [измерить затраты](https://aamorous.github.io/kontur-lang/#speed) |
+| `kontur profile main.k` | выполнить программу и [измерить затраты](https://aamorous.github.io/Kontur/#speed) |
 | `kontur build файл.k -o игра` | программа, `-O3`; `--debug` — с отладкой, `--asan` — с AddressSanitizer, `--tsan` — с ThreadSanitizer |
 | `kontur build файл.k --os android` | под другую платформу (`--os web` — WebAssembly, `--arch arm64`) |
 | `kontur build game.k --shared --dev` | библиотека с `export fun` для движка |
@@ -32,7 +32,7 @@
 | `kontur self docs` | пересобрать книгу и проверить примеры |
 | `kontur info [файл.k]` | что видит компилятор: компиляторы C под каждую платформу, кэш; с файлом — пакеты программы, её C, что берёт из рантайма |
 
-Для нативных `run`, `build` и `test` нужен Clang. Если в `KONTUR_CC` или `CC` указан другой драйвер, передайте `--cc clang`. Полезные примеры есть в главах про [архивы](https://aamorous.github.io/kontur-lang/#archives) и [поставку компилятора](https://aamorous.github.io/kontur-lang/#distribution).
+Для нативных `run`, `build` и `test` нужен Clang. Если в `KONTUR_CC` или `CC` указан другой драйвер, передайте `--cc clang`. Полезные примеры есть в главах про [архивы](https://aamorous.github.io/Kontur/#archives) и [поставку компилятора](https://aamorous.github.io/Kontur/#distribution).
 
 Точка входа программы может объявить `fun main(args: list[string])`.
 В `args[0]` находится имя запущенной программы. Пользовательские аргументы
@@ -100,7 +100,7 @@ kontur compare game.k minimum --no-inline --branchless
 По умолчанию виден результат оптимизаций. Для сравнения добавьте `--mir`,
 для исходных позиций — `--source`. Без `--function` выводятся все функции.
 Итоговые инструкции процессора зависят от платформы и компилятора C.
-Команда [`compare`](https://aamorous.github.io/kontur-lang/toolchain/IR.html#сравнение-mir-c-и-машинного-кода) сопоставляет
+Команда [`compare`](https://aamorous.github.io/Kontur/toolchain/IR.html#сравнение-mir-c-и-машинного-кода) сопоставляет
 оба этапа MIR с телом C и дизассемблированным символом ELF. Флаг
 `--branchless` проверяет условные переходы в этом символе. Обычные
 `build` и `run` не вызывают дизассемблер.
@@ -119,7 +119,7 @@ kontur compare game.k minimum --no-inline --branchless
 функции могут собираться отдельными единицами. Для готовой программы достаточно
 `kontur build game.k`, для сборки с запуском — `kontur run game.k`.
 Поддерживаемые операции, формат и правила инвалидации описаны в
-[архитектуре IR](https://aamorous.github.io/kontur-lang/toolchain/IR.html).
+[архитектуре IR](https://aamorous.github.io/Kontur/toolchain/IR.html).
 
 ### Исходники и пути импорта
 
@@ -227,7 +227,7 @@ Web-сборка автоматически подхватывает сосед�
 параметры можно опустить, например писать `fun update(dt: f32)`.
 Для `init/update/draw/gui` поддержан результат `void or string`;
 `final/lifecycle` возвращают `void`. Старые явные списки фабрик сохранены.
-Для примера с ручной регистрацией откройте [управление через WASD](https://aamorous.github.io/kontur-lang/#player-wasd).
+Для примера с ручной регистрацией откройте [управление через WASD](https://aamorous.github.io/Kontur/#player-wasd).
 
 ### Сборка игры для Android
 
@@ -240,4 +240,4 @@ cd game
 kontur build release android
 ```
 
-Для существующей игры пропустите создание шаблона и запустите сборку из каталога с `main.k`. Новый шаблон по умолчанию собирает ARM64 и сохраняет APK в `.build/android/game.apk`. Значение `android.keystore: "@debug"` выбирает тестовый ключ. Для публикации укажите собственный ключ и сохраните его для обновлений. Подробнее о [настройках игры](https://aamorous.github.io/kontur-lang/#mobile-scene).
+Для существующей игры пропустите создание шаблона и запустите сборку из каталога с `main.k`. Новый шаблон по умолчанию собирает ARM64 и сохраняет APK в `.build/android/game.apk`. Значение `android.keystore: "@debug"` выбирает тестовый ключ. Для публикации укажите собственный ключ и сохраните его для обновлений. Подробнее о [настройках игры](https://aamorous.github.io/Kontur/#mobile-scene).

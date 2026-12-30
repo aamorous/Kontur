@@ -1,6 +1,6 @@
 ## C и unsafe
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#c)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#c)
 
 ### Заголовок как пакет
 

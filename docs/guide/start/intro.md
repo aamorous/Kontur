@@ -15,4 +15,4 @@ fun main() {
 }
 ```
 
-Начните с [первой программы](https://aamorous.github.io/kontur-lang/#start) или выберите [пример по задаче](https://aamorous.github.io/kontur-lang/#examples). Для работы с графикой есть [управление игроком](https://aamorous.github.io/kontur-lang/#player) и [шейдеры](https://aamorous.github.io/kontur-lang/#mobile-scene).
+Начните с [первой программы](https://aamorous.github.io/Kontur/#start) или выберите [пример по задаче](https://aamorous.github.io/Kontur/#examples). Для работы с графикой есть [управление игроком](https://aamorous.github.io/Kontur/#player) и [шейдеры](https://aamorous.github.io/Kontur/#mobile-scene).

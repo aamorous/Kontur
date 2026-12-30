@@ -1,6 +1,6 @@
 ## Коллекции
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#collections)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#collections)
 
 ### list
 

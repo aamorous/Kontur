@@ -1,6 +1,6 @@
 ## Разные платформы и when
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#platforms)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#platforms)
 
 `when` также знает `build.debug` и флаги сборки. Импорт для условия `when` не нужен;
 в обычном выражении нужен `import "std:build"`. Флаг без значения — `true`,

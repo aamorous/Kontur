@@ -1,6 +1,6 @@
 ## Управление
 
-[Открыть в интерактивной книге](https://aamorous.github.io/kontur-lang/#control)
+[Открыть в интерактивной книге](https://aamorous.github.io/Kontur/#control)
 
 ### if
 
@@ -153,8 +153,8 @@ fun main() {
 `strings.each_line(s)`, `each_field(s)`, `each_split(s, sep)`. Где остановились, помнит маленькая
 структура (`strings.Lines`): `for` заводит её сам. `strings.lines(s)` (и `fields`,
 `split`) — всегда список. Пока идёт цикл по кускам `s`, сама `s` не меняется (скажет
-компилятор). Свой такой итератор пишется так же ([ниже](https://aamorous.github.io/kontur-lang/#own-iterator)); так же устроен
-`regex.each(r, text)` у [regex](https://aamorous.github.io/kontur-lang/#std-regex). Редактор пишет у вызова в заголовке `for` серым
+компилятор). Свой такой итератор пишется так же ([ниже](https://aamorous.github.io/Kontur/#own-iterator)); так же устроен
+`regex.each(r, text)` у [regex](https://aamorous.github.io/Kontur/#std-regex). Редактор пишет у вызова в заголовке `for` серым
 «↻ каждый круг», а у `i` в `for i, x` — что это: номер, ключ, байт или круг.
 
 Для ручного вызова итератора его состояние создают через `strings.empty_lines()`,
