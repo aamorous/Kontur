@@ -1577,7 +1577,25 @@ struct CeFlow {
 
 @safe extern fun kc_cv_proc_problem(procedure: int) -> int
 
-fun ce_place(context, bindings, expression: int) -> int {
+// Save indices, never pointers into the old aggregate. An earlier store can
+// replace that aggregate, e.g. a, a[i] = other, x.
+struct CeIndices {
+    items: list[int]
+    cursor: int
+}
+
+fun ce_capture_indices(context, bindings, expression: int, saved: *CeIndices) {
+    kind := tc_expr_kind(expression)
+    if kind == ExprKind.Index || kind == ExprKind.Field {
+        ce_capture_indices(context, bindings, kc_tc_expr(expression, 3), *saved)
+        if kind == ExprKind.Index && kc_cv_context(context, 3) == 0 {
+            index := ce_expression(context, bindings, kc_tc_expr(expression, 4))
+            saved.items.push(index.integer)
+        }
+    }
+}
+
+fun ce_place(context, bindings, expression: int, saved: *CeIndices) -> int {
     position := kc_cv_expression_position(expression)
     if !ce_step(context, position) {
         return 0
@@ -1591,13 +1609,18 @@ fun ce_place(context, bindings, expression: int) -> int {
         return value
     }
     if kind == ExprKind.Field || kind == ExprKind.Index {
-        base := ce_place(context, bindings, kc_tc_expr(expression, 3))
+        base := ce_place(context, bindings, kc_tc_expr(expression, 3), *saved)
         if base == 0 || kc_cv_context(context, 3) != 0 {
             return 0
         }
         index := kc_tc_expr(expression, 26)
         if kind == ExprKind.Index {
-            index = ce_expression(context, bindings, kc_tc_expr(expression, 4)).integer
+            if saved.items.len == 0 {
+                index = ce_expression(context, bindings, kc_tc_expr(expression, 4)).integer
+            } else {
+                index = saved.items[saved.cursor]
+                saved.cursor += 1
+            }
         }
         value := ce_read(base)
         if index < 0 || (index as u64) >= (value.count as u64) {
@@ -1950,6 +1973,15 @@ fun ce_statement(context, bindings, statement: int) -> CeFlow {
         if values == 0 {
             return flow
         }
+        saved: CeIndices
+        if kind == StmtKind.Assign && count > 1 {
+            for index in 0..count {
+                ce_capture_indices(context, bindings, kc_task_item(2, statement, index), *saved)
+                if kc_cv_context(context, 3) != 0 {
+                    return flow
+                }
+            }
+        }
         combined: CeValue
         if tuple {
             combined = ce_expression(context, bindings, kc_task_item(1, statement, 0))
@@ -1978,7 +2010,7 @@ fun ce_statement(context, bindings, statement: int) -> CeFlow {
                 if tc_expr_kind(place) == ExprKind.Ident && ce_text_matches(place, 0, "_") {
                     continue
                 }
-                destination := ce_place(context, bindings, place)
+                destination := ce_place(context, bindings, place, *saved)
                 if destination == 0 {
                     break
                 }

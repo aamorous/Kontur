@@ -117,7 +117,10 @@ fun cp_name(kind: CpName, node: int, index: int = 0) -> string {
     case CpName.Field:
         return ci_field(node, index)
     case CpName.Variant:
-        return ci_component(tc_text(7, node, index))
+        // Keep variants distinct from kE_ helpers and user symbols. The
+        // length separates A.B_C from A_B.C without escaping underscores.
+        owner := cp_type(node)
+        return "kV{owner.len}_{owner}_{ci_component(tc_text(7, node, index))}"
     case CpName.VariantName:
         return cp_escape(tc_text(7, node, index))
     case CpName.EnumNumber, CpName.SignedNumber:

@@ -163,8 +163,52 @@ fun cp_embed(output, index: int) {
     cp_put(output, length > 0 ? ",0}};\n" : "0}};\n")
 }
 
+fun cp_stored_constant(t: int) -> bool {
+    kind := tc_kind(t)
+    return kind == TcTypeKind.Struct || kind == TcTypeKind.Array || kind == TcTypeKind.Tuple || tc_algebra(t)
+}
+
+// A constant in Kontur can still require helper calls in C. Keep this
+// distinction local to the backend, including inside aggregate literals.
+fun cp_initializer_calls(e: int) -> bool {
+    if e == 0 {
+        return false
+    }
+    if tc_half(cg_type(e)) {
+        return true
+    }
+    part switch tc_expr_kind(e) {
+    case ExprKind.Ident:
+        symbol := cg_symbol(e)
+        if symbol != 0 && cg_symbol_kind(symbol) == TcSymbolKind.Constant && cp_stored_constant(cg_type(e)) {
+            return cp_initializer_calls(ce_initializer(symbol))
+        }
+    case ExprKind.Binary:
+        left := cg_left(e)
+        t := cg_type(left)
+        if tc_string(t) || tc_algebra(t) || tc_algebra(cg_type(cg_right(e))) ||
+        tc_kind(t) == TcTypeKind.Struct || tc_kind(t) == TcTypeKind.Union ||
+        tc_kind(t) == TcTypeKind.Handle || kc_tc_type(ti_unview(t), 32) != 0 {
+            return true
+        }
+        return cp_initializer_calls(left) || cp_initializer_calls(cg_right(e))
+    case ExprKind.Unary:
+        return tc_algebra(cg_type(e)) || cp_initializer_calls(cg_left(e))
+    case ExprKind.Literal:
+        for i in 0..kc_tc_expr(e, 12) {
+            if cp_initializer_calls(cg_arg(e, i)) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
 fun cp_needs_runtime(symbol, value, type_id: int) -> bool {
-    return TcSymbolKind(kc_tc_symbol(symbol, 0)) != TcSymbolKind.Constant && (kc_gv_read(value, 3) != 0 || kc_cp_nonzero(type_id))
+    if cg_symbol_kind(symbol) == TcSymbolKind.Constant {
+        return cp_stored_constant(type_id) && cp_initializer_calls(ce_initializer(symbol))
+    }
+    return kc_gv_read(value, 3) != 0 || kc_cp_nonzero(type_id) || cp_initializer_calls(kc_tc_symbol(symbol, 20))
 }
 
 fun cp_global(output, value: int) {
@@ -179,7 +223,7 @@ fun cp_global(output, value: int) {
     } else if TcSymbolKind(kc_tc_symbol(symbol, 0)) == TcSymbolKind.Constant {
         kind := tc_kind(type_id)
         initial := cg_constant(ce_initializer(symbol), type_id)
-        if kind == TcTypeKind.Struct || kind == TcTypeKind.Array || kind == TcTypeKind.Tuple || tc_algebra(type_id) {
+        if cp_stored_constant(type_id) {
             metadata := ti_is_field(type_id) || (kind == TcTypeKind.Array && ti_is_field(kc_tc_type(type_id, 1)))
             prefix := metadata ? "const " : ""
             cp_put(output, "static {prefix}{storage} {name} = {initial};\n")

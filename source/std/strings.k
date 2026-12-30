@@ -162,7 +162,7 @@ pub fun lines(s: &string) -> list[string] {
 // --- по кусочку, без списка ---
 // for l in strings.each_line(s) — строки текста по одной, прямо в s, без списка и копий (пока идёт
 // цикл, s не меняют — скажет компилятор). Где остановились — в Lines: for заводит его сам; свой
-// (it := strings.empty_lines(), each_line(s, &it)) — чтобы продолжить с того же места. То же each_field,
+// (it := strings.empty_lines(), strings.each_line(&s, *it)) — чтобы продолжить с того же места. То же each_field,
 // each_split.
 
 // Строки s по одной (без "\n" и "\r" в конце), как lines — но без списка.
@@ -291,11 +291,14 @@ pub fun repeat(s: &string, n: int) -> string {
     return out
 }
 
-// Большими буквами: латиница и кириллица (остальное — как было).
+// Верхний регистр. Обе функции меняют ASCII, пары латиницы U+00C0..U+017E
+// и кириллицы U+0400..U+052F с одинаковой длиной UTF-8. Без локали,
+// замены нескольких букв и нормализации. Например, ß и İ остаются как есть.
 pub fun to_upper(s: &string) -> string {
     return k_strings_case(s, true)
 }
 
+// Нижний регистр для тех же пар, что и to_upper.
 pub fun to_lower(s: &string) -> string {
     return k_strings_case(s, false)
 }

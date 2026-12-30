@@ -73,13 +73,15 @@ fun cg_update(s: int, op: LexKind) {
         kc_cp_mark(cg.output, position)
         cg_line("{cp_type(t)} {old} = {place};")
     }
-    value := cg_value(v, t)
+    special := tc_algebra(t) || tc_kind(t) == TcTypeKind.Set || kc_tc_type(t, 5) != 0
+    rhs_type := special || op == LexKind.ShlAssign || op == LexKind.ShrAssign ? cg_type(v) : t
+    value := cg_value(v, rhs_type)
     cg_flush()
     if simple {
         value = cg_int_argument(v, &value)
     } else {
         cg_mark(v)
-        cg_line("{cp_type(t)} {rhs} = {value};")
+        cg_line("{cp_type(rhs_type)} {rhs} = {value};")
         value = rhs
     }
     kc_cp_mark(cg.output, position)
@@ -88,8 +90,11 @@ fun cg_update(s: int, op: LexKind) {
     }
     cg_flush()
     bin := ce_assignment_operator(op)
-    if kc_tc_type(t, 5) != 0 {
-        cg_line("{place} = {cp_type(t)}_{cg_operation(bin)}({old}, {value}, {cg_location(position)});")
+    if special {
+        a := cg_local(target, t, &old)
+        b := cg_local(v, rhs_type, &value)
+        binary := ast_expression(ExprKind.Binary, position, t)
+        cg_line("{place} = {cg_arithmetic(binary, bin, a, b)};")
         return
     }
     result := cg_int_operation(bin, t, &old, &value, position)

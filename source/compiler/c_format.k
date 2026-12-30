@@ -30,11 +30,11 @@ fun cg_plain_text(tx: &string, a: int, value: &string) -> string {
     case TcTypeKind.Error:
         return "k_text_error(&{tx}, {value})"
     case TcTypeKind.Enum:
-        return "k_text_str(&{tx}, {cp_type(t)}_name({value}))"
+        return "k_text_str(&{tx}, kE_{cp_type(t)}_name({value}))"
     case TcTypeKind.Handle:
         return "k_text_handle(&{tx}, {value})"
     case TcTypeKind.Set:
-        return "k_text_set(&{tx}, {value}, {cp_type(cg_elem(t))}_names, {kc_tc_type(cg_elem(t), 11)})"
+        return "k_text_set(&{tx}, {value}, kE_{cp_type(cg_elem(t))}_names, {kc_tc_type(cg_elem(t), 11)})"
     default:
         if kc_tc_type(t, 3) != 0 {
             name := cp_type(t)

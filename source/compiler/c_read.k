@@ -3,7 +3,7 @@ fun cg_field(e: int) -> string {
     t := cg_type(base)
     variant := kc_tc_expr(e, 15)
     if variant >= 0 {
-        return "{cp_type(cg_type(e))}_{cp_name(CpName.Variant, t, variant)}"
+        return cp_name(CpName.Variant, cg_type(e), variant)
     }
     field := kc_tc_expr(e, 26)
     if field == -2 {

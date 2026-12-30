@@ -249,6 +249,17 @@ when build.os != "web" {
             suite_report(*s, name, "")
             return
         }
+        // Emscripten's Node preload reads <program>.data relative to the
+        // working directory, both for --k-list and each isolated run.
+        caller := s.web ? kc_path_full(tc_native_text(".")) : 0
+        if s.web && !kc_cli_chdir(s.temp) {
+            cli_fatal("kontur test: не войти в {tr_text(s.temp)}")
+        }
+        defer {
+            if s.web && !kc_cli_chdir(caller) {
+                cli_fatal("kontur test: не вернуться в {tr_text(caller)}")
+            }
+        }
         list_cmd := suite_command(s, bin)
         cli_word(list_cmd, "--k-list")
         listed := cli_capture(list_cmd, s.wine ? tc_native_text("WINEDEBUG=-all ") : 0)
@@ -334,6 +345,8 @@ when build.os != "web" {
         kc_sh_fs(11, package_child(s.temp, "{bin_name}{suffix}.c"), 0)
         if s.web {
             kc_sh_fs(11, package_child(s.temp, "{bin_name}.wasm"), 0)
+            kc_sh_fs(11, package_child(s.temp, "{bin_name}.data"), 0)
+            kc_sh_fs(11, package_child(s.temp, "index.html"), 0)
         }
     }
 
@@ -349,6 +362,16 @@ when build.os != "web" {
         if s.temp == 0 {
             cli_fatal("kontur test: не удалось создать временную папку")
             return false
+        }
+        if s.web {
+            // Node and the command capture files must both stay reachable
+            // after chdir, including when TMPDIR is relative to the caller.
+            tmp := kc_cli_tmp()
+            root := kc_path_full(tmp)
+            if tr_text(root) != tr_text(tmp) {
+                kc_cli_environment(tc_native_text("TMPDIR"), root)
+            }
+            s.temp = kc_path_full(s.temp)
         }
         for i in 0..kc_native_word(fixtures, -1) {
             suite_format(*s, kc_native_word(fixtures, i))
@@ -428,9 +451,17 @@ when build.os != "web" {
             }
         }
         if dirs.len == 0 {
-            primary := tc_native_text("lang/dev/tests")
-            legacy := tc_native_text("lang/tests")
-            dirs.push(kc_path_kind(primary) == 2 ? primary : kc_path_kind(legacy) == 2 ? legacy : tc_native_text("tests/lang"))
+            for path in & {"lang/dev/tests", "lang/tests", "tests/lang"} {
+                dir := tc_native_text(path)
+                if kc_path_kind(dir) == 2 {
+                    dirs.push(dir)
+                    break
+                }
+            }
+            if dirs.len == 0 && kc_path_kind(tc_native_text("kontur.c")) == 1 &&
+            kc_path_kind(tc_native_text("dev/tests")) == 2 {
+                dirs.push(tc_native_text("dev/tests"))
+            }
         }
         suite_target(*s)
         color := cli_env("NO_COLOR").len == 0 && cli_env("TERM") != "dumb" && kc_cli_terminal(true)
@@ -441,6 +472,33 @@ when build.os != "web" {
             s.failed_label = "{esc}[38;5;174mFAIL{esc}[39m"
         }
         code := 0
+        // Source releases can omit the development suite. Run a real, bundled
+        // program without guessing which examples need input or filesystem access.
+        if dirs.len == 0 {
+            if kc_path_kind(tc_native_text("lang/kontur.c")) != 1 && kc_path_kind(tc_native_text("kontur.c")) != 1 {
+                cli_fatal("kontur test: укажите файл или папку с тестами")
+                return 1
+            }
+            source := kc_bundled_file(tc_native_text("runtime/smoke.k"))
+            folder := kc_cli_workdir(kc_cli_tmp())
+            if folder == 0 {
+                cli_fatal("kontur test: не удалось создать временную папку")
+                return 1
+            }
+            path := package_child(folder, "smoke.k")
+            defer {
+                kc_sh_fs(11, path, 0)
+                kc_cli_rmdir(folder)
+            }
+            if source == 0 || kc_sh_fs(9, path, source) == 0 {
+                cli_fatal("kontur test: не удалось подготовить встроенные тесты")
+                return 1
+            }
+            cli_write("Встроенные проверки компилятора и стандартной библиотеки (без lang/dev/tests)\n")
+            if !suite_run(*s, path) {
+                code = 1
+            }
+        }
         for path in &dirs {
             if !suite_run(*s, path) {
                 code = 1

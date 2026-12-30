@@ -216,7 +216,7 @@ fun cp_binary_encode(output, type_id: int, compact: bool, prefix: &string) {
         cp_put(output, "\t{bytes}(out, {value});\n")
     case TcTypeKind.Enum:
         if kc_tc_type(type_id, 33) != 0 {
-            cp_put(output, "\t{varint}(out, (u64){name}_index((i64)*x));\n")
+            cp_put(output, "\t{varint}(out, (u64)kE_{name}_index((i64)*x));\n")
         } else {
             cp_put(output, "\t{varint}(out, (u64)*x);\n")
         }
@@ -277,7 +277,7 @@ fun cp_binary_decode(output, type_id: int, reader: &string, compact: bool, prefi
     case TcTypeKind.String:
         cp_put(output, "\treturn {cp_binary_proc(\"read_bytes\")}(data, r, x);\n")
     case TcTypeKind.Enum:
-        cp_put(output, "\tu64 ordinal;\n\tif (!{varint}(data, r, &ordinal) || ordinal >= {kc_tc_type(type_id, 11)}) return false;\n\t*x = {name}_values[ordinal];\n\treturn true;\n")
+        cp_put(output, "\tu64 ordinal;\n\tif (!{varint}(data, r, &ordinal) || ordinal >= {kc_tc_type(type_id, 11)}) return false;\n\t*x = kE_{name}_values[ordinal];\n\treturn true;\n")
     case TcTypeKind.Set:
         cp_put(output, "\tu64 bits;\n\tif (!{varint}(data, r, &bits)) return false;\n")
         if kc_tc_type(element, 11) < 64 {

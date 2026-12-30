@@ -83,7 +83,7 @@ fun cg_convert(e, target: int) -> string {
         input := cg_expr(a)
         unsigned := cg_bool(!cg_signed(source))
         if kc_tc_type(target, 33) != 0 {
-            return "{name}_check((int64_t)({input}), {unsigned}, {cg_where(e)})"
+            return "kE_{name}_check((int64_t)({input}), {unsigned}, {cg_where(e)})"
         }
         return "(({name})k_check_enum((int64_t)({input}), {kc_tc_type(target, 11)}, \"{tc_name(target)}\", {unsigned}, {cg_where(e)}))"
     }

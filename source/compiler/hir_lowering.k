@@ -1311,6 +1311,14 @@
         restricted, bound, reference, borrowed, arena, result_switch, on_error, gives, mutable_value: bool
     }
 
+    fun typed_hir_assignment_rhs(h: *TypedHir, value: int, target: SsaType, token: LexKind) -> int {
+        // A shift count has its own integer width, just as in a binary shift.
+        if token == LexKind.ShlAssign || token == LexKind.ShrAssign {
+            return typed_hir_expr(*h, value)
+        }
+        return typed_hir_expected(*h, value, target)
+    }
+
     fun typed_hir_compound(token: LexKind) -> LexKind {
         part switch token {
         case LexKind.PlusAssign:
@@ -1505,7 +1513,7 @@
             return
         }
         start := h.nodes.len
-        item := typed_hir_expected(*h, value, target.type)
+        item := typed_hir_assignment_rhs(*h, value, target.type, token)
         if indexed {
             for i in start..h.nodes.len {
                 part switch h.nodes[i].value.op {
@@ -1604,7 +1612,7 @@
                 node.op = SsaOp.Map_Set
                 node.a = typed_hir_read(*h, place, lhs.left)
                 node.b = typed_hir_expected(*h, lhs.right, ssa_map_key(h.places[place].value.type))
-                node.c = typed_hir_expected(*h, value, lhs.type)
+                node.c = typed_hir_assignment_rhs(*h, value, lhs.type, token)
             }
             return
         }
@@ -1709,7 +1717,7 @@
             return
         }
         target_type := pointee != Ssa_No_Type ? pointee : type_id
-        node.b = typed_hir_expected(*h, value, target_type)
+        node.b = typed_hir_assignment_rhs(*h, value, target_type, token)
         if token != LexKind.Assign {
             op := typed_hir_compound(token)
             if op == LexKind.EOF {

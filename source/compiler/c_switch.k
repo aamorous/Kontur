@@ -138,7 +138,7 @@ fun cg_case_value(pattern, t: int, text, sequenced: bool) -> string {
     }
     variant := kc_tc_expr(pattern, 15)
     if variant >= 0 && tc_expr_kind(pattern) == ExprKind.Ident {
-        return "{cp_type(t)}_{cp_name(CpName.Variant, t, variant)}"
+        return cp_name(CpName.Variant, t, variant)
     }
     return sequenced ? cg_single(pattern, t) : cg_expr(pattern)
 }

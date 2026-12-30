@@ -41,7 +41,7 @@ fun self_resources(raw: &string, browser: bool) -> string {
             name := &line[8..]
             web_runtime = browser && name == "runtime/k.h"
             emit = sh_starts(name, "runtime/") || sh_starts(name, "std/") || name == "vendor/xz/decoder.c"
-            if browser && (name == "runtime/client_windows.h" || name == "runtime/profile.h" ||
+            if browser && (name == "runtime/client_windows.h" || name == "runtime/profile.h" || name == "runtime/smoke.k" ||
                 name == "runtime/kontur_gdb.py") {
                 emit = false
             }

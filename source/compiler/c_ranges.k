@@ -258,7 +258,7 @@ fun cg_range(s: int) {
         i := cg_fresh("e")
         cg_line("for (int {i} = 0; {i} < {kc_tc_type(enum_type, 11)}; {i}++) {{")
         if !cg_ignored(val) {
-            cg_line("\t{cp_type(enum_type)} {cg_name(val)} = {cp_type(enum_type)}_values[{i}];")
+            cg_line("\t{cp_type(enum_type)} {cg_name(val)} = kE_{cp_type(enum_type)}_values[{i}];")
         }
     } else if kc_sc_iteration_info(s, 11) != 0 || !cg_string_parts(s, it, val) {
         if calls {

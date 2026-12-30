@@ -192,7 +192,7 @@ fun cg_ident(e: int) -> string {
     t := cg_type(e)
     variant := kc_tc_expr(e, 15)
     if variant >= 0 && tc_kind(t) == TcTypeKind.Enum {
-        return "{cp_type(t)}_{cp_name(CpName.Variant, t, variant)}"
+        return cp_name(CpName.Variant, t, variant)
     }
     symbol := cg_symbol(e)
     if symbol == 0 {

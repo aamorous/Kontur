@@ -6,7 +6,7 @@ fun cp_enum(output, type_id: int) {
         cp_put(output, "typedef {cp_type(base)} {name};\n")
         for i in 0..count {
             variant := cp_name(CpName.Variant, type_id, i)
-            cp_put(output, "#define {name}_{variant} {cp_name(CpName.EnumNumber, type_id, i)}\n")
+            cp_put(output, "#define {variant} {cp_name(CpName.EnumNumber, type_id, i)}\n")
         }
     } else {
         cp_put(output, "typedef enum {{")
@@ -15,18 +15,18 @@ fun cp_enum(output, type_id: int) {
                 cp_put(output, ",")
             }
             variant := cp_name(CpName.Variant, type_id, i)
-            cp_put(output, " {name}_{variant} = {kc_tc_item(7, type_id, i)}")
+            cp_put(output, " {variant} = {kc_tc_item(7, type_id, i)}")
         }
         cp_put(output, " }} {name};\n")
     }
-    cp_put(output, "static K_UNUSED const k_str {name}_names[] = {{")
+    cp_put(output, "static K_UNUSED const k_str kE_{name}_names[] = {{")
     for i in 0..count {
         if i != 0 {
             cp_put(output, ", ")
         }
         cp_put(output, "K_STR_INIT(\"{cp_name(CpName.VariantName, type_id, i)}\")")
     }
-    cp_put(output, "}};\nstatic K_UNUSED const {name} {name}_values[] = {{")
+    cp_put(output, "}};\nstatic K_UNUSED const {name} kE_{name}_values[] = {{")
     for i in 0..count {
         if i != 0 {
             cp_put(output, ", ")
@@ -35,19 +35,19 @@ fun cp_enum(output, type_id: int) {
     }
     cp_put(output, "}};\n")
     if kc_tc_type(type_id, 33) != 0 {
-        cp_put(output, "static inline K_UNUSED int {name}_index(int64_t v) {{\n\tswitch (v) {{\n")
+        cp_put(output, "static inline K_UNUSED int kE_{name}_index(int64_t v) {{\n\tswitch (v) {{\n")
         for i in 0..count {
             cp_put(output, "\tcase {cp_name(CpName.SignedNumber, type_id, i)}: return {i};\n")
         }
         cp_put(output, "\t}}\n\treturn -1;\n}}\n")
-        cp_put(output, "static inline K_UNUSED k_str {name}_name({name} v) {{\n\tint i = {name}_index((int64_t)v);\n\tif (i >= 0) return {name}_names[i];\n\treturn K_STR(\"?\");\n}}\n")
+        cp_put(output, "static inline K_UNUSED k_str kE_{name}_name({name} v) {{\n\tint i = kE_{name}_index((int64_t)v);\n\tif (i >= 0) return kE_{name}_names[i];\n\treturn K_STR(\"?\");\n}}\n")
         label := cp_name(CpName.Escaped, tc_native_text(tc_name(type_id)))
         // Signed negatives and the upper half of u64 have identical bits.
         // Resolve their sign before matching the declared variant numbers.
         mismatch := cg_signed(type_id) ? "is_unsigned" : "!is_unsigned"
-        cp_put(output, "static inline K_UNUSED {name} {name}_check(int64_t v, bool is_unsigned, const char *where) {{\n\tif ((v < 0 && {mismatch}) || {name}_index(v) < 0) k_enum_panic(where, v, -1, \"{label}\", is_unsigned);\n\treturn ({name})v;\n}}\n")
+        cp_put(output, "static inline K_UNUSED {name} kE_{name}_check(int64_t v, bool is_unsigned, const char *where) {{\n\tif ((v < 0 && {mismatch}) || kE_{name}_index(v) < 0) k_enum_panic(where, v, -1, \"{label}\", is_unsigned);\n\treturn ({name})v;\n}}\n")
     } else {
-        cp_put(output, "static inline K_UNUSED k_str {name}_name({name} v) {{\n\tif ((unsigned)v < {count}) return {name}_names[v];\n\treturn K_STR(\"?\");\n}}\n")
+        cp_put(output, "static inline K_UNUSED k_str kE_{name}_name({name} v) {{\n\tif ((unsigned)v < {count}) return kE_{name}_names[v];\n\treturn K_STR(\"?\");\n}}\n")
     }
 }
 
@@ -147,11 +147,11 @@ fun cp_enum_parse(output, type_id, element: int) {
     for mode in 0..3 {
         suffix := mode == 0 ? "s" : mode == 1 ? "i" : "u"
         input := mode == 0 ? "k_str" : mode == 1 ? "i64" : "u64"
-        cp_put(output, "static inline K_UNUSED {name} {tag}_parse_{suffix}({input} x) {{")
+        cp_put(output, "static inline K_UNUSED {name} kE_{tag}_parse_{suffix}({input} x) {{")
         for index in 0..kc_tc_type(element, 11) {
             number := cp_name(CpName.EnumNumber, element, index)
             if mode == 0 {
-                cp_put(output, "if (k_str_eq(x, {tag}_names[{index}])) return ({name}){{.value = {number}, .ok = true}};")
+                cp_put(output, "if (k_str_eq(x, kE_{tag}_names[{index}])) return ({name}){{.value = {number}, .ok = true}};")
             } else if mode == 1 || !signed || kc_tc_item(7, element, index) >= 0 {
                 guard := mode == 1 && !signed ? "x >= 0 && " : ""
                 cp_put(output, "if ({guard}x == ({input}){number}) return ({name}){{.value = {number}, .ok = true}};")

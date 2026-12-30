@@ -9630,7 +9630,27 @@ static K_UNUSED k_int k_strings_ascii_end(k_str text, k_int at) {
     return at + i;
 }
 
-// Latin ASCII and Russian case pairs have the same UTF-8 byte count.
+// One-to-one Latin and Cyrillic pairs encoded in two UTF-8 bytes.
+static inline K_UNUSED unsigned k_case_pair(unsigned r, bool upper) {
+    if ((r >= 0xc0 && r <= 0xfe && (r & ~32u) != 0xd7 && r != 0xdf) ||
+        (r >= 0x410 && r <= 0x44f)) {
+        unsigned base = r >= 0x410 ? 0x410 : 0xc0;
+        return base + ((r - base) & 31) + (upper ? 0 : 32);
+    }
+    if ((r >= 0x400 && r <= 0x40f) || (r >= 0x450 && r <= 0x45f))
+        return (upper ? 0x400 : 0x450) + (r & 15);
+    if (r == 0xff || r == 0x178) return upper ? 0x178 : 0xff;
+    if (r == 0x4c0 || r == 0x4cf) return upper ? 0x4c0 : 0x4cf;
+    if ((r >= 0x100 && r <= 0x12f) || (r >= 0x132 && r <= 0x137) ||
+        (r >= 0x14a && r <= 0x177) || (r >= 0x460 && r <= 0x481) ||
+        (r >= 0x48a && r <= 0x4bf) || (r >= 0x4d0 && r <= 0x52f))
+        return (r & ~1u) + !upper;
+    if ((r >= 0x139 && r <= 0x148) || (r >= 0x179 && r <= 0x17e) ||
+        (r >= 0x4c1 && r <= 0x4ce))
+        return ((r - 1) & ~1u) + 1 + !upper;
+    return r;
+}
+
 // Unmatched and truncated byte sequences pass through unchanged.
 static inline K_UNUSED k_String k_strings_case(k_str s, bool upper) {
     k_String out = {0};
@@ -9640,20 +9660,10 @@ static inline K_UNUSED k_String k_strings_case(k_str s, bool upper) {
         u8 b = s.ptr[i];
         if (b < 128) {
             out.ptr[i] = (unsigned)(b - first) < 26 ? b ^ 32 : b;
-        } else if ((b == 0xd0 || (upper && b == 0xd1)) && i + 1 < s.len) {
-            u8 c = s.ptr[i + 1];
-            if (b == 0xd0 && (unsigned)(c - (upper ? 0xb0 : 0x90)) < 16) { // А..П
-                out.ptr[i] = 0xd0;
-                out.ptr[++i] = c ^ 0x20;
-            } else if (b == (upper ? 0xd1 : 0xd0) && (unsigned)(c - (upper ? 0x80 : 0xa0)) < 16) { // Р..Я
-                out.ptr[i] = b ^ 1;
-                out.ptr[++i] = c ^ 0x20;
-            } else if (b == (upper ? 0xd1 : 0xd0) && c == (upper ? 0x91 : 0x81)) { // Ё
-                out.ptr[i] = b ^ 1;
-                out.ptr[++i] = c ^ 0x10;
-            } else {
-                out.ptr[i] = b;
-            }
+        } else if (b >= 0xc3 && b <= 0xd4 && i + 1 < s.len && (s.ptr[i + 1] & 0xc0) == 0x80) {
+            unsigned r = k_case_pair(((b & 31u) << 6) | (s.ptr[i + 1] & 63u), upper);
+            out.ptr[i] = (u8)(0xc0 | (r >> 6));
+            out.ptr[++i] = (u8)(0x80 | (r & 63));
         } else {
             out.ptr[i] = b;
         }

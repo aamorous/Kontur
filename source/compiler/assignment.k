@@ -71,12 +71,8 @@ fun kc_check_assign(statement: int) {
             if actual != type_id {
                 vm_error(position, "{op_text}: получится {tc_name(actual)}, а здесь {tc_name(type_id)}")
             }
-            if kc_tc_type(type_id, 5) != 0 {
-                kc_da_value(statement, 0, kc_tc_expr(binary, 4))
-                return
-            }
-            kc_da_value(statement, 0, binary)
-            kc_sc_statement_set(statement, 30, int(LexKind.Assign))
+            // Keep the checked RHS, but never execute the cloned LHS.
+            kc_da_value(statement, 0, kc_tc_expr(binary, 4))
             return
         }
         if operation == LexKind.ShlAssign || operation == LexKind.ShrAssign {
@@ -95,7 +91,10 @@ fun kc_check_assign(statement: int) {
             return
         }
         wrapping := operation == LexKind.PlusWrapAssign || operation == LexKind.MinusWrapAssign || operation == LexKind.StarWrapAssign
-        if wrapping && !tc_integer(type_id) {
+        if (operation == LexKind.PercentAssign || operation == LexKind.AmpAssign ||
+            operation == LexKind.PipeAssign || operation == LexKind.CaretAssign) && !tc_integer(type_id) {
+            vm_error(position, "эта операция — для целых, а здесь {tc_name(type_id)}")
+        } else if wrapping && !tc_integer(type_id) {
             hint := tc_numeric(type_id) ? " (у дробных переполнения нет: просто +=, -=, *=)" : ""
             vm_error(position, "{op_text} — по кругу, для целых, а здесь {tc_name(type_id)}{hint}")
         } else if !tc_numeric(type_id) {

@@ -243,11 +243,13 @@ pub fun max[T](a: &T, b: &T) -> T {
 }
 
 pub fun abs[T](x: &T) -> T {
-    return x < 0 ? -x : x
+    // Унарный минус расширяет f16 до f32.
+    return x < 0 ? T(-x) : x
 }
 
 pub fun sign[T](x: &T) -> T {
-    return x > 0 ? 1 : x < 0 ? -1 : 0
+    // Отрицательная ветка недостижима для беззнаковых T.
+    return x > 0 ? 1 : x < 0 ? T(-int(1)) : 0
 }
 
 pub fun clamp[T](x: &T, lo: &T, hi: &T) -> T {
@@ -256,6 +258,12 @@ pub fun clamp[T](x: &T, lo: &T, hi: &T) -> T {
 
 // От a к b: t = 0 — a, t = 1 — b, 0.5 — посередине.
 pub fun lerp[T](a: &T, b: &T, t: &T) -> T {
+    if t == 0 {
+        return a
+    }
+    if t == 1 {
+        return b
+    }
     return a + (b - a) * t
 }
 
@@ -336,12 +344,28 @@ pub fun move_toward(from: f32, to: f32, step: f32) -> f32 {
 // В [lo, hi), по кругу: wrap(370, 0, 360) = 10, wrap(-1, 0, 360) = 359.
 pub fun wrap(x: f64, lo: f64, hi: f64) -> f64 {
     r := hi - lo
-    return r == 0 ? lo : x - r * c_floor((x - lo) / r)
+    if r == 0 || x == hi {
+        return lo
+    }
+    if x >= lo && x < hi {
+        return x
+    }
+    value := x - r * c_floor((x - lo) / r)
+    // Округление может дать ровно hi. Эта граница принадлежит следующему периоду.
+    return r > 0 && (value >= hi || value < lo) ? lo : value
 }
 
 pub fun wrap(x: f32, lo: f32, hi: f32) -> f32 {
     r := hi - lo
-    return r == 0 ? lo : x - r * floorf((x - lo) / r)
+    if r == 0 || x == hi {
+        return lo
+    }
+    if x >= lo && x < hi {
+        return x
+    }
+    value := x - r * floorf((x - lo) / r)
+    // Округление может дать ровно hi. Эта граница принадлежит следующему периоду.
+    return r > 0 && (value >= hi || value < lo) ? lo : value
 }
 
 // Кратчайший поворот от угла a к b (радианы, -PI..PI): angle_diff(0.1, 6.2) < 0.
@@ -375,14 +399,18 @@ pub fun approx(a: f32, b: f32, eps: f32) -> bool {
 
 // Наибольший общий делитель и наименьшее общее кратное (у нулей — 0).
 pub fun gcd(a: int, b: int) -> int {
-    x := abs(a)
-    y := abs(b)
+    // Модуль минимального int может не поместиться, хотя сам НОД представим.
+    x := a
+    y := b
     for y != 0 {
+        if y == -1 || y == 1 {
+            return 1
+        }
         t := x % y
         x = y
         y = t
     }
-    return x
+    return abs(x)
 }
 
 pub fun lcm(a: int, b: int) -> int {
@@ -401,7 +429,8 @@ pub fun floor_mod(a: int, b: int) -> int {
     return (r != 0 && (r < 0) != (b < 0)) ? r + b : r
 }
 
-// Целая степень: ipow(3, 4) = 81 (n >= 0; переполнение — паника, как у *).
+// Целая степень: ipow(3, 4) = 81 (n >= 0). Как у целочисленного *,
+// при переполнении в debug возникает паника, в release остаются младшие 64 бита.
 pub fun ipow(x: int, n: int) -> int {
     r := 1
     b := x
@@ -424,10 +453,11 @@ pub fun isqrt(n: int) -> int {
         return n < 0 ? 0 : n
     }
     x := int(c_sqrt(f64(n)))
-    for x * x > n {
+    // Проверяем через деление: квадрат следующего числа может не поместиться.
+    for x > n / x {
         x -= 1
     }
-    for (x + 1) * (x + 1) <= n {
+    for x + 1 <= n / (x + 1) {
         x += 1
     }
     return x
@@ -699,14 +729,32 @@ pub fun clamp(v: &vec4, lo: &vec4, hi: &vec4) -> vec4 {
 
 // От a к b: t = 0 — a, t = 1 — b.
 pub fun lerp(a: &vec2, b: &vec2, t: f32) -> vec2 {
+    if t == 0 {
+        return a
+    }
+    if t == 1 {
+        return b
+    }
     return a + (b - a) * t
 }
 
 pub fun lerp(a: &vec3, b: &vec3, t: f32) -> vec3 {
+    if t == 0 {
+        return a
+    }
+    if t == 1 {
+        return b
+    }
     return a + (b - a) * t
 }
 
 pub fun lerp(a: &vec4, b: &vec4, t: f32) -> vec4 {
+    if t == 0 {
+        return a
+    }
+    if t == 1 {
+        return b
+    }
     return a + (b - a) * t
 }
 

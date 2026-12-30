@@ -49,9 +49,9 @@ fun cp_json_encode(output, type_id: int) {
         case TcTypeKind.Str:
             cp_put(output, "\tk_json_put_str(t, *x);\n")
         case TcTypeKind.Enum:
-            cp_put(output, "\tk_json_put_str(t, {name}_name(*x));\n")
+            cp_put(output, "\tk_json_put_str(t, kE_{name}_name(*x));\n")
         case TcTypeKind.Set:
-            cp_put(output, "\tk_text_put(t, \"[\", 1);\n\tbool first = true;\n\tfor (int i = 0; i < {kc_tc_type(element, 11)}; i++) {{\n\t\tif (!((*x >> i) & 1)) continue;\n\t\tif (!first) k_text_put(t, \",\", 1);\n\t\tfirst = false;\n\t\tk_json_put_str(t, {cp_type(element)}_names[i]);\n\t}}\n\tk_text_put(t, \"]\", 1);\n")
+            cp_put(output, "\tk_text_put(t, \"[\", 1);\n\tbool first = true;\n\tfor (int i = 0; i < {kc_tc_type(element, 11)}; i++) {{\n\t\tif (!((*x >> i) & 1)) continue;\n\t\tif (!first) k_text_put(t, \",\", 1);\n\t\tfirst = false;\n\t\tk_json_put_str(t, kE_{cp_type(element)}_names[i]);\n\t}}\n\tk_text_put(t, \"]\", 1);\n")
         case TcTypeKind.Struct:
             cp_put(output, "\tk_text_put(t, \"{{\", 1);\n\tbool first = true;\n\t(void)first;\n")
             for i in 0..kc_tc_type(type_id, 23) {
@@ -143,7 +143,7 @@ fun cp_json_decode(output, type_id: int) {
             cp_put(output, "\treturn k_json_string(j, x);\n")
         case TcTypeKind.Set:
             cp_put(output, "\tif (!k_json_expect(j, '[')) return false;\n\t*x = 0;\n\tif (k_json_is(j, ']')) return true;\n\tfor (;;) {{\n\t\tk_String s = {{0}};\n\t\tk_json_ws(j);\n\t\tconst u8 *at = j->p;\n\t\tif (!k_json_key(j, &s)) return false;\n\t\tint found = -1;\n")
-            cp_put(output, "\t\tfor (int i = 0; i < {kc_tc_type(element, 11)}; i++) if (k_str_eq(k_String_view(s), {cp_type(element)}_names[i])) found = i;\n\t\tk_String_drop(&s);\n")
+            cp_put(output, "\t\tfor (int i = 0; i < {kc_tc_type(element, 11)}; i++) if (k_str_eq(k_String_view(s), kE_{cp_type(element)}_names[i])) found = i;\n\t\tk_String_drop(&s);\n")
             cp_put(output, "\t\tif (found < 0) {{\n\t\t\tj->p = at;\n\t\t\tk_json_fail(j, \"у {cp_escape(tc_text(3, element))} нет такого значения\");\n\t\t\treturn false;\n\t\t}}\n\t\t*x |= (u64)1 << found;\n\t\tif (k_json_is(j, ',')) continue;\n\t\treturn k_json_expect(j, ']');\n\t}}\n")
         case TcTypeKind.Enum:
             names: string
@@ -154,7 +154,7 @@ fun cp_json_decode(output, type_id: int) {
                 names.push(tc_text(7, type_id, i))
             }
             cp_put(output, "\tk_String s = {{0}};\n\tk_json_ws(j);\n\tconst u8 *at = j->p;\n\tif (!k_json_key(j, &s)) return false;\n")
-            cp_put(output, "\tfor (int i = 0; i < {kc_tc_type(type_id, 11)}; i++) {{\n\t\tif (k_str_eq(k_String_view(s), {name}_names[i])) {{\n\t\t\t*x = {name}_values[i];\n\t\t\tk_String_drop(&s);\n\t\t\treturn true;\n\t\t}}\n\t}}\n")
+            cp_put(output, "\tfor (int i = 0; i < {kc_tc_type(type_id, 11)}; i++) {{\n\t\tif (k_str_eq(k_String_view(s), kE_{name}_names[i])) {{\n\t\t\t*x = kE_{name}_values[i];\n\t\t\tk_String_drop(&s);\n\t\t\treturn true;\n\t\t}}\n\t}}\n")
             cp_put(output, "\tk_String_drop(&s);\n\tj->p = at;\n\tk_json_fail(j, \"у {cp_escape(tc_text(3, type_id))} нет такого значения (есть {cp_escape(&names)})\");\n\treturn false;\n")
         case TcTypeKind.Struct:
             cp_put(output, "\tif (!k_json_expect(j, '{{')) return false;\n")

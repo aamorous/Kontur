@@ -75,9 +75,9 @@ fun cp_print_value(output, type_id, owner: int) {
         case TcTypeKind.Error:
             cp_put(output, "\tif (!x->set) {{\n\t\tk_text_put(t, \"nil\", 3);\n\t\treturn;\n\t}}\n\tk_text_put(t, \"err(\", 4);\n\tk_debug_str(t, k_String_view(x->msg));\n\tk_text_put(t, \")\", 1);\n")
         case TcTypeKind.Enum:
-            cp_put(output, "\tk_text_str(t, {name}_name(*x));\n")
+            cp_put(output, "\tk_text_str(t, kE_{name}_name(*x));\n")
         case TcTypeKind.Set:
-            cp_put(output, "\tk_text_set(t, *x, {cp_type(element)}_names, {kc_tc_type(element, 11)});\n")
+            cp_put(output, "\tk_text_set(t, *x, kE_{cp_type(element)}_names, {kc_tc_type(element, 11)});\n")
         case TcTypeKind.Handle:
             cp_put(output, "\tk_text_handle(t, *x);\n")
         case TcTypeKind.Struct, TcTypeKind.Tuple:

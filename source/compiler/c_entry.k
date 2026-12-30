@@ -7,7 +7,7 @@
 fun cp_init_value(value, symbol, t: int) {
     s := kc_gv_read(value, 4)
     scope := s != 0 ? cg_temps(s) : 0
-    expr := kc_tc_symbol(symbol, 20)
+    expr := cg_symbol_kind(symbol) == TcSymbolKind.Constant ? ce_initializer(symbol) : kc_tc_symbol(symbol, 20)
     x: string
     if expr != 0 {
         x = cg_value(expr, t)
@@ -45,6 +45,18 @@ fun cp_global_lifetime(output: int) {
     }
     cg_begin(output, 0, false, false)
     scope := cg_scope(false)
+    // Materialize constant aggregates in dependency order before any
+    // mutable initializer (including calls that read those constants).
+    for i in 0..cp_count(CpTable.Globals) {
+        value := cp_item(CpTable.Globals, i)
+        symbol := kc_gv_read(value, 1)
+        if cg_symbol_kind(symbol) == TcSymbolKind.Constant && kc_sp_package(kc_sp_decl(value, 6), 1) == 0 {
+            t := kc_tc_symbol(symbol, 1)
+            if cp_needs_runtime(symbol, value, t) {
+                cp_init_value(value, symbol, t)
+            }
+        }
+    }
     for i in 0..count {
         value := cp_item(CpTable.Values, i)
         if kc_sp_package(kc_sp_decl(value, 6), 1) != 0 {
@@ -52,6 +64,9 @@ fun cp_global_lifetime(output: int) {
         }
         symbol := kc_gv_read(value, 1)
         type_id := kc_tc_symbol(symbol, 1)
+        if cg_symbol_kind(symbol) == TcSymbolKind.Constant {
+            continue
+        }
         if (kc_tc_type(type_id, 12) != 0 && kc_tc_symbol(symbol, 20) != 0) || cp_needs_runtime(symbol, value, type_id) {
             cp_init_value(value, symbol, type_id)
         }

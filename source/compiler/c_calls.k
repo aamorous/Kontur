@@ -100,7 +100,7 @@ fun cg_call(e: int, owned: bool) -> string {
         source := cg_type(a)
         prefix := tc_string(source) ? "s" : cg_signed(source) ? "i" : "u"
         value := tc_string(source) ? cg_view(a) : cg_expr(a)
-        return "{cp_type(kc_tc_expr(e, 24))}_parse_{prefix}({value})"
+        return "kE_{cp_type(kc_tc_expr(e, 24))}_parse_{prefix}({value})"
     case CallKind.Convert:
         return cg_convert(e, t)
     case CallKind.Print, CallKind.TempFormat, CallKind.ErrorNew:
