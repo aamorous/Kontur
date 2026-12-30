@@ -1,17 +1,17 @@
     // C emission consumes verified MIR. Runtime names and calling conventions
     // are supplied by the native target adapter.
     enum CName {
-        Type,
-        Element,
-        Clone,
-        Move,
-        Drop,
-        Push,
-        Reserve,
-        Clear,
-        Target,
-        Where,
-        Path,
+        Type
+        Element
+        Clone
+        Move
+        Drop
+        Push
+        Reserve
+        Clear
+        Target
+        Where
+        Path
         Spelling
     }
 
@@ -585,9 +585,9 @@
     }
 
     enum CJoin {
-        Single,
-        All,
-        Any,
+        Single
+        All
+        Any
     }
 
     struct CChoice {

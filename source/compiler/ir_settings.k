@@ -1,7 +1,7 @@
 enum IrStage {
-    None,
-    Hir,
-    Mir,
+    None
+    Hir
+    Mir
     Optimized
 }
 

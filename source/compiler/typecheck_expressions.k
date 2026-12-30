@@ -1,46 +1,46 @@
 enum TcTypeKind {
-    Void,
-    Bool,
-    Int,
-    Float,
-    Str,
-    String,
-    Struct,
-    Enum,
-    List,
-    Array,
-    Tuple,
-    Result,
-    Error,
-    Option,
-    Pointer,
-    View,
-    Box,
-    Procedure,
-    Union,
-    Thread,
-    Channel,
-    Map,
-    Pool,
-    Handle,
-    Set,
-    Mutex,
-    Atomic,
-    Shared,
-    Future,
+    Void
+    Bool
+    Int
+    Float
+    Str
+    String
+    Struct
+    Enum
+    List
+    Array
+    Tuple
+    Result
+    Error
+    Option
+    Pointer
+    View
+    Box
+    Procedure
+    Union
+    Thread
+    Channel
+    Map
+    Pool
+    Handle
+    Set
+    Mutex
+    Atomic
+    Shared
+    Future
     Arena
 }
 
 export fun kc_type_limit() -> int = int(TcTypeKind.Arena)
 
 enum TcSymbolKind {
-    Variable,
-    Parameter,
-    Global,
-    Constant,
-    Procedure,
-    Type,
-    Module,
+    Variable
+    Parameter
+    Global
+    Constant
+    Procedure
+    Type
+    Module
     Package
 }
 

@@ -11,19 +11,19 @@
     }
 
     enum IrProcField {
-        Binding,
-        Key,
-        Region,
-        Callees,
-        Callee,
-        PlanHit,
-        ViewResult,
-        Runtime,
-        Layouts,
-        Layout,
-        ValueCode,
-        LayoutBuffer,
-        Loops,
+        Binding
+        Key
+        Region
+        Callees
+        Callee
+        PlanHit
+        ViewResult
+        Runtime
+        Layouts
+        Layout
+        ValueCode
+        LayoutBuffer
+        Loops
         Proof
     }
 

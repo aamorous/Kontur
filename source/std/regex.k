@@ -217,16 +217,16 @@ pub fun escape(s: &string) -> string {
 // --- как это сделано ---------------------------------------------------------------------
 
 enum Op {
-    Char,
-    Any,
-    Set,
-    Split,
-    Jump,
-    Save,
-    Done,
-    Begin,
-    End,
-    Word,
+    Char
+    Any
+    Set
+    Split
+    Jump
+    Save
+    Done
+    Begin
+    End
+    Word
     NotWord
 }
 
@@ -283,13 +283,13 @@ struct Grp {
 }
 
 union Node {
-    Lit,
-    Dot,
-    Cls,
-    Mark,
-    Seq,
-    Alt,
-    Rep,
+    Lit
+    Dot
+    Cls
+    Mark
+    Seq
+    Alt
+    Rep
     Grp
 }
 

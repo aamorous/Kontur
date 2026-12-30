@@ -53,8 +53,8 @@ fun source_options(owner, file: int) {
 @safe extern fun kc_native_input(owner, kind, path: int)
 
 enum NativeInput {
-    Header,
-    CppHeader,
+    Header
+    CppHeader
     Link
 }
 

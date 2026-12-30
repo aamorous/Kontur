@@ -5,8 +5,8 @@ package args
 import "std:strings"
 
 pub enum Kind {
-    Bool,
-    String,
+    Bool
+    String
     Int
 }
 

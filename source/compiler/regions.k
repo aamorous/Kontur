@@ -3,79 +3,79 @@
     // Instructions and operands live in flat buffers. A block's linked chain can
     // skip over an intervening nested scope, defer action or parallel region.
     enum RegionOp {
-        Source,
-        Parameter,
-        Load,
-        Resolve,
-        Move,
-        Place,
-        PlaceIndex,
-        PlaceField,
-        IndexChecked,
-        Index,
-        Foreign,
-        Intrinsic,
-        Integer,
-        Boolean,
-        Argument,
-        Has,
-        Payload,
-        ErrorDrop,
-        Failure,
-        IsError,
-        TempOpen,
-        TempDrop,
-        Drop,
-        GroupBegin,
-        GroupWait,
-        Unlock,
-        BindPayload,
-        Fork,
-        Chunk,
-        Join,
-        Iterate,
-        Next,
-        Schedule,
-        Poll,
-        BindItem,
-        Select,
-        Send,
-        Receive,
-        BindCase,
-        Match,
-        Lower,
-        UpperInclusive,
-        UpperExclusive,
-        DeferRegister,
-        OnErrorRegister,
-        DeferRun,
-        OnErrorRun,
+        Source
+        Parameter
+        Load
+        Resolve
+        Move
+        Place
+        PlaceIndex
+        PlaceField
+        IndexChecked
+        Index
+        Foreign
+        Intrinsic
+        Integer
+        Boolean
+        Argument
+        Has
+        Payload
+        ErrorDrop
+        Failure
+        IsError
+        TempOpen
+        TempDrop
+        Drop
+        GroupBegin
+        GroupWait
+        Unlock
+        BindPayload
+        Fork
+        Chunk
+        Join
+        Iterate
+        Next
+        Schedule
+        Poll
+        BindItem
+        Select
+        Send
+        Receive
+        BindCase
+        Match
+        Lower
+        UpperInclusive
+        UpperExclusive
+        DeferRegister
+        OnErrorRegister
+        DeferRun
+        OnErrorRun
         Return
     }
 
     enum RegionRole {
-        Left,
-        Right,
-        Condition,
-        Context,
-        Handler,
-        Expression,
-        Then,
-        Else,
-        Iterator,
-        Body,
-        Select,
-        Pattern,
-        Cleanup,
-        Destination,
-        Receiver,
-        Statement,
+        Left
+        Right
+        Condition
+        Context
+        Handler
+        Expression
+        Then
+        Else
+        Iterator
+        Body
+        Select
+        Pattern
+        Cleanup
+        Destination
+        Receiver
+        Statement
         Other
     }
 
     enum RegionKind {
-        Expression,
-        Statement,
+        Expression
+        Statement
         Case
     }
 

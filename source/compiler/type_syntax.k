@@ -1,20 +1,20 @@
 // Type syntax. Wrappers inherit the source position of the wrapped type.
 // Generic argument expressions and layout extents keep their own AST IDs.
 enum TypeForm {
-    Name,
-    Pointer,
-    Array,
-    Optional,
-    Result,
-    Tuple,
-    Procedure,
-    Dimension,
+    Name
+    Pointer
+    Array
+    Optional
+    Result
+    Tuple
+    Procedure
+    Dimension
     Integer
 }
 
 enum ParameterMode {
-    Read,
-    Mutate,
+    Read
+    Mutate
     Own
 }
 

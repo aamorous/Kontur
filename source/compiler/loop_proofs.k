@@ -2,46 +2,46 @@
 // Handles are bounded native table indices. Identity is a data comparison;
 // traversal, escape checks and allowed operations are all decided here.
 enum ProofType {
-    Void,
-    Boolean,
-    Integer,
-    Float,
-    StringView,
-    StringOwner,
-    Structure,
-    Enumeration,
-    List,
-    Array,
-    Tuple,
-    Result,
-    Error,
-    Option,
-    Pointer,
-    View,
-    Box,
-    Procedure,
-    Union,
-    Thread,
-    Channel,
-    Map,
-    Pool,
-    Handle,
-    Set,
-    Mutex,
-    Atomic,
-    Shared,
-    Future,
+    Void
+    Boolean
+    Integer
+    Float
+    StringView
+    StringOwner
+    Structure
+    Enumeration
+    List
+    Array
+    Tuple
+    Result
+    Error
+    Option
+    Pointer
+    View
+    Box
+    Procedure
+    Union
+    Thread
+    Channel
+    Map
+    Pool
+    Handle
+    Set
+    Mutex
+    Atomic
+    Shared
+    Future
     Arena
 }
 
 enum ProofSymbol {
-    Variable,
-    Parameter,
-    Global,
-    Constant,
-    Procedure,
-    Type,
-    Module,
+    Variable
+    Parameter
+    Global
+    Constant
+    Procedure
+    Type
+    Module
     Package
 }
 

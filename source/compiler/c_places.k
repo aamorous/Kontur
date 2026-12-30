@@ -88,8 +88,8 @@ fun cg_map_address(e: int) -> string {
 // The same index path serves rvalues, mutable places, and their addresses.
 // A checked place carries the bounds check exactly once.
 enum CgAccess {
-    Read,
-    Place,
+    Read
+    Place
     Address
 }
 

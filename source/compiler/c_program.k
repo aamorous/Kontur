@@ -1,51 +1,51 @@
 // The translation unit is built in a growing native buffer. All fragments
 // cross the ABI as spans; large unchanged runtime sources stay in place.
 enum CpTable {
-    Packages,
-    Types,
-    Enums,
-    Signatures,
-    Globals,
-    Procedures,
-    Tests,
-    Values,
+    Packages
+    Types
+    Enums
+    Signatures
+    Globals
+    Procedures
+    Tests
+    Values
     Embeds
 }
 
 enum CpFlag {
-    Readable,
-    Hot,
-    Module,
-    Shared,
-    Tests,
-    Tasks,
-    Threads,
-    SingleMaps,
-    Parallel,
-    Lanes,
-    Compute,
-    Runtime,
-    Trace,
-    Spawns,
-    CopyLog,
-    Comparing,
-    Verifying,
-    Required,
+    Readable
+    Hot
+    Module
+    Shared
+    Tests
+    Tasks
+    Threads
+    SingleMaps
+    Parallel
+    Lanes
+    Compute
+    Runtime
+    Trace
+    Spawns
+    CopyLog
+    Comparing
+    Verifying
+    Required
     ProofHost
 }
 
 enum CpName {
-    Escaped,
-    Upper,
-    Procedure,
-    Drop,
-    Field,
-    Variant,
-    VariantName,
-    EnumNumber,
-    SignedNumber,
-    Location,
-    TypePart,
+    Escaped
+    Upper
+    Procedure
+    Drop
+    Field
+    Variant
+    VariantName
+    EnumNumber
+    SignedNumber
+    Location
+    TypePart
     Symbol
 }
 

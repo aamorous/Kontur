@@ -76,10 +76,10 @@ fun runtime_validate(request: int) -> bool {
 
 // Typed metadata is native storage; every proof/planning decision stays here.
 enum KbFactKind {
-    Upper,
-    FieldUpper,
-    Lower,
-    Length,
+    Upper
+    FieldUpper
+    Lower
+    Length
     LengthAtLeast
 }
 
@@ -1186,8 +1186,8 @@ fun kb_walk_expression(expression: int, environment: *list[KbFact]) {
 }
 
 enum KbIrOp {
-    Forget,
-    Literal,
+    Forget
+    Literal
     Join
 }
 

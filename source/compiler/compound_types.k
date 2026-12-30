@@ -1,11 +1,11 @@
 // Structural identity is independent of the C spelling. Looking up an
 // existing type needs no name allocation, pointer formatting or string key.
 enum TiShape {
-    Normal,
-    Slice,
-    Soa,
-    Blocked,
-    Simd,
+    Normal
+    Slice
+    Soa
+    Blocked
+    Simd
     Indexed
 }
 

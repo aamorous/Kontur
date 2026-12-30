@@ -12,9 +12,9 @@ when build.os != "web" && build.os != "windows" {
 }
 
 pub enum State {
-    Connecting,
-    Open,
-    Closed,
+    Connecting
+    Open
+    Closed
     Failed
 }
 

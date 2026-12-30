@@ -21,21 +21,21 @@ pub struct File {
 }
 
 enum File_Lock {
-    None,
-    Shared,
+    None
+    Shared
     Exclusive
 }
 
 pub enum Mode {
-    Read,
-    Write,
-    Append,
+    Read
+    Write
+    Append
     ReadWrite
 }
 
 pub enum Seek {
-    Start,
-    Current,
+    Start
+    Current
     End
 }
 

@@ -1,8 +1,8 @@
     // The proof builder and scalar lowering use the same checked AST. IDs are
     // local to one procedure. They keep loop targets stable across repeated visits.
     enum HirSiteKind {
-        Expression,
-        Statement,
+        Expression
+        Statement
         Clause
     }
 

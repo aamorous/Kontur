@@ -784,11 +784,16 @@ fun kf_split_declarations(d: &KfDocument, lines: list[KfLine]) -> list[KfLine] {
     pending := 0
     for line in &lines {
         part := KfLine{blank: line.blank}
+        end_variant := false
         if levels.len != 0 && levels[levels.len - 1].kind == 2 && (kf_field_after(d, line.tokens, 0) || kf_is(d, kf_at(line.tokens, 0), "@")) {
             levels[levels.len - 1].typed = false
         }
         for i in 0..line.tokens.len {
             id := line.tokens[i]
+            if end_variant && kf_kind(d, id) != 'C' {
+                kf_flush(*output, *part)
+                end_variant = false
+            }
             if kf_word(d, id, "fun") && kf_kind(d, kf_at(line.tokens, i + 1)) == 'i' {
                 split := -1
                 j := part.tokens.len - 1
@@ -826,6 +831,12 @@ fun kf_split_declarations(d: &KfDocument, lines: list[KfLine]) -> list[KfLine] {
                 }
             }
             declaration := levels.len != 0 && levels[levels.len - 1].kind != 0
+            // A line break separates variants. Keep trailing comments with
+            // their variant and leave nested type and parameter lists alone.
+            if declaration && levels[levels.len - 1].kind != 2 && kf_is(d, id, ",") {
+                end_variant = true
+                continue
+            }
             if kf_is(d, id, "}}") && declaration && part.tokens.len != 0 && !kf_is(d, kf_last(part.tokens), "{{") {
                 kf_flush(*output, *part)
             }
@@ -847,7 +858,7 @@ fun kf_split_declarations(d: &KfDocument, lines: list[KfLine]) -> list[KfLine] {
                 if kf_is(d, id, ":") {
                     levels[levels.len - 1].typed = true
                 }
-                comma := kf_is(d, id, ",") && (levels[levels.len - 1].kind != 2 || (levels[levels.len - 1].typed && kf_field_after(d, line.tokens, i + 1)))
+                comma := kf_is(d, id, ",") && levels[levels.len - 1].typed && kf_field_after(d, line.tokens, i + 1)
                 if kf_is(d, id, ";") || comma {
                     levels[levels.len - 1].typed = false
                     if i + 1 < line.tokens.len && kf_kind(d, line.tokens[i + 1]) != 'C' && !kf_is(d, line.tokens[i + 1], "}}") {
@@ -1527,11 +1538,38 @@ export fun kc_header_initializer(start, count: int) -> bool {
     return kf_initializer(&empty, start, count)
 }
 
-fun kf_skip_separator(tokens: &list[Lexeme], at: int, group: bool) -> bool {
-    if at + 1 >= tokens.len || tokens[at].kind != LexKind.Semi {
+// Only a declaration body permits replacing a comma with a newline.
+// Look back from the opening brace, including an optional enum base type.
+fun kf_variants_open(tokens: &list[Lexeme], brace: int) -> bool {
+    i := brace - 1
+    for i >= 0 && tokens[i].kind == LexKind.Semi {
+        i -= 1
+    }
+    if i < 1 || tokens[i].kind != LexKind.Ident {
+        return false
+    }
+    i -= 1
+    if i > 0 && tokens[i].kind == LexKind.Ident && tokens[i - 1].kind == LexKind.KwEnum {
+        i -= 1
+    }
+    return (tokens[i].kind == LexKind.KwEnum || tokens[i].kind == LexKind.KwUnion) &&
+    (i == 0 || tokens[i - 1].kind != LexKind.Dot)
+}
+
+fun kf_skip_separator(tokens: &list[Lexeme], at: int, group, variants: bool) -> bool {
+    if at + 1 >= tokens.len {
         return false
     }
     next := tokens[at + 1].kind
+    if variants && tokens[at].kind == LexKind.Comma {
+        return next == LexKind.RBrace && at > 0 && (ends_statement(tokens[at - 1].kind) || tokens[at - 1].kind == LexKind.Semi)
+    }
+    if tokens[at].kind != LexKind.Semi {
+        return false
+    }
+    if variants && next == LexKind.Comma {
+        return true
+    }
     return next == LexKind.RBrace || next == LexKind.KwCase || next == LexKind.KwDefault || (group && next == LexKind.RParen)
 }
 
@@ -1544,24 +1582,37 @@ fun kf_same_tokens(before, after: &string) -> bool {
     y := kf_semantic_tokens(after)
     i, j := 0, 0
     group := false
+    variant_depth := 0
     for {
-        for kf_skip_separator(&x, i, group) {
+        variants := variant_depth == 1
+        for kf_skip_separator(&x, i, group, variants) {
             i += 1
         }
-        for kf_skip_separator(&y, j, group) {
+        for kf_skip_separator(&y, j, group, variants) {
             j += 1
         }
         if i == x.len || j == y.len {
             return i == x.len && j == y.len
         }
-        separator := x[i].kind == LexKind.Semi && y[j].kind == LexKind.Semi
+        separator := (x[i].kind == LexKind.Semi || (variants && x[i].kind == LexKind.Comma)) &&
+        (y[j].kind == LexKind.Semi || (variants && y[j].kind == LexKind.Comma))
+        if variant_depth != 0 {
+            part switch x[i].kind {
+            case LexKind.LParen, LexKind.LBracket, LexKind.LBrace:
+                variant_depth += 1
+            case LexKind.RParen, LexKind.RBracket, LexKind.RBrace:
+                variant_depth -= 1
+            }
+        } else if x[i].kind == LexKind.LBrace && kf_variants_open(&x, i) {
+            variant_depth = 1
+        }
         if i != 0 && x[i - 1].kind == LexKind.KwImport && x[i].kind == LexKind.LParen {
             group = true
         }
         else if x[i].kind == LexKind.RParen {
             group = false
         }
-        if x[i].kind != y[j].kind {
+        if !separator && x[i].kind != y[j].kind {
             return false
         }
         if !separator && x[i].kind != LexKind.KwFun &&
@@ -1580,6 +1631,14 @@ fun kf_same_tokens(before, after: &string) -> bool {
 }
 
 fun kc_verify_formatter() {
+    assert(kf_same_tokens("enum E u8 {{ A = 1, B, }}", "enum E u8 {{\n A = 1\n B\n}}"))
+    assert(kf_same_tokens("union U {{ int, map[int, bool] }}", "union U {{\n int\n map[int, bool]\n}}"))
+    assert(!kf_same_tokens("enum E {{ A, B }}", "enum E {{ A B }}"))
+    assert(!kf_same_tokens("union U {{ map[int, bool] }}", "union U {{ map[int\n bool] }}"))
+    assert(!kf_same_tokens("union U {{ fun(int, int) }}", "union U {{ fun(int\n int) }}"))
+    assert(!kf_same_tokens("struct S {{ x, y: int }}", "struct S {{ x\n y: int }}"))
+    assert(!kf_same_tokens("f(x, y)", "f(x\n y)"))
+    assert(!kf_same_tokens("xs := {{1, 2}}", "xs := {{1\n 2}}"))
     assert(kf_same_tokens("proc f() {{}}", "fun f() {{}}"))
     assert(kf_same_tokens("fun f() {{ x := 1; return x; }}", "fun f() {{\n    x := 1\n    return x\n}}\n"))
     assert(!kf_same_tokens("pub fun f() {{}}", "fun f() {{}}"))

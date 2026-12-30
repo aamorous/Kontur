@@ -10,9 +10,9 @@ when build.os != "web" {
     extern fun kc_ls_write(data: ptr[u8], size: int) -> int
 
     enum LsFlow {
-        Open,
-        Closed,
-        Exit,
+        Open
+        Closed
+        Exit
         Invalid
     }
 

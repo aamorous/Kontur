@@ -556,8 +556,8 @@
     }
 
     enum ListingKind {
-        External,
-        Scalar,
+        External
+        Scalar
         Region
     }
 

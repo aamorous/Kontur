@@ -33,10 +33,10 @@ pub fun save(value: &Blob, path: &string, replace_existing: bool = true) -> void
 }
 
 enum Kind {
-    Integer,
-    Text,
-    Boolean,
-    Real,
+    Integer
+    Text
+    Boolean
+    Real
     Blob
 }
 
@@ -283,7 +283,7 @@ fun bind_table[T](table: *Table[T], link: &mutex[Session], name, schema: &string
 }
 
 pub enum Storage {
-    Disk,
+    Disk
     Memory
 }
 
@@ -2757,9 +2757,9 @@ pub fun delete[T](q: &Query[T]) -> void or string {
 }
 
 enum Operation {
-    Sum,
-    Average,
-    Min,
+    Sum
+    Average
+    Min
     Max
 }
 

@@ -1,15 +1,15 @@
 enum CgStorage {
-    Fill,
-    RowLoop,
-    RowType,
-    Bits,
-    PackedType,
-    ReadType,
-    Fold,
-    Data,
-    Rows,
-    Flat,
-    Index,
+    Fill
+    RowLoop
+    RowType
+    Bits
+    PackedType
+    ReadType
+    Fold
+    Data
+    Rows
+    Flat
+    Index
     Word
 }
 

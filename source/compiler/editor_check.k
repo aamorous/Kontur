@@ -318,8 +318,8 @@ fun ed_print_copies(snapshot: &EdSnapshot) -> int {
 }
 
 enum EdHint {
-    Copy,
-    Note,
+    Copy
+    Note
     Temporary
 }
 

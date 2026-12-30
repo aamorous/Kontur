@@ -788,16 +788,16 @@ fun sc_iteration_parallel(statement, iterator, type_id, index: int, range, enume
 // Closed unsigned lane expressions. The plan contains only the current
 // element, constants and total operations, independent of C and GLSL.
 enum LaneOp {
-    Invalid,
-    Input,
-    Constant,
-    Add,
-    Subtract,
-    Multiply,
-    And,
-    Or,
-    Xor,
-    Shift_Left,
+    Invalid
+    Input
+    Constant
+    Add
+    Subtract
+    Multiply
+    And
+    Or
+    Xor
+    Shift_Left
     Shift_Right
 }
 
@@ -1350,9 +1350,9 @@ fun kc_check_block(statement: int) {
 }
 
 enum ScReturnSyntax {
-    Explicit,
-    Expression,
-    LegacyResult,
+    Explicit
+    Expression
+    LegacyResult
     LegacyTail
 }
 

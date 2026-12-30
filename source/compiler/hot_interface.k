@@ -81,8 +81,8 @@ when build.os != "web" {
     }
 
     enum HotRewrite {
-        Definition,
-        Declaration,
+        Definition
+        Declaration
         Tiny
     }
 

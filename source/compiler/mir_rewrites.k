@@ -87,11 +87,11 @@
     fun mir_plain(t: SsaType) -> bool = t == Ssa_Int || t == Ssa_Bool
 
     enum MirIdentity {
-        Keep,
-        Left,
-        Right,
-        Zero,
-        One,
+        Keep
+        Left
+        Right
+        Zero
+        One
         Ones
     }
 

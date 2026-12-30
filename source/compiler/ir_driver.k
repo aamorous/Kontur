@@ -1,21 +1,21 @@
     // The IR driver owns pass order, cache policy and the lifetime of the graph.
     // The same four native output buffers are reused across all procedures.
     enum IrChange {
-        Key,
-        Body,
-        Relative,
-        Region,
-        Binding,
-        ValueCode,
-        PlanHit,
-        Proof,
-        ClearCalls,
+        Key
+        Body
+        Relative
+        Region
+        Binding
+        ValueCode
+        PlanHit
+        Proof
+        ClearCalls
         ClearLayouts
     }
     enum IrTime {
-        Hir,
-        Mir,
-        Optimize,
+        Hir
+        Mir
+        Optimize
         Emit
     }
 

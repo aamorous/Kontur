@@ -53,14 +53,14 @@ pub struct Float {
 }
 
 pub union Value {
-    Unsigned,
-    Negative,
-    Bytes,
-    Text,
-    Array,
-    Map,
-    Bool,
-    Null,
+    Unsigned
+    Negative
+    Bytes
+    Text
+    Array
+    Map
+    Bool
+    Null
     Float
 }
 

@@ -131,29 +131,29 @@
     }
 
     enum TypedCall {
-        Other,
-        Ok,
-        Fail,
-        Push,
-        Clear,
-        Reserve,
-        Clone,
-        Procedure,
-        Convert,
-        Map_Get,
-        Map_Has,
-        Map_Remove,
-        Map_Clear,
-        Map_Reserve,
-        Indirect,
-        Channel_Try_Receive,
-        Channel_Close,
-        Channel_Receive,
-        Channel_Send,
-        Task_Start,
-        Task_Wait,
-        Task_Ready,
-        Channel_New,
+        Other
+        Ok
+        Fail
+        Push
+        Clear
+        Reserve
+        Clone
+        Procedure
+        Convert
+        Map_Get
+        Map_Has
+        Map_Remove
+        Map_Clear
+        Map_Reserve
+        Indirect
+        Channel_Try_Receive
+        Channel_Close
+        Channel_Receive
+        Channel_Send
+        Task_Start
+        Task_Wait
+        Task_Ready
+        Channel_New
         Take
     }
 

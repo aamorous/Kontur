@@ -4,16 +4,16 @@
 package jsonstream
 
 pub enum Kind {
-    NeedInput,
-    End,
-    ObjectStart,
-    ObjectEnd,
-    ArrayStart,
-    ArrayEnd,
-    Key,
-    String,
-    Number,
-    Bool,
+    NeedInput
+    End
+    ObjectStart
+    ObjectEnd
+    ArrayStart
+    ArrayEnd
+    Key
+    String
+    Number
+    Bool
     Null
 }
 

@@ -2,26 +2,26 @@
 // one-dimensional @compute ABI. Track where a value came from, irrespective
 // of the numeric IDs chosen by glslang or reassigned by spirv-opt.
 enum ShSource {
-    Other,
-    Zero,
-    Constant,
-    Invocation,
-    LaneAddress,
-    Lane,
-    Length,
-    InBounds,
-    Data,
-    Settings,
-    Element,
-    Field,
-    Workgroup,
-    FloatType,
-    IntegerType,
-    VectorType,
-    RecordType,
-    Elements,
-    StorageBlock,
-    StoragePointer,
+    Other
+    Zero
+    Constant
+    Invocation
+    LaneAddress
+    Lane
+    Length
+    InBounds
+    Data
+    Settings
+    Element
+    Field
+    Workgroup
+    FloatType
+    IntegerType
+    VectorType
+    RecordType
+    Elements
+    StorageBlock
+    StoragePointer
     Member
 }
 

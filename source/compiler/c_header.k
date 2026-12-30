@@ -1,11 +1,11 @@
 // Token spans point into the preprocessor output for one pass. Declarations
 // retain only type indices and the names needed after the buffer is replaced.
 enum CbTokenKind {
-    End,
-    Word,
-    Number,
-    Text,
-    Character,
+    End
+    Word
+    Number
+    Text
+    Character
     Punctuation
 }
 
@@ -16,12 +16,12 @@ struct CbToken {
 }
 
 enum CbKind {
-    Base,
-    Pointer,
-    Array,
-    Function,
-    Record,
-    Enumeration,
+    Base
+    Pointer
+    Array
+    Function
+    Record
+    Enumeration
     Hole
 }
 

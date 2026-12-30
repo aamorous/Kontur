@@ -2,12 +2,12 @@ when build.os != "web" {
     // MIR verification. Index zero is the virtual common root of a procedure,
     // deferred actions and parallel regions. Each real root starts a new tree.
     enum Terminator {
-        Open,
-        Jump,
-        Branch,
-        Select,
-        Return,
-        Finish,
+        Open
+        Jump
+        Branch
+        Select
+        Return
+        Finish
         Trap
     }
 

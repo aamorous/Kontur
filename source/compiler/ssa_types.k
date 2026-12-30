@@ -97,20 +97,20 @@ when build.os != "web" {
     // Only the structural spelling is serialized, never a compiler pointer or
     // the order in which independent declarations were visited.
     enum SsaShape {
-        Optional,
-        Result,
-        Record,
-        Record_Memory,
-        Reference,
-        Read_Reference,
-        Array,
-        List,
-        Map,
-        Owned_Record,
-        Owned_Tagged,
-        Procedure,
-        Channel_View,
-        Channel_Owner,
+        Optional
+        Result
+        Record
+        Record_Memory
+        Reference
+        Read_Reference
+        Array
+        List
+        Map
+        Owned_Record
+        Owned_Tagged
+        Procedure
+        Channel_View
+        Channel_Owner
         Task_Owner
     }
 

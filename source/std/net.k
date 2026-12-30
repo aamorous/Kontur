@@ -16,9 +16,9 @@ pub const default_max_message = 64 * 1024 * 1024 - header_size
 const max_message = 512 * 1024 * 1024 - header_size
 
 pub enum State {
-    Connecting,
-    Open,
-    Closed,
+    Connecting
+    Open
+    Closed
     Failed
 }
 

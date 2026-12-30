@@ -1,0 +1,21 @@
+pub enum State u8 {
+    Ready = 1 // first state
+    Busy
+    Done
+}
+
+union Value
+{
+    int
+    string
+    map[string, int]
+    fun(int, bool) -> int
+}
+
+struct Pair {
+    x, y: int
+}
+
+fun pair(x, y: int) -> Pair {
+    return Pair{x: x, y: y}
+}

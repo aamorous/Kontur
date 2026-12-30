@@ -1,43 +1,43 @@
 // Every specialization has its own syntax. Keep name and source references
 // shared, but detach the lists before visiting any of their children.
 enum SyntaxRecord {
-    Type,
-    Expr,
-    Stmt,
-    Clause,
+    Type
+    Expr
+    Stmt
+    Clause
     Proc
 }
 
 enum SyntaxEdge {
-    TypeArgs,
-    TypeResults,
-    Size,
-    LayoutSize,
-    Left,
-    Right,
-    Condition,
-    Prefix,
-    Arguments,
-    Cast,
-    Block,
-    Statements,
-    Declaration,
-    Arena,
-    Values,
-    Targets,
-    Expression,
-    Then,
-    Else,
-    Body,
-    Iterator,
-    Cases,
-    Results,
-    Matches,
-    Branch,
-    Select,
-    ParameterType,
-    Default,
-    ReturnTypes,
+    TypeArgs
+    TypeResults
+    Size
+    LayoutSize
+    Left
+    Right
+    Condition
+    Prefix
+    Arguments
+    Cast
+    Block
+    Statements
+    Declaration
+    Arena
+    Values
+    Targets
+    Expression
+    Then
+    Else
+    Body
+    Iterator
+    Cases
+    Results
+    Matches
+    Branch
+    Select
+    ParameterType
+    Default
+    ReturnTypes
     ProcedureBody
 }
 

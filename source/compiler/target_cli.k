@@ -11,11 +11,11 @@ cli_asset_mode: int
 @safe extern fun kc_cli_unique(items, text: int)
 
 enum CliInputs {
-    Include,
-    LibDir,
-    Lib,
-    Flag,
-    Asset,
+    Include
+    LibDir
+    Lib
+    Flag
+    Asset
     Define
 }
 

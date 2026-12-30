@@ -10,9 +10,9 @@ when build.os != "web" {
     }
 
     enum CacheLayout {
-        Scalar,
-        Region,
-        Fragment,
+        Scalar
+        Region
+        Fragment
     }
 
     fun cache_tag(layout: CacheLayout) -> string =

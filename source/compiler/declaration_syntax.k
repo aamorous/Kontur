@@ -1,12 +1,12 @@
 // Declarations. A procedure has its own ID before the first parameter is
 // parsed. Anonymous functions inside defaults or a body cannot reuse it.
 enum DeclKind {
-    Function,
-    Structure,
-    Enum,
-    Union,
-    Value,
-    Import,
+    Function
+    Structure
+    Enum
+    Union
+    Value
+    Import
     Alias
 }
 
@@ -548,9 +548,9 @@ struct Attribute {
 @safe extern fun kc_engine_system()
 
 enum NativeArgument {
-    Parameter,
-    Output,
-    Buffer,
+    Parameter
+    Output
+    Buffer
     Given
 }
 
@@ -909,10 +909,10 @@ fun standard_import(at: int, path, alias: &string, group: bool) {
 }
 
 enum ImportSource {
-    Package,
-    Header,
-    CppHeader,
-    Native,
+    Package
+    Header
+    CppHeader
+    Native
     Cpp
 }
 

@@ -459,6 +459,8 @@
 #chapter-panics:checked ~ .side label[for="chapter-panics"] {background:var(--accent-soft);color:var(--accent);font-weight:600}
 #chapter-tasks:checked ~ main #section-tasks {display:block}
 #chapter-tasks:checked ~ .side label[for="chapter-tasks"] {background:var(--accent-soft);color:var(--accent);font-weight:600}
+#chapter-task-example:checked ~ main #section-task-example {display:block}
+#chapter-task-example:checked ~ .side label[for="chapter-task-example"] {background:var(--accent-soft);color:var(--accent);font-weight:600}
 #chapter-task-result:checked ~ main #section-task-result {display:block}
 #chapter-task-result:checked ~ .side label[for="chapter-task-result"] {background:var(--accent-soft);color:var(--accent);font-weight:600}
 #chapter-select:checked ~ main #section-select {display:block}
@@ -1805,6 +1807,7 @@
 <input class="section-switch" type="radio" name="section" id="chapter-get" aria-labelledby="native-get">
 <input class="section-switch" type="radio" name="section" id="chapter-panics" aria-labelledby="native-panics">
 <input class="section-switch" type="radio" name="section" id="chapter-tasks" aria-labelledby="native-tasks">
+<input class="section-switch" type="radio" name="section" id="chapter-task-example" aria-labelledby="native-task-example">
 <input class="section-switch" type="radio" name="section" id="chapter-task-result" aria-labelledby="native-task-result">
 <input class="section-switch" type="radio" name="section" id="chapter-select" aria-labelledby="native-select">
 <input class="section-switch" type="radio" name="section" id="chapter-group" aria-labelledby="native-group">
@@ -2022,6 +2025,7 @@
 <a class="nav-link l2" href="#panics">Паники</a><label class="native-link l2" id="native-panics" for="chapter-panics">Паники</label>
 <div class="group">Параллельность</div>
 <a class="nav-link l2" href="#tasks">Задачи и каналы</a><label class="native-link l2" id="native-tasks" for="chapter-tasks">Задачи и каналы</label>
+<a class="nav-link l3" href="#task-example">Две задачи</a><label class="native-link l3" id="native-task-example" for="chapter-task-example">Две задачи</label>
 <a class="nav-link l3" href="#task-result">Результат задачи</a><label class="native-link l3" id="native-task-result" for="chapter-task-result">Результат задачи</label>
 <a class="nav-link l3" href="#select">select</a><label class="native-link l3" id="native-select" for="chapter-select">select</label>
 <a class="nav-link l3" href="#group">group</a><label class="native-link l3" id="native-group" for="chapter-group">group</label>
@@ -3799,6 +3803,7 @@ fun main() {
 </section>
 <section class="doc-section" id="section-enum">
 <h3 id="enum">enum и set</h3>
+<p>В <code>enum</code> и <code>union</code> пишите каждый вариант с новой строки без запятой. Команда <code>kontur fmt</code> так же оформит старую запись с запятыми. Внутри типа, например <code>map[string, int]</code>, запятая остаётся.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">import "std:fmt"
 
 enum Button {
@@ -3830,7 +3835,7 @@ fun main() {
 Jump Run (2)</pre></div></div></div>
 <p><code>set[E]</code> — по биту на значение в одном числе (до 64 значений): <code>|</code> объединение, <code>&amp;</code> общее, <code>-</code> без, <code>s.has(x)</code> — есть ли (как у <code>map</code> и <code>pool</code>; <code>in</code> — только в <code>for</code>).</p>
 <p>Из числа — <code>Button(n)</code>: значения идут от 0, а число вне их — паника на месте (константа — ошибка компиляции). Значения, которого нет в <code>switch</code> и в <code>set</code>, не бывает.</p>
-<p>Для форматов, файлов и сети значения бывают свои числа, а хранятся в нужном типе: <code class="wrap">enum Format u32 { RGBA8 = 37, BGRA8 = 44 }</code>. Следующее без числа — на один больше предыдущего. <code>for x in &amp;Format</code> идёт по значениям, <code>Format(n)</code> проверяет, что такое число есть. <code>set</code> у таких перечислений нет: биты не по порядку.</p>
+<p>Для файлов и сетевых протоколов можно задать значения явно и выбрать тип хранения, например <code>u32</code>. Следующее без числа — на один больше предыдущего. <code>for x in &amp;Format</code> идёт по значениям, <code>Format(n)</code> проверяет, что такое число есть. <code>set</code> у таких перечислений нет: биты не по порядку.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">import "std:fmt"
 
 enum Format u32 {
@@ -7182,6 +7187,20 @@ fun main() {
         ^</pre></div></div></div>
 
 </section>
+<section class="doc-section" id="section-task-example">
+<h3 id="task-example">Две задачи</h3>
+<p>Оба вычисления запускаются до первого <code>wait()</code>. Здесь результат равен 25. Для такой короткой работы создавать задачи обычно дороже, чем просто перемножить числа.</p>
+<div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">import "std:fmt"
+
+fun square(n: int) -&gt; int = n * n
+
+fun main() {
+    left := task square(3)
+    right := task square(4)
+    fmt.println(left.wait() + right.wait())
+}</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ запустить</button><span class="took">Для запуска откройте HTML в браузере с JavaScript.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Вывод</div><pre>25</pre></div></div></div>
+
+</section>
 <section class="doc-section" id="section-task-result">
 <h3 id="task-result">Результат задачи</h3>
 <p><code>h := task f(x)</code> — <code>task[T]</code>: задача пошла, результат потом. <code>h.wait()</code> ждёт и отдаёт (один раз), <code>h.ready()</code> — готов ли (не ждёт) — для загрузки между кадрами.</p>
@@ -9956,7 +9975,7 @@ struct B {
     y: int
 }
 union U {
-    A,
+    A
     B
 }
 
@@ -9983,7 +10002,7 @@ struct Rect {
     w: f64
 }
 union Shape {
-    Rect,
+    Rect
     Label
 }
 
@@ -10008,7 +10027,7 @@ struct B {
     y: int
 }
 union U {
-    A,
+    A
     B
 }
 
@@ -10454,11 +10473,11 @@ fun main() {
 <details><summary>с set[Button] — Button или такой же set, а здесь Mode <span>— e88_set_vec_errors.k</span></summary><div class="inner">
 <p>Ошибки set и векторов — при компиляции.</p>
 <div class="code"><pre class="k">enum Button {
-    Left,
+    Left
     Jump
 }
 enum Mode {
-    A,
+    A
     B
 }
 
@@ -10521,7 +10540,7 @@ fun main() {}</pre></div>
 <details><summary>поле kind: omitempty — для чисел, bool, string, list, map, set и T? (у Kind нет «пусто») <span>— e90_tag_check.k</span></summary><div class="inner">
 <p>Что тегу не подходит по типу поля — и опечатки в именах: компилятор подскажет.</p>
 <div class="code"><pre class="k">enum Kind {
-    A,
+    A
     B
 }
 struct Player {
@@ -15104,7 +15123,7 @@ struct Rect {
 }
 
 union Shape {
-    Circle,
+    Circle
     Rect
 }
 

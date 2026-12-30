@@ -105,6 +105,21 @@ const server = http.createServer((request, response) => {
         assert.deepEqual(JSON.parse(result.out).diagnostics, []);
         cases.push("WASM format and check grouped imports");
         result = await tool(
+            "enum Mode u8 { Idle = 1, Active, }\nunion Value { int, map[string, int], }\nfun main() {}\n",
+            ["fmt", "/work/пример.k"],
+        );
+        assert.equal(result.code, 0, result.err);
+        assert.match(result.file, /enum Mode u8 \{\n    Idle = 1\n    Active\n\}/);
+        assert.match(result.file, /union Value \{\n    int\n    map\[string, int\]\n\}/);
+        const variants = result.file;
+        result = await tool(variants, ["fmt", "/work/пример.k"]);
+        assert.equal(result.code, 0, result.err);
+        assert.equal(result.file, variants);
+        result = await check(variants);
+        assert.equal(result.code, 0, JSON.stringify(result));
+        assert.deepEqual(JSON.parse(result.out).diagnostics, []);
+        cases.push("WASM formats variants once and preserves nested type separators");
+        result = await tool(
             "fun main(){ values:list[int]=true ? {1,2}:{3}; assert(values[1]==2) }\n",
             ["fmt", "/work/пример.k"],
         );

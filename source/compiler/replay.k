@@ -2,9 +2,9 @@
     // procedure. Resolve the direct calls again in the current package graph.
     // Match consumes the entire record before Apply touches symbols or scopes.
     enum ReplayMode {
-        Probe,
-        Record,
-        Match,
+        Probe
+        Record
+        Match
         Apply
     }
 

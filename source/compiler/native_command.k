@@ -1,9 +1,9 @@
 // The builder records native paths and flags in declaration order. The
 // compiler keeps that order when deriving both compile and link arguments.
 enum CcMode {
-    Release,
-    Debug,
-    Address,
+    Release
+    Debug
+    Address
     Thread
 }
 

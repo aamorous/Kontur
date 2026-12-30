@@ -1,19 +1,19 @@
 // Statement nodes carry lexical children explicitly. An 'if' initializer
 // and its branches belong to one enclosing scope, including all cleanups.
 enum StmtKind {
-    Block,
-    Variable,
-    Assign,
-    Expression,
-    Assembly,
-    If,
-    Range,
-    While,
-    Switch,
-    Select,
-    Return,
-    Break,
-    Continue,
+    Block
+    Variable
+    Assign
+    Expression
+    Assembly
+    If
+    Range
+    While
+    Switch
+    Select
+    Return
+    Break
+    Continue
     Defer
 }
 

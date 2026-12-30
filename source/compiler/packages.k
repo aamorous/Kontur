@@ -3,9 +3,9 @@
 // A package has one dense key per loader. Failed requests are remembered
 // separately so the next importer never mistakes an earlier error for a cycle.
 enum PackagePhase {
-    New,
-    Loading,
-    Ready,
+    New
+    Loading
+    Ready
     Failed
 }
 
@@ -15,8 +15,8 @@ struct PackageSlot {
 }
 
 enum PackageStep {
-    Visit,
-    Runtime,
+    Visit
+    Runtime
     Link
 }
 

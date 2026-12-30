@@ -35,8 +35,8 @@ when build.os != "web" {
     }
 
     enum TestStream {
-        None,
-        Output,
+        None
+        Output
         Errors
     }
 
