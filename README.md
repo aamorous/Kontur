@@ -4,16 +4,81 @@
     <img src="docs/assets/kontur-light.svg" width="262" alt="Kontur">
   </picture>
 
-  **A compiled language for apps, games and servers.**
+  **A language for apps, games and servers. Compiles to C. No GC.**
 
   [Try it in your browser](https://aamorous.github.io/Kontur/en.html#web-maze) · [Book](https://aamorous.github.io/Kontur/en.html) · [Install](docs/install.md) · [Examples](examples/) · [Benchmarks](benchmarks/tasks/) · [Русский](README.ru.md)
 </div>
 
 ## Why Kontur?
 
-- **Own your data.** The compiler checks who can read or change a value. There’s no garbage collector.
-- **Run work in parallel.** Start a task with `task`, wait for its result or send values through a channel.
-- **Build a game in one language.** Write game logic and shaders in Kontur. The compiler packages them with the engine.
+- **C/C++ interop.** Import headers directly. Kontur generates bindings for supported functions.
+- **Memory safety.** Ownership, borrowing and automatic cleanup. No lifetime annotations.
+- **Built-in game engine.** Hot-reload game logic. Write vertex, fragment and compute shaders in Kontur.
+- **Concurrency.** Lightweight tasks, typed channels and a work-stealing scheduler.
+- **Embedded database.** Your structs define the schema. Type-checked queries, indexes and transactions. No ORM required.
+- **Networking.** Send structs over TCP. Built-in RPC, HTTP and WebSockets.
+- **Low-level control.** Arenas, SIMD and inline assembly.
+- **Verification.** [`#verify`](https://aamorous.github.io/Kontur/en/toolchain/VERIFY.html) checks properties of supported functions down to machine code.
+- **Platforms.** Linux, Windows, macOS, Android, iOS and WebAssembly.
+
+## A taste of Kontur
+
+### Query a leaderboard
+
+```k
+call := rpc.receive(conn, max_bytes: 64)?
+query: Top = rpc.decode(&call)?
+if query.limit < 1 || query.limit > 100 {
+    return rpc.reject(call, "Limit must be between 1 and 100")
+}
+
+rows := game.players
+    .order_by_desc(p -> p.score)
+    .limit(query.limit)
+    .all()?
+return rpc.reply(call, &rows)
+```
+
+### Get the top three over TCP
+
+```k
+conn := rpc.dial(&address)?
+defer rpc.close(conn)
+
+top: list[Player] = rpc.request(conn, Top{limit: 3})?
+for i, player in &top {
+    fmt.println("{i + 1}. {player.name} — {player.score}")
+}
+```
+
+[Full client and server](examples/leaderboard_rpc/main.k) · [Database](https://aamorous.github.io/Kontur/en/reference/DATABASE.html)
+
+### Shade the podium
+
+```k
+block: model.Mesh
+
+@fragment
+fun medal(p: shader.Pixel) -> vec4 {
+    light := 0.8 + 0.2 * p.normal.y - 0.25 * p.normal.x
+    return vec4{p.color.rgb * light, 1}
+}
+
+fun init() -> void or string {
+    model.look_at({2.3, 3, 6}, {0, 0.95, 0}, 36)
+    cube := model.cube()?
+    block = shader.attach(cube, fragment: medal)?
+    return model.free(cube)
+}
+```
+
+One mesh, three draws. The engine supplies the vertex shader.
+
+<img src="docs/assets/podium.png" width="460" alt="A gold podium between silver and bronze steps">
+
+[Full scene](examples/podium/main.k) · [Shader guide](https://aamorous.github.io/Kontur/en/graphics/SHADERS.html) · [Graphics setup](docs/install.md#graphics-projects)
+
+## Two tasks
 
 ```k
 import "std:fmt"
@@ -27,11 +92,26 @@ fun main() {
 }
 ```
 
-[Run this example](https://aamorous.github.io/Kontur/en.html#task-example) · [Compare tasks in Kontur, Go, Java, Elixir and Gleam](benchmarks/tasks/)
+[Run in your browser](https://aamorous.github.io/Kontur/en.html#task-example)
 
-## Get started
+## 100,000 tasks
 
-With Git and Clang on Linux or macOS, run
+The first test starts 100,000 tasks and collects one answer from each. The second sends a number back and forth between two tasks.
+
+| Language | 100k tasks | 100k round trips | Peak RSS |
+| --- | ---: | ---: | ---: |
+| Kontur | **34.2 ms** | 58.4 ms | **2.47 MiB** |
+| Rust (Tokio) | 94.6 ms | **50.5 ms** | 4.50 MiB |
+| Go | 61.7 ms | 68.1 ms | 13.49 MiB |
+| Java 21 | 207.7 ms | 347.3 ms | 200.43 MiB |
+
+*Linux, four logical CPUs. Medians of 15 timings per test and five peak RSS readings for the whole process. Java uses virtual threads.*
+
+[Full results, including Elixir and Gleam](benchmarks/tasks/) · [Reproduce](benchmarks/tasks/#reproduce)
+
+## Run locally
+
+On Linux or macOS, you’ll need Git and Clang.
 
 ```sh
 git clone https://github.com/aamorous/Kontur.git
@@ -40,6 +120,8 @@ clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
 ./lang/kontur run examples/tasks.k
 ```
 
-The program prints `25`. Compiler messages default to English. Choose Russian with `--lang ru`.
+The first run builds and caches the working compiler. The example prints `25`.
+
+Compiler messages default to English. Use `--lang ru` for Russian.
 
 [Compiler source](docs/source.en.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Third-party notices](third_party/)
