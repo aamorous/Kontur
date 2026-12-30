@@ -1,7 +1,7 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Стандартная библиотека · Контур</title><link rel="stylesheet" href="../reference.css"></head><body id="top"><header><nav><a href="../index.html#top">Kontur</a><a href="../index.html#handbook">Справочники</a><a href="#top">Наверх</a></nav></header><main>
 <h1 id="стандартная-библиотека">Стандартная библиотека</h1>
 <details><summary>На этой странице</summary><ul><li><a href="#владение-и-границы-данных">Владение и границы данных</a></li><li><a href="#бинарные-числа">Бинарные числа</a></li><li><a href="#типизированные-бинарные-сообщения">Типизированные бинарные сообщения</a></li><li><a href="#очередь-с-приоритетом">Очередь с приоритетом</a></li><li><a href="#url-и-glob">URL и glob</a></li><li><a href="#csv-и-tsv">CSV и TSV</a></li><li><a href="#аргументы-командной-строки">Аргументы командной строки</a></li><li><a href="#календарь-rfc3339-и-iso8601">Календарь, RFC3339 и ISO8601</a></li><li><a href="#tar-и-xml">TAR и XML</a></li><li><a href="#cbor">CBOR</a></li><li><a href="#json-по-частям">JSON по частям</a></li><li><a href="#markdown-в-html">Markdown в HTML</a></li><li><a href="#проверки-стандартной-библиотеки">Проверки стандартной библиотеки</a></li><li><a href="#байтовые-кодеки-и-sha-256">Байтовые кодеки и SHA-256</a></li><li><a href="#файлы">Файлы</a></li><li><a href="#дочерние-процессы">Дочерние процессы</a></li></ul></details>
-<p>Исходники пакетов находятся в разделе стандартной библиотеки <a>kontur.c</a>. Пакеты подключаются через <code>import "std:binary"</code>. Посмотреть исходник отдельного пакета можно командой <code>./lang/kontur self file std/binary.k</code>.</p>
+<p>Исходники пакетов находятся в разделе стандартной библиотеки kontur.c. Пакеты подключаются через <code>import "std:binary"</code>. Посмотреть исходник отдельного пакета можно командой <code>./lang/kontur self file std/binary.k</code>.</p>
 <p>Основная логика бинарных и текстовых форматов, очередей, URL/glob, потокового SHA-256, файловых операций и управления процессами написана на Kontur. В C-runtime остаются платформенные вызовы и низкоуровневые примитивы; C++ не требуется. Встроенные <code>fmt</code>, <code>temp</code>, <code>thread</code>, <code>task</code>, <code>json</code>, <code>embed</code>, <code>reflect</code> и <code>build</code> обслуживаются компилятором отдельно.</p>
 <table>
 <thead>
@@ -163,7 +163,7 @@
 </tr>
 </tbody>
 </table>
-<p>Если неудачное чтение JSON должно оставить настройки без изменений, разберите документ в копию и присвойте результат только после успеха. Копия также сохраняет текущие значения полей, отсутствующих в документе. Если они должны сбрасываться к значениям по умолчанию, начните с <code>candidate: Settings</code>. <a>Пример с проверкой отказа</a>.</p>
+<p>Если неудачное чтение JSON должно оставить настройки без изменений, разберите документ в копию и присвойте результат только после успеха. Копия также сохраняет текущие значения полей, отсутствующих в документе. Если они должны сбрасываться к значениям по умолчанию, начните с <code>candidate: Settings</code>. Пример с проверкой отказа.</p>
 <pre class="k"><code>fun update(text: &amp;string, settings: *Settings) -&gt; void or string {
     candidate := settings.clone()
     json.decode(text, *candidate)?
@@ -263,7 +263,7 @@ fun round_trip(move: &amp;Move) -&gt; Move or string {
 </tbody>
 </table>
 <p>Для последнего случая <code>n</code> от 1 до 4 у <code>f32</code> и от 1 до 8 у <code>f64</code>. Младший байт переданного остатка должен быть ненулевым. Например, <code>f64(0)</code> и <code>f64(-1)</code> занимают по одному байту, <code>f64(1.25)</code> — три, <code>f64(0.1)</code> — девять. Выбор режима зависит от значений и от того, что важнее в приложении, размер или скорость упаковки. Остальные типы, включая <code>f16</code>, используют общую раскладку.</p>
-<p><a href="../reference/NETWORKING.html#типизированный-tcp">Типизированный TCP</a> · <a>Замеры против Protobuf и JSON</a></p>
+<p><a href="../reference/NETWORKING.html#типизированный-tcp">Типизированный TCP</a> · Замеры против Protobuf и JSON</p>
 <h2 id="очередь-с-приоритетом">Очередь с приоритетом</h2>
 <p>Компаратор имеет тип <code>fun(&amp;T, &amp;T) -&gt; bool</code> и отвечает, какой элемент нужно извлечь раньше. Для минимального первым используют <code>a &lt; b</code>, для максимального — <code>a &gt; b</code>. Сравнение должно быть строгим и согласованным.</p>
 <ul>

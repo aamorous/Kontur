@@ -32,7 +32,7 @@ kontur run .</code></pre>
 </table>
 <p>При наличии <code>main.k</code>, <code>scripts/main.k</code> или <code>project.manifest</code> команда создания остановится, сохранив файлы проекта. Скопируйте нужные поля из вывода <code>--print</code> в существующий <code>config.game</code>. Пути к ключам, пример подключения скриптов и другие параметры, для которых нужны собственные файлы, в шаблоне закомментированы. Пароли храните в переменных окружения.</p>
 <h3 id="короткая-конфигурация">Короткая конфигурация</h3>
-<p>Добавьте в <code>main.k</code> импорт <code>"engine:config"</code> и один вызов <code>config.game</code> сразу после импортов. Пример взят из <a>мобильного приложения «Такт»</a> и сокращён до настроек окна и рендерера.</p>
+<p>Добавьте в <code>main.k</code> импорт <code>"engine:config"</code> и один вызов <code>config.game</code> сразу после импортов. Пример взят из мобильного приложения «Такт» и сокращён до настроек окна и рендерера.</p>
 <pre class="kontur"><code>import &quot;engine:config&quot;
 
 config.game({
@@ -65,7 +65,7 @@ config.game({
     renderers: {android: {&quot;native&quot;}, linux: {&quot;gl&quot;}},
     android: {application_id: &quot;org.example.kontur.mobile&quot;, min_sdk: 26}
 })</code></pre>
-<p>При входе через <code>run_game()</code> настройки передаются автоматически. Если вы сами вызываете <code>system.run</code>, передайте <code>settings: game_window()</code>. В этом режиме размеры, фон и частоту задаёт полученное окно. Смотрите <a>полный пример с вращающимся кубом</a>.</p>
+<p>При входе через <code>run_game()</code> настройки передаются автоматически. Если вы сами вызываете <code>system.run</code>, передайте <code>settings: game_window()</code>. В этом режиме размеры, фон и частоту задаёт полученное окно. Смотрите полный пример с вращающимся кубом.</p>
 <h3 id="частота-и-чёткость">Частота и чёткость</h3>
 <table>
 <thead>
@@ -273,7 +273,7 @@ output = &quot;generated/atlas&quot;
 max_size = 1024
 padding = 2
 colors = 0                  # без потерь; 2..256 уменьшает палитру</code></pre>
-<p><code>assets.late</code> — массив выбранных относительных файлов/glob: в web они остаются на сервере и исключаются из preload. Всегда поставляется <code>generated/assets.json</code> с именами, размером и SHA-256. Пакуются staged-байты, включая сгенерированные страницы атласа. Пример работы — <a>сервисы</a>. Настройки SDK/locks — <a>stores</a>, сервер/БД — <a>SERVER.md</a>. Неизвестные ключи, неверные лимиты и пути отклоняются до сборки.</p>
+<p><code>assets.late</code> — массив выбранных относительных файлов/glob: в web они остаются на сервере и исключаются из preload. Всегда поставляется <code>generated/assets.json</code> с именами, размером и SHA-256. Пакуются staged-байты, включая сгенерированные страницы атласа. Пример работы — сервисы. Настройки SDK/locks — stores, сервер/БД — SERVER.md. Неизвестные ключи, неверные лимиты и пути отклоняются до сборки.</p>
 <p>Для конфигурации в <code>main.k</code> укажите <code>network: {tls: "auto", server: "https://api.example.org", client: "org.example.tool"}</code> в <code>config.game</code>. Приложение получает строки <code>build.network_server</code> и <code>build.network_client</code>. Пустой адрес оставляет выбор приложению. Для локальной сборки можно передать <code>-Dnetwork_server=http://127.0.0.1:8080</code>. Проверяйте итоговый адрес через <code>std:appclient</code>, в том числе при переопределении. Ключи в эти публичные поля не записывают. См. <a href="../../../reference/NETWORKING.html">протокол клиента и управление сервером</a>.</p>
 <p>Для эффектов не нужна отдельная регистрация в скрипте:</p>
 <pre class="toml"><code>[effects]

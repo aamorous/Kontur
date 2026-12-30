@@ -5,7 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
 const { chromium } = require("playwright");
-const docs = path.resolve(__dirname, "../docs");
+const docs = path.resolve(__dirname, "../../docs");
+const fixtures = path.resolve(__dirname, "../../tests/web");
 // Pass exported folders after the script path to check gzip/XZ bundles in
 // addition to the checked-in, self-contained version.
 const exportsToCheck = process.argv.slice(2).map((dir) => path.resolve(dir));
@@ -187,17 +188,17 @@ const server = http.createServer((request, response) => {
         await run(grouped, "Kontur\n");
         cases.push("WASM run grouped imports");
         cases.push("WASM C compilation/execution");
-        const numbers = fs.readFileSync(path.join(docs, "..", "dev/tests/469_constant_numbers.k"), "utf8");
+        const numbers = fs.readFileSync(path.join(fixtures, "469_constant_numbers.k"), "utf8");
         await run(numbers + "\nfun main() {\n    integer_to_single_rounds_once()\n    exact_real_constants()\n}\n", "");
         cases.push("WASM exact f32 and f64 constants through XCC");
-        const bound = fs.readFileSync(path.join(docs, "..", "dev/tests/e_constant_bound_overflow.k"), "utf8");
+        const bound = fs.readFileSync(path.join(fixtures, "e_constant_bound_overflow.k"), "utf8");
         const overflow = JSON.parse((await check(bound)).out).diagnostics;
         assert.equal(overflow.length, 1, JSON.stringify(overflow));
         assert.match(overflow[0].msg, /переполнение сложения/);
         cases.push("WASM single diagnostic for a failed array bound");
         // Passing an address-taken lambda must retain its literals and
         // transitive callees through both the frontend and the wasm linker.
-        const arrows = fs.readFileSync(path.join(docs, "..", "dev/tests/435_ufcs_arrow.k"), "utf8");
+        const arrows = fs.readFileSync(path.join(fixtures, "435_ufcs_arrow.k"), "utf8");
         await run(arrows, "ufcs\n");
         cases.push("WASM lambdas, captures, UFCS and list chains");
         result = await check(
@@ -208,7 +209,7 @@ const server = http.createServer((request, response) => {
             msg.includes("each ничего не возвращает") && msg.includes("выведи сам список")));
         cases.push("WASM explains why each cannot be printed directly");
         for (const name of ["450_print_aggregates", "452_print_maps", "453_print_values", "454_list_retain"]) {
-            const source = fs.readFileSync(path.join(docs, "..", "dev/tests", name + ".k"), "utf8");
+            const source = fs.readFileSync(path.join(fixtures, name + ".k"), "utf8");
             const [program, output] = source.split("// Вывод:\n");
             await run(program, output.replace(/^\/\/ /gm, ""));
             cases.push("WASM " + name);
@@ -294,7 +295,7 @@ const server = http.createServer((request, response) => {
         assert(noisy.messages < 128 && noisy.length >= 524288 && noisy.length < 524400);
         cases.push("Bounded UTF-8 output on alternating streams");
         for (const name of ["99_list_map", "99_arena_maps", "99_arena_virtual"]) {
-            const source = fs.readFileSync(path.join(docs, "..", "dev", "tests", name + ".k"), "utf8");
+            const source = fs.readFileSync(path.join(fixtures, name + ".k"), "utf8");
             await run(source, "");
             cases.push("WASM runs " + name);
         }
