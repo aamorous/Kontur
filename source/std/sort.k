@@ -1,14 +1,14 @@
-// std:sort — упорядочить список, проверить порядок, найти в упорядоченном.
-// asc/desc — «<» типа (числа, буквы, строки), без сохранения порядка равных.
-// Не хуже n·log n всегда. Для плотных int возможен подсчёт частот,
-// в общем случае работает быстрая сортировка с переходом на пирамидальную.
-// by/with сохраняют порядок равных (слияние индексов, без копий элементов).
-//   sort.asc(*scores)                     // по возрастанию
-//   sort.by(*es, fun(a: &Enemy, b: &Enemy) -> bool { return a.hp < b.hp })   // по своему правилу
+// std:sort orders a list, checks its order and searches sorted values.
+// asc and desc rely on the type's < operator for numbers, characters and strings. Ties are unstable.
+// Worst-case time is O(n log n). Dense integer ranges can use counting sort.
+// Other inputs use quicksort with a heapsort fallback.
+// by and with preserve ties by merging indices without copying the elements.
+//   sort.asc(*scores)
+//   sort.by(*es, fun(a: &Enemy, b: &Enemy) -> bool { return a.hp < b.hp })
 //   if i := sort.search(&scores, 42) { ... }
 package sort
 
-// По возрастанию: 1, 2, 3.
+// Ascending order (1, 2, 3).
 pub fun asc[T](xs: *list[T]) {
     n := xs.len
     if n < 2 {
@@ -23,21 +23,21 @@ pub fun asc[T](xs: *list[T]) {
     quick(*xs, 0, n - 1, depth)
 }
 
-// По убыванию: 3, 2, 1.
+// Descending order (3, 2, 1).
 pub fun desc[T](xs: *list[T]) {
     asc(*xs)
     reverse(*xs)
 }
 
-// По своему правилу: less(a, b) — должен ли a стоять раньше b.
+// Pass a comparator where less(a, b) means that a precedes b.
 //   sort.by(*enemies, fun(a: &Enemy, b: &Enemy) -> bool { return a.hp < b.hp })
-// Равные остаются в прежнем порядке (n·log n, два списка индексов на время; без копий T).
+// Stable O(n log n) sort using two temporary index lists and no copies of T.
 pub fun by[T](xs: *list[T], less: fun(&T, &T) -> bool) {
     n := xs.len
     if n < 2 {
         return
     }
-    // Только строго убывающий ряд можно развернуть без перестановки равных.
+    // Only strictly descending runs can be reversed while preserving the order of ties.
     descending := less(xs[1], xs[0])
     run := 2
     for run < n && less(xs[run], xs[run - 1]) == descending {
@@ -49,7 +49,7 @@ pub fun by[T](xs: *list[T], less: fun(&T, &T) -> bool) {
         }
         return
     }
-    // Сливаем индексы: сами T всё время остаются действительными значениями.
+    // Merge indices to keep every T valid throughout the sort.
     order: list[int]
     buffer: list[int]
     order.reserve(n)
@@ -70,11 +70,11 @@ pub fun by[T](xs: *list[T], less: fun(&T, &T) -> bool) {
     apply_order(*xs, &order, *buffer)
 }
 
-// По своему правилу, которому нужны данные со стороны: ctx идёт в less третьим.
-//   sort.with(*enemies, hero.pos, fun(a: &Enemy, b: &Enemy, at: &vec2) -> bool {
-//       return math.distance(a.pos, at) < math.distance(b.pos, at)
+// Pass extra data as the third argument to less through ctx.
+//   sort.with(*enemies, &hero.pos, fun(a: &Enemy, b: &Enemy, at: &vec2) -> bool {
+//       return math.distance(&a.pos, at) < math.distance(&b.pos, at)
 //   })
-// Как by: равные остаются в прежнем порядке.
+// Like by, this preserves the original order of ties.
 pub fun with[T, C](xs: *list[T], ctx: &C, less: fun(&T, &T, &C) -> bool) {
     n := xs.len
     if n < 2 {
@@ -111,7 +111,7 @@ pub fun with[T, C](xs: *list[T], ctx: &C, less: fun(&T, &T, &C) -> bool) {
     apply_order(*xs, &order, *buffer)
 }
 
-// Задом наперёд.
+// Reverse the list.
 pub fun reverse[T](xs: *list[T]) {
     i := 0
     j := xs.len - 1
@@ -122,7 +122,7 @@ pub fun reverse[T](xs: *list[T]) {
     }
 }
 
-// Упорядочен ли по возрастанию.
+// Check whether the list is in ascending order.
 pub fun is_sorted[T](xs: &list[T]) -> bool {
     for i in 1..xs.len {
         if xs[i] < xs[i - 1] {
@@ -132,7 +132,7 @@ pub fun is_sorted[T](xs: &list[T]) -> bool {
     return true
 }
 
-// Где x в списке, упорядоченном по возрастанию (двоичный поиск): индекс или none.
+// Binary search an ascending list for x and return its index or none.
 pub fun search[T](xs: &list[T], x: &T) -> int? {
     lo := 0
     hi := xs.len
@@ -150,10 +150,10 @@ pub fun search[T](xs: &list[T], x: &T) -> int? {
     return none
 }
 
-// Поменять местами i-й и j-й.
+// Swap the elements at i and j.
 pub fun swap[T](xs: *list[T], i: int, j: int) {
-    // Только перенос байтов: не создаёт пустой T и не вызывает Clone/Drop.
-    // Обе ссылки проверяют границы до первого изменения.
+    // Move bytes without constructing an empty T or calling Clone or Drop.
+    // Check both indices before changing either element.
     unsafe {
         a := ptr[u8](addr(xs[i]))
         b := ptr[u8](addr(xs[j]))
@@ -168,7 +168,7 @@ pub fun swap[T](xs: *list[T], i: int, j: int) {
     }
 }
 
-// --- как это сделано ---
+// Implementation
 
 fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
     lo := from
@@ -180,7 +180,7 @@ fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
             return
         }
         depth -= 1
-        // опора — средний из трёх, на место lo
+        // Choose the median of three as the pivot and move it to lo.
         mid := lo + (hi - lo) / 2
         if xs[mid] < xs[lo] {
             swap(*xs, mid, lo)
@@ -192,7 +192,7 @@ fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
             swap(*xs, hi, mid)
         }
         swap(*xs, lo, mid)
-        // равные опоре расходятся в обе стороны: на одинаковых — пополам, не n²
+        // Split ties across both sides to keep partitions balanced on identical input.
         i := lo
         j := hi + 1
         for {
@@ -210,7 +210,7 @@ fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
             swap(*xs, i, j)
         }
         swap(*xs, lo, j)
-        // меньшая часть — вглубь, большая — здесь же (глубина стека не больше log n)
+        // Recurse on the smaller partition and loop over the larger one to bound the stack by O(log n).
         if j - lo < hi - j {
             quick(*xs, lo, j - 1, depth)
             lo = j + 1
@@ -222,7 +222,7 @@ fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
     insertion(*xs, lo, hi)
 }
 
-// (куски индексов по width слиты по два; равные — сначала левый)
+// Merge adjacent runs of width indices, taking ties from the left first.
 fun merge_pass[T](dst: *list[int], src: &list[int], xs: &list[T], width: int, less: fun(&T, &T) -> bool) {
     n := src.len
     lo := 0
@@ -265,8 +265,8 @@ fun merge_pass_with[T, C](dst: *list[int], src: &list[int], xs: &list[T], width:
     }
 }
 
-// order[new] = old; positions[old] = new. Каждый цикл требует не больше
-// своей длины обменов, без копий T и без временных недействительных элементов.
+// order[new] = old and positions[old] = new. Each cycle takes at most
+// one swap per element without copying T or leaving an invalid element.
 fun apply_order[T](xs: *list[T], order: &list[int], positions: *list[int]) {
     for target in 0..order.len {
         positions[order[target]] = target

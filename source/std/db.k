@@ -1,4 +1,4 @@
-// std:db — типизированные таблицы. Имена и типы колонок берутся из структуры строки.
+// std:db derives column names and types from the row struct.
 package db
 
 import (
@@ -13,17 +13,17 @@ const magic = "KONTURDB1\r\n"
 const max_frame = 67108864
 const max_row = 16777216
 const header_size = 24
-// Бюджет на служебные поля записи кэша, помимо длины тела.
+// Budget for cache entry metadata in addition to the row body.
 const cache_overhead = 64
 
-// Одно поле сохраняет формат std:binary — длина и исходные байты файла.
+// A single field uses std:binary encoding with a length followed by the raw file bytes.
 pub struct Blob {
     pub bytes: string
 }
 
 pub fun blob(bytes: string) -> Blob = Blob{bytes: bytes}
 
-// Ограничиваем чтение заранее. Полный размер строки проверяется при записи в таблицу.
+// Bound the read up front. The table checks the total row size on write.
 pub fun read_file(path: &string) -> Blob or string {
     return ok blob(os.read_file(path, limit: max_row)?)
 }
@@ -223,7 +223,7 @@ pub struct Info {
     pub peak_readers: int
 }
 
-// Эти три адаптера специализируются при проверке схемы.
+// The compiler specializes these three adapters when checking the schema.
 fun attach[S](game: *S, link: &mutex[Session], setup: bool) -> void or string {
     return fail "db: invalid schema"
 }
@@ -816,7 +816,7 @@ fun valid_name(name: &string) -> bool {
     return true
 }
 
-// Индекс столбца совпадает с его позицией в двоичной записи. Старые позиции стабильны.
+// Each column keeps its index in the binary record when the schema grows.
 fun configure(rel: *Relation, schema: &string) -> void or string {
     if schema == rel.schema && rel.kinds.len != 0 {
         return ok
@@ -857,8 +857,8 @@ fun configure(rel: *Relation, schema: &string) -> void or string {
     if id < 0 {
         return fail "db: missing primary key"
     }
-    // При добавлении колонок старое тело получает нулевые значения. Проверяем
-    // итоговый размер до записи схемы, пока исходная база полностью читаема.
+    // New columns get zero values in existing rows. Check the resulting
+    // size before writing the schema so the old database stays readable.
     if rel.rows.len != 0 {
         widths: list[int]
         widths.push(0)
@@ -900,7 +900,7 @@ fun crc_bytes(table: &u32[256], bytes: &string) -> u32 {
     return c ^ 0xffffffff
 }
 
-// Канонический unsigned LEB128, тот же порядок байтов, что и в std:binary.
+// Canonical unsigned LEB128 in the same byte order as std:binary.
 fun varint(bytes: &string, pos: *int) -> u64 or string {
     bits: u64
     for shift in 0..10 {
@@ -1095,7 +1095,7 @@ fun load(store: *Store, path: &string, create, readonly: bool) -> void or string
     return ok
 }
 
-// Восстановление индексов начинается только после проверки всех схем.
+// Rebuild indexes only after validating every schema.
 fun rebuild(store: *Store) -> void or string {
     for slot in 0..store.tables.len {
         for i in 0..store.tables[slot].keys.len {
@@ -1229,7 +1229,7 @@ fun evict(store: *Store, at: int) {
     store.free_pages.push(at)
 }
 
-// CLOCK — второй шанс для недавно читавшихся строк. Вытеснение никогда не пишет на диск.
+// CLOCK gives recently read rows a second chance. Eviction never writes to disk.
 fun cache(store: *Store, slot, id: int, bytes: string) {
     if bytes.len == 0 || bytes.len + cache_overhead > store.cache_limit {
         return
@@ -1338,8 +1338,8 @@ fun serialize(store: &Store, payload: *string) {
     }
 }
 
-// Снимок создаётся в соседнем временном файле и публикуется целиком.
-// Записывается только актуальное состояние. История транзакций начинается заново.
+// Write a temporary snapshot next to the database and publish it in one step.
+// Copy the current state and start a new transaction history.
 fun flush_snapshot(file: *os.File, crc: &u32[256], payload: *string, seq: *int) -> void or string {
     if payload.len > 0 {
         seq += 1
@@ -1405,7 +1405,7 @@ pub fun compact(path, destination: &string) -> void or string {
     return copy_snapshot(&link, destination)
 }
 
-// Каждая группа изменений записана одним кадром. До flush основной индекс неизменен.
+// Each change set occupies one frame. Keep the primary index intact until flush.
 fun commit(store: *Store) -> void or string {
     dirty := store.dirty_bytes > 0
     for rel in &store.tables {
@@ -1431,7 +1431,7 @@ fun commit(store: *Store) -> void or string {
             return fail reason
         }
     }
-    // Те же плотные map в неизменном порядке. Каталог расположен перед записями.
+    // Preserve the order of the dense maps. The directory precedes the records.
     offset := store.end - store.dirty_bytes
     for slot in 0..store.tables.len {
         store.tables[slot].changed = false
@@ -1710,8 +1710,8 @@ struct Matches {
     presorted: bool
 }
 
-// У ограниченной выборки в корне кучи лежит худшая из нужных строк.
-// Без limit выгоднее просто собрать и один раз отсортировать все ключи.
+// For a bounded query, keep the worst selected row at the root of the heap.
+// With no limit, collect all keys and sort them once.
 fun keep_best(items: *list[Hit], hit: Hit, top: int, descending: bool) {
     if top < 0 {
         items.push(hit)
@@ -1769,8 +1769,8 @@ fun consider[T](out: *Matches, rel: &Relation, q: &Query[T], id: int, bytes: &st
     return ok false
 }
 
-// Полный проход не вытесняет из кэша строки, к которым обращаются по ключу.
-// Читаем неизменённые байты напрямую, без копии всего списка id.
+// Keep rows fetched by key in the cache during a full scan.
+// Read unchanged bytes directly without copying the entire ID list.
 fun scan[T](out: *Matches, file: &os.File, crc: &u32[256], pages: &list[Page], rel: &Relation, q: &Query[T]) -> void or string {
     for id, bytes in &rel.data {
         if !rel.pending.has(id) && consider(*out, rel, q, id, bytes)? {
@@ -1812,7 +1812,7 @@ fun page_count(count, skip, take: int) -> int {
     return take < 0 || take >= available ? available : take
 }
 
-// Сколько элементов индекса расположено перед значением включая или исключая его.
+// Count index entries before the value, optionally including equal entries.
 fun prefix_count(tree: &Tree, value: int, inclusive: bool) -> int {
     n := 0
     at := tree.root
@@ -1877,8 +1877,8 @@ fun indexed_page[T](out: *Matches, rel: &Relation, q: &Query[T]) -> bool {
     return false
 }
 
-// Вторичные индексы сразу учитывают незавершённые изменения транзакции.
-// Читаем только подходящие ключи. Для first и any останавливаемся на первом совпадении.
+// Secondary indexes reflect pending changes in the current transaction.
+// Visit only matching keys. Stop on the first match for first and any.
 fun candidate[T](out: *Matches, file: &os.File, crc: &u32[256], pages: &list[Page], rel: &Relation, q: &Query[T], id: int) -> bool or string {
     if bytes := &rel.pending.get(id) {
         if bytes.len == 0 {
@@ -2173,8 +2173,8 @@ pub fun any_terms[T](q: Query[T], terms: list[Condition]) -> bool or string {
     return ok count(where_terms(q, terms))? != 0
 }
 
-// Плотный AVL-индекс. Узел занимает 32 байта, нулевой номер — пустое поддерево.
-// Счётчик в узле позволяет пропустить произвольное число лидеров за O(log n).
+// A dense AVL index uses 32-byte nodes. Index zero denotes an empty subtree.
+// Subtree counts let us skip any number of leaders in O(log n).
 struct Node {
     value: int
     id: int
@@ -2355,7 +2355,7 @@ fun tree_rank(t: &Tree, value, id: int) -> int or string {
     return fail "db: not found"
 }
 
-// Нормализуем знаки нуля и представления NaN перед хешированием f64.
+// Normalize signed zero and NaN representations before hashing an f64.
 fun group_key(value: &Cell) -> string {
     if value.x == 0.0 {
         return value.text.clone()
@@ -2424,8 +2424,8 @@ fun reverse_change(idx: *Index, change: &Change) {
     }
 }
 
-// Сначала проверяем все ограничения строки. Если один ключ не подходит,
-// остальные индексы и журнал уже принятых изменений должны остаться целыми.
+// Check every row constraint first. If one key is invalid, preserve
+// the other indexes and the log of changes already accepted.
 fun plan_keys(undo: *list[Change], used: int, rel: &Relation, slot, id: int, old, bytes: &string) -> int or string {
     had := old.len != 0
     budget := used
@@ -2443,8 +2443,8 @@ fun plan_keys(undo: *list[Change], used: int, rel: &Relation, slot, id: int, old
                 return fail "db: duplicate unique key"
             }
         }
-        // Одна строка может меняться много раз до фиксации. Для неё хранится
-        // только последнее тело, но откатывать нужно каждую смену ключа.
+        // A row can change several times before commit. Keep only its latest
+        // body while recording enough information to undo each key change.
         budget += 128 + change.old.text.len + change.next.text.len
         if budget > max_frame {
             return fail "db: index undo log exceeds 64 MiB"
@@ -2515,7 +2515,7 @@ fun index_row(idx: *Index, rel: &Relation, id: int, bytes: &string) -> void or s
     return ok
 }
 
-// Индекс строится при открытии или вне транзакции. Кэш сохраняет рабочий набор.
+// Build indexes when opening the store or outside a transaction. Preserve the cached working set.
 fun build_keys(file: &os.File, crc: &u32[256], pages: &list[Page], rel: &Relation, spec: KeySpec) -> Index or string {
     kind := rel.kinds[spec.column]
     idx := Index{column: spec.column, unique: spec.unique, ordered: kind == Kind.Integer || kind == Kind.Boolean}
@@ -2693,7 +2693,7 @@ pub fun insert_all[T](table: &Table[T], rows: &list[T]) -> void or string {
     return ok
 }
 
-// Порядок и повторения ключей значимы. Один захват, одна фиксация на весь список.
+// Preserve key order and duplicates. Take one lock and commit once for the entire list.
 pub fun update_many[T](table: &Table[T], ids: &list[int], edit: fun(*T)) -> void or string {
     check_access(table)?
     lock session := *table.link {
@@ -2843,7 +2843,7 @@ pub fun avg[T, V](q: &Query[T], field: Column[T, V]) -> f64 or string {
 
 pub fun avg[T, V](table: &Table[T], field: Column[T, V]) -> f64 or string = avg(query(table), field)
 
-// Наблюдатель хранит только дескриптор, наружу доступны только метаданные.
+// The monitor retains a handle and exposes only metadata.
 pub struct Monitor {
     link: mutex[Session]
     ready: bool

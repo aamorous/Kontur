@@ -1,22 +1,22 @@
-// std:crypto — хэши (sha256, sha1, md5), HMAC, PBKDF2, base64, hex и случайные байты
-// системы. Байты — в string (не обязательно текст): crypto.hex(x) — показать.
+// std:crypto provides hashes, HMAC, PBKDF2, Base64, hex and system randomness.
+// A string can hold arbitrary bytes. Use crypto.hex(x) to display them.
 //   key := crypto.random(32)
-//   sig := crypto.hmac_sha256(key, message)
+//   sig := crypto.hmac_sha256(&key, &message)
 //   fmt.println("{crypto.hex(crypto.sha256("abc"))}")
 package crypto
 
 import "std:os"
 
-// SHA-256: 32 байта. Потоковое состояние Sha256 ниже остаётся на Kontur.
+// SHA-256 returns 32 bytes. The streaming Sha256 implementation below uses Kontur.
 pub fun sha256(data: &string) -> string {
     return k_crypto_sha256(data)
 }
 
-pub fun sha1(data: &string) -> string { // 20 байт (не для секретного)
+pub fun sha1(data: &string) -> string { // 20 bytes, for legacy formats only
     return k_crypto_sha1(data)
 }
 
-pub fun md5(data: &string) -> string { // 16 байт (не для секретного)
+pub fun md5(data: &string) -> string { // 16 bytes, for legacy formats only
     return k_crypto_md5(data)
 }
 
@@ -24,17 +24,17 @@ pub fun hmac_sha256(key: &string, data: &string) -> string {
     return k_crypto_hmac_sha256(key, data)
 }
 
-// Для кодов аутентификации фиксированной длины. Длина считается открытой.
+// Compare fixed-length authentication tags. Their length is public.
 pub fun equal_tags(a, b: &string) -> bool = k_crypto_equal(a, b)
 
 @safe extern fun k_crypto_equal(a, b: &string) -> bool
 
-// Ключ из пароля: соль, сколько раз (чем больше — тем дольше подбирать), сколько байт.
+// Derive a key from a password, salt, iteration count and output size in bytes.
 pub fun pbkdf2_sha256(password: &string, salt: &string, iterations: int, size: int) -> string {
     return k_crypto_pbkdf2_sha256(password, salt, iterations, size)
 }
 
-// Байты — шестнадцатеричным текстом: "\x01\xff" — "01ff".
+// Encode bytes as hexadecimal text. For example, "\x01\xff" becomes "01ff".
 const HEX_DIGITS = "0123456789abcdef"
 
 pub fun hex(data: &string) -> string {
@@ -60,7 +60,7 @@ fun hex_nibble(byte: u8) -> int {
     return -1
 }
 
-// Строго по две hex-цифры на байт; пробелы и префикс 0x не принимаются.
+// Require exactly two hex digits per byte. Reject spaces and the 0x prefix.
 pub fun unhex(text: &string) -> string or string {
     if text.len % 2 != 0 {
         return fail "это не hex: нечётное число цифр"
@@ -90,7 +90,7 @@ pub fun unbase64(text: &string) -> string or string {
     return ok s
 }
 
-// RFC 4648 URL-safe Base64 без завершающих '=': пригоден для URL и токенов.
+// RFC 4648 URL-safe Base64 without trailing '=' padding.
 pub fun base64url(data: &string) -> string {
     encoded := base64(data)
     out: string
@@ -124,8 +124,8 @@ fun base64url_digit(byte: u8) -> int {
     return -1
 }
 
-// Принимает каноническую URL-safe запись с нужным padding или без него.
-// Чужой алфавит, пробелы, лишние '=' и ненулевые биты padding отвергаются.
+// Accept canonical URL-safe input with or without the required padding.
+// Reject other alphabets, whitespace, extra '=' characters and nonzero padding bits.
 pub fun unbase64url(text: &string) -> string or string {
     length := text.len
     for length > 0 && text[length - 1] == '=' {
@@ -157,8 +157,8 @@ pub fun unbase64url(text: &string) -> string or string {
     return unbase64(&canonical)
 }
 
-// Потоковый SHA-256. Создаётся через sha256_new(), готов к update.
-// Состояние содержит только значения и может копироваться для ветвления хеша.
+// Create a streaming SHA-256 state with sha256_new(), then call update.
+// Copying this value lets two computations share the same prefix.
 pub struct Sha256 {
     words: u32[8]
     block: u8[64]
@@ -228,7 +228,7 @@ fun sha256_block(state: *Sha256) {
     state.words[7] +%= h
 }
 
-// Добавить очередной кусок; ничего не сохраняется за пределами состояния.
+// Add a chunk without keeping a reference to its data.
 pub fun sha256_update(state: *Sha256, data: &string) {
     if !state.initialized {
         state = sha256_new()
@@ -244,7 +244,7 @@ pub fun sha256_update(state: *Sha256, data: &string) {
     }
 }
 
-// Получить текущие 32 байта, не меняя состояние: после sum можно продолжать update.
+// Read the current 32-byte digest. Further updates can follow sum.
 pub fun sha256_sum(state: &Sha256) -> string {
     work := state.clone()
     if !work.initialized {
@@ -277,7 +277,7 @@ pub fun sha256_sum(state: &Sha256) -> string {
     return out
 }
 
-// Хеш файла с ограниченной памятью: читается по 64 КиБ, результат — 32 байта.
+// Read a file in 64 KiB chunks and return a 32-byte digest.
 pub fun sha256_file(path: &string) -> string or string {
     file := os.open(path)?
     state := sha256_new()
@@ -292,7 +292,7 @@ pub fun sha256_file(path: &string) -> string or string {
     return ok sha256_sum(state)
 }
 
-// n случайных байт системы (ключи, соль).
+// Request n random bytes from the operating system for keys or salts.
 pub fun random(n: int) -> string {
     return k_crypto_random(n)
 }

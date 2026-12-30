@@ -1,10 +1,10 @@
-// std:os — аргументы программы, файлы, переменные окружения, выход.
+// std:os provides program arguments, files, environment variables and process exit.
 //   text := os.read_file("level.txt")?
 package os
 
 import "std:temp"
 
-// Аргументы: [0] — сама программа, дальше — что ей передали.
+// Element 0 names the program. User arguments start at index 1.
 pub fun args() -> list[string] {
     xs: list[string]
     for i in 0..k_os_argc() {
@@ -13,8 +13,8 @@ pub fun args() -> list[string] {
     return xs
 }
 
-// Буферизованный файл владеет дескриптором и закрывается при выходе из области.
-// Передавайте &File для чтения/записи; присваивание перемещает владение.
+// A buffered file owns its descriptor and closes it on scope exit.
+// read and write take *File. read_at takes &File. Assignment transfers ownership.
 pub struct File {
     handle: ptr[void]
     lock: File_Lock
@@ -51,7 +51,7 @@ file fun valid_path(path: &string) -> void or string {
     return ok
 }
 
-// Read/ReadWrite требуют существующий файл; Write заменяет его, Append дописывает.
+// Read and ReadWrite require an existing file. Write replaces it and Append adds data at the end.
 pub fun open(path: &string, mode: Mode = Mode.Read) -> File or string {
     valid_path(path)?
     handle: ptr[void]
@@ -67,7 +67,7 @@ file fun release(file: *File) {
     _ = close(*file)
 }
 
-// close идемпотентен. Явный вызов сообщает об ошибке отложенной записи.
+// Repeated close calls are safe. Explicit close reports delayed write errors.
 pub fun close(file: *File) -> void or string {
     empty: ptr[void]
     if file.handle == empty {
@@ -83,8 +83,8 @@ pub fun close(file: *File) -> void or string {
     return ok
 }
 
-// Не ждёт освобождения файла. Режим блокировки сохраняется до close.
-// Для общей блокировки достаточно открыть файл только для чтения.
+// Try to lock without waiting. Hold the lock until close.
+// Read access suffices for a shared lock.
 pub fun lock_file(file: *File, exclusive: bool = true) -> void or string {
     mode := exclusive ? File_Lock.Exclusive : File_Lock.Shared
     if file.lock == mode {
@@ -101,8 +101,8 @@ pub fun lock_file(file: *File, exclusive: bool = true) -> void or string {
     return ok
 }
 
-// До size байт; пустая строка при EOF (или size == 0). Бинарные нули сохраняются.
-// На FIFO/терминале чтение может ждать size байт или EOF; для IPC — std:process.
+// Read up to size bytes, preserving NULs. Return an empty string at EOF or when size == 0.
+// Reading a FIFO or terminal can block until size bytes or EOF. Use std:process for IPC.
 pub fun read(file: *File, size: int = 65536) -> string or string {
     if size < 0 {
         return fail "os.read: отрицательный размер"
@@ -115,8 +115,8 @@ pub fun read(file: *File, size: int = 65536) -> string or string {
     return ok out
 }
 
-// Прочитать до size байт с заданного смещения, сохранив позицию файла.
-// После буферизованной записи сначала выполните flush.
+// Read up to size bytes at a given offset without changing the file position.
+// Call flush after buffered writes before reading at an offset.
 pub fun read_at(file: &File, offset, size: int) -> string or string {
     out: string
     failure: string
@@ -126,10 +126,10 @@ pub fun read_at(file: &File, offset, size: int) -> string or string {
     return ok out
 }
 
-// Записать все байты. Ошибки буферизованной записи также проверяются flush/close.
+// Write every byte. Also check flush or close for buffered write failures.
 pub fun write(file: *File, data: &string) -> void or string {
     at := 0
-    // Проверить закрытый файл даже при пустых данных.
+    // Check for a closed file even if the input is empty.
     if data.len == 0 {
         written: int
         failure: string
@@ -140,7 +140,7 @@ pub fun write(file: *File, data: &string) -> void or string {
     for at < data.len {
         written: int
         failure: string
-        // Частичная запись может остановиться внутри UTF-8; здесь нужны байты.
+        // A partial write may stop inside a UTF-8 sequence. Advance by bytes.
         unsafe {
             if !k_io_write(file.handle, data[at..], *written, *failure) {
                 return fail failure
@@ -154,7 +154,7 @@ pub fun write(file: *File, data: &string) -> void or string {
     return ok
 }
 
-// Положение в байтах после перемещения. Отрицательное смещение допустимо от End.
+// Return the new byte position. Seeking from End permits negative offsets.
 pub fun seek(file: *File, offset: int, origin: Seek = Seek.Start) -> int or string {
     position: int
     failure: string
@@ -164,7 +164,7 @@ pub fun seek(file: *File, offset: int, origin: Seek = Seek.Start) -> int or stri
     return ok position
 }
 
-// Изменить размер открытого для записи файла, сохраняя текущую позицию.
+// Resize a writable file without moving the current position.
 pub fun resize(file: *File, size: int) -> void or string {
     failure: string
     if !k_io_resize(file.handle, size, *failure) {
@@ -173,8 +173,8 @@ pub fun resize(file: *File, size: int) -> void or string {
     return ok
 }
 
-// durable дополнительно просит ОС синхронизировать файл на устройстве хранения.
-// Браузер/WASI возвращают ошибку: fflush там не подтверждает постоянное хранение.
+// With durable set, also ask the OS to synchronize the file to storage.
+// Browsers and WASI report an error because fflush cannot guarantee persistence there.
 pub fun flush(file: *File, durable: bool = false) -> void or string {
     failure: string
     if !k_io_flush(file.handle, durable, *failure) {
@@ -183,8 +183,8 @@ pub fun flush(file: *File, durable: bool = false) -> void or string {
     return ok
 }
 
-// Весь файл в строку. limit == 0 сохраняет прежний режим без заданного лимита.
-// Лимит проверяется во время чтения, а не по размеру файла перед открытием.
+// Read the whole file into a string. A limit of zero keeps the unbounded behavior.
+// Enforce the limit as bytes arrive, even if the file changes size after opening.
 pub fun read_file(path: &string, limit: int = 0) -> string or string {
     if limit < 0 {
         return fail "os.read_file: отрицательный лимит"
@@ -195,7 +195,7 @@ pub fun read_file(path: &string, limit: int = 0) -> string or string {
         size := 65536
         if limit > 0 {
             remaining := limit - text.len
-            // Один лишний байт отличает точный лимит от растущего/длинного файла.
+            // One extra byte distinguishes an exact fit from an oversized or growing file.
             if remaining < size {
                 size = remaining + 1
             }
@@ -213,8 +213,8 @@ pub fun read_file(path: &string, limit: int = 0) -> string or string {
     return ok text
 }
 
-// До 4096 байт из обычного файла текущего пользователя без доступа группы или других.
-// На POSIX проверяется открытый дескриптор, символьная ссылка в конце пути запрещена.
+// Read up to 4096 bytes from a regular file owned and accessible only by the current user.
+// On POSIX, check the open descriptor and reject a symbolic link as the last path component.
 pub fun read_secret(path: &string) -> string or string {
     valid_path(path)?
     out: string
@@ -225,7 +225,7 @@ pub fun read_secret(path: &string) -> string or string {
     return ok out
 }
 
-// Записать строку в файл (старое содержимое заменяется; файла не было — создаётся).
+// Write a string to a file, creating it or replacing its previous contents.
 pub fun write_file(path: &string, data: &string) -> void or string {
     file := open(path, Mode.Write)?
     write(*file, data)?
@@ -233,7 +233,7 @@ pub fun write_file(path: &string, data: &string) -> void or string {
     return ok
 }
 
-// Дописать в конец файла.
+// Append to the end of the file.
 pub fun append_file(path: &string, data: &string) -> void or string {
     file := open(path, Mode.Append)?
     write(*file, data)?
@@ -241,8 +241,8 @@ pub fun append_file(path: &string, data: &string) -> void or string {
     return ok
 }
 
-// Копирование блоками, с атомарной заменой цели. Исходник и цель могут совпадать.
-// До публикации ошибка не меняет прежнюю цель; limit == 0 не задаёт лимита.
+// Copy in chunks and atomically replace the destination. The paths may be identical.
+// A failure before publication leaves the destination intact. A zero limit allows any size.
 pub fun copy_file(from, to: &string, limit: int = 0) -> void or string {
     valid_path(to)?
     if limit < 0 {
@@ -284,7 +284,7 @@ pub fun copy_file(from, to: &string, limit: int = 0) -> void or string {
     return ok
 }
 
-// Переименовать путь с заменой существующей цели, если файловая система позволяет.
+// Rename and replace an existing destination where supported by the filesystem.
 pub fun rename(from, to: &string) -> void or string {
     valid_path(from)?
     valid_path(to)?
@@ -295,7 +295,7 @@ pub fun rename(from, to: &string) -> void or string {
     return ok
 }
 
-// Переименовать путь, только если цель ещё не существует.
+// Rename only if the destination does not exist.
 pub fun rename_exclusive(from, to: &string) -> void or string {
     valid_path(from)?
     valid_path(to)?
@@ -306,19 +306,19 @@ pub fun rename_exclusive(from, to: &string) -> void or string {
     return ok
 }
 
-// Временный файл создаётся исключительно и рядом с целью, затем переименовывается.
-// До публикации ошибка оставляет прежнюю цель; defer удаляет временный файл.
-// При replace_existing=false публикация завершится ошибкой, если цель уже есть.
-// При durable=true ошибка синхронизации каталога ПОСЛЕ публикации означает, что новые
-// байты уже опубликованы, но подтверждение их сохранности получить не удалось.
+// Create an exclusive temporary file beside the destination, then rename it.
+// On failure before publication, defer removes the temporary file and preserves the destination.
+// With replace_existing=false, publication fails if the destination already exists.
+// With durable=true, a directory sync error after the rename means the new data
+// is already visible, but the OS could not confirm that it reached storage.
 pub fun write_atomic(path: &string, data: &string, durable: bool = false, replace_existing: bool = true) -> void or string {
     return write_atomic_stream(path, file -> {
         write(*file, data)?
     }, durable, replace_existing)
 }
 
-// Потоковая запись в соседний временный файл. При ошибке обработчика
-// временный файл удаляется, существующий путь остаётся нетронутым.
+// Stream into a temporary file beside the destination. If the callback fails,
+// remove the temporary file and leave the original path intact.
 pub fun write_atomic_stream(path: &string, produce: fun(*File) -> void or string, durable: bool = false, replace_existing: bool = true) -> void or string {
     valid_path(path)?
     if durable && !k_io_atomic_durable_supported() {
@@ -347,7 +347,7 @@ pub fun write_atomic_stream(path: &string, produce: fun(*File) -> void or string
     return ok
 }
 
-// Удалить файл (или пустую папку).
+// Remove a file or an empty directory.
 pub fun remove(path: &string) -> void or string {
     valid_path(path)?
     failure: string
@@ -357,17 +357,17 @@ pub fun remove(path: &string) -> void or string {
     return ok
 }
 
-// Есть ли там файл или папка.
+// Check whether a file or directory exists.
 pub fun exists(path: &string) -> bool {
     return k_os_kind(path) != 0
 }
 
-// Папка ли это.
+// Check whether this path is a directory.
 pub fun is_dir(path: &string) -> bool {
     return k_os_kind(path) == 2
 }
 
-// Переменная окружения: none, если её нет.
+// Look up an environment variable or return none if absent.
 pub fun env(name: &string) -> string? {
     v: string
     if k_os_env(name, *v) {
@@ -376,35 +376,35 @@ pub fun env(name: &string) -> string? {
     return none
 }
 
-// Закончить программу с этим кодом (0 — всё хорошо). Напечатанное не теряется.
+// Flush printed output and exit with the given status. Zero means success.
 pub fun exit(code: int) {
     k_os_exit(code)
 }
 
-// Программу просят закончить: Ctrl+C или kill (SIGINT, SIGTERM). С первого вызова
-// stopping() такая просьба не обрывает программу, а только делает stopping() true —
-// программа сама доделывает (сохраняет, закрывает) и выходит. Второй Ctrl+C — выход сразу.
+// Check whether Ctrl+C or a signal (SIGINT, SIGTERM) requested shutdown.
+// After the first call to stopping(), a request sets a flag so the program
+// can save, close and exit cleanly. A second Ctrl+C exits immediately.
 pub fun stopping() -> bool {
     return k_os_stopping()
 }
 
-// Что сказала запущенная программа.
+// Output captured from a child process.
 pub struct Output {
-    pub code: int                           // код выхода (0 — всё хорошо)
-    pub stdout: string                         // её вывод
-    pub stderr: string                         // её сообщения об ошибках
+    pub code: int                           // exit status, zero for success
+    pub stdout: string                         // standard output
+    pub stderr: string                         // standard error
 }
 
-// Неудачный запуск сохраняет вывод и код процесса вместе с сообщением.
+// A failed command preserves its output and status alongside the error message.
 pub struct Run_Error {
     pub message: string
     pub output: Output
 }
 
-// Запустить программу и дождаться её: os.run("cc -O2 -o game game.c").
-// Слова — через пробел; слово с пробелами — в кавычках: os.run("cp \"мой файл.txt\" копия.txt").
-// Оболочки нет: * и | — просто символы. Программа ищется в PATH.
-// Ошибка — если не запустилась или кончилась не с кодом 0; Run_Error хранит Output.
+// Run a program and wait for it, e.g. os.run("cc -O2 -o game game.c").
+// Quote arguments containing spaces, e.g. os.run("cp \"my file.txt\" copy.txt").
+// Look up the program on PATH. No shell interprets symbols such as * or |.
+// Launch failure or a nonzero status returns a Run_Error containing the Output.
 pub fun run(cmd: &string) -> Output or Run_Error {
     words: list[string]
     w := ("").clone()
@@ -430,7 +430,7 @@ pub fun run(cmd: &string) -> Output or Run_Error {
     return run_list(&words)
 }
 
-// То же, со словами списком (когда они собраны в коде: в них могут быть пробелы и кавычки).
+// Pass arguments as a list to preserve literal spaces and quotes.
 pub fun run_list(cmd: &list[string]) -> Output or Run_Error {
     output: Output
     if cmd.len == 0 {
@@ -459,7 +459,7 @@ pub fun run_list(cmd: &list[string]) -> Output or Run_Error {
     return fail Run_Error{message: why.clone(), output: output}
 }
 
-// Имена в папке (без «.» и «..»), по порядку. Путь к каждому — path_join(папка, имя).
+// Sorted directory entries excluding "." and "..". Use path_join(dir, name) for full paths.
 pub fun list_dir(path: &string) -> list[string] or string {
     names: list[string]
     all: string
@@ -477,7 +477,7 @@ pub fun list_dir(path: &string) -> list[string] or string {
     return ok names
 }
 
-// Создать папку (уже есть — не ошибка).
+// Create a directory. An existing directory counts as success.
 pub fun make_dir(path: &string) -> void or string {
     failure: string
     if !k_os_make_dir_result(path, *failure) {
@@ -486,7 +486,7 @@ pub fun make_dir(path: &string) -> void or string {
     return ok
 }
 
-// Путь из двух частей: path_join("levels", "1.json") — "levels/1.json".
+// Join two path components. path_join("levels", "1.json") yields "levels/1.json".
 pub fun path_join(a: &string, b: &string) -> string {
     if a.len == 0 {
         return (b).clone()
@@ -500,7 +500,7 @@ pub fun path_join(a: &string, b: &string) -> string {
     return "{a}/{b}"
 }
 
-// Имя в конце пути: "levels/1.json" — "1.json".
+// Return the last path component, e.g. "1.json" for "levels/1.json".
 pub fun path_base(p: &string) -> &string {
     end := p.len
     for end > 1 && is_sep(p[end - 1]) {
@@ -513,7 +513,7 @@ pub fun path_base(p: &string) -> &string {
     return p[i..end]
 }
 
-// Папка пути: "levels/1.json" — "levels"; без папки — ".".
+// Return the parent directory, e.g. "levels" for "levels/1.json", or "." for a bare filename.
 pub fun path_dir(p: &string) -> &string {
     i := p.len
     for i > 0 && !is_sep(p[i - 1]) {
@@ -528,7 +528,7 @@ pub fun path_dir(p: &string) -> &string {
     return p[0..i]
 }
 
-// Расширение с точкой: "1.json" — ".json"; нет — "".
+// Return the extension including its dot, e.g. ".json", or "" if there is none.
 pub fun path_ext(p: &string) -> &string {
     base := &path_base(p)
     i := base.len - 1

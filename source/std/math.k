@@ -1,16 +1,16 @@
-// std:math — константы, корни, степени, тригонометрия, округление, min/max,
-// плавные переходы, целые (gcd, степени двойки), векторы, матрицы и кватернионы.
-// У каждой процедуры два вида: для f64 и для f32 (выбирается по аргументу).
+// std:math provides constants, roots, powers, trigonometry, rounding, min/max,
+// interpolation, integer utilities, vectors, matrices and quaternions.
+// The argument type selects the f64 or f32 overload where available.
 //   d := math.sqrt(dx * dx + dy * dy)
-//   a := math.clamp(angle, -math.PI, math.PI)
-//   mvp := math.perspective(math.radians(f32(60)), w / h, 0.1, 100) * math.look_at(eye, {0, 0, 0}, {0, 1, 0})
+//   a := math.clamp(&angle, -math.PI, math.PI)
+//   mvp := math.perspective(math.radians(f32(60)), w / h, 0.1, 100) * math.look_at(&eye, {0, 0, 0}, {0, 1, 0})
 package math
 
 pub const PI = 3.141592653589793
-pub const TAU = 6.283185307179586   // полный оборот: 2 * PI
+pub const TAU = 6.283185307179586   // one full turn, 2 * PI
 pub const E = 2.718281828459045
 
-// --- корни, степени, логарифмы ---
+// Roots, powers and logarithms
 
 pub fun sqrt(x: f64) -> f64 {
     return c_sqrt(x)
@@ -36,7 +36,7 @@ pub fun exp(x: f32) -> f32 {
     return expf(x)
 }
 
-pub fun log(x: f64) -> f64 { // натуральный
+pub fun log(x: f64) -> f64 { // natural logarithm
     return c_log(x)
 }
 
@@ -60,7 +60,7 @@ pub fun log10(x: f32) -> f32 {
     return log10f(x)
 }
 
-pub fun hypot(x: f64, y: f64) -> f64 { // sqrt(x*x + y*y) без переполнения
+pub fun hypot(x: f64, y: f64) -> f64 { // sqrt(x*x + y*y) without intermediate overflow
     return c_hypot(x, y)
 }
 
@@ -68,7 +68,7 @@ pub fun hypot(x: f32, y: f32) -> f32 {
     return hypotf(x, y)
 }
 
-pub fun cbrt(x: f64) -> f64 { // кубический корень (и у отрицательных)
+pub fun cbrt(x: f64) -> f64 { // cube root, including for negative inputs
     return c_cbrt(x)
 }
 
@@ -76,7 +76,7 @@ pub fun cbrt(x: f32) -> f32 {
     return cbrtf(x)
 }
 
-pub fun exp2(x: f64) -> f64 { // 2 в степени x
+pub fun exp2(x: f64) -> f64 { // 2 raised to the power x
     return c_exp2(x)
 }
 
@@ -84,7 +84,7 @@ pub fun exp2(x: f32) -> f32 {
     return exp2f(x)
 }
 
-// --- тригонометрия (углы — в радианах) ---
+// Trigonometry in radians
 
 pub fun sin(x: f64) -> f64 {
     return c_sin(x)
@@ -134,7 +134,7 @@ pub fun atan(x: f32) -> f32 {
     return atanf(x)
 }
 
-pub fun atan2(y: f64, x: f64) -> f64 { // угол точки (x, y)
+pub fun atan2(y: f64, x: f64) -> f64 { // angle of the point (x, y)
     return c_atan2(y, x)
 }
 
@@ -182,9 +182,9 @@ pub fun degrees(radians: f32) -> f32 {
     return radians * f32(180 / PI)
 }
 
-// --- округление ---
+// Rounding
 
-pub fun floor(x: f64) -> f64 { // вниз: floor(-1.5) = -2
+pub fun floor(x: f64) -> f64 { // round down, e.g. floor(-1.5) = -2
     return c_floor(x)
 }
 
@@ -192,7 +192,7 @@ pub fun floor(x: f32) -> f32 {
     return floorf(x)
 }
 
-pub fun ceil(x: f64) -> f64 { // вверх
+pub fun ceil(x: f64) -> f64 { // round up
     return c_ceil(x)
 }
 
@@ -200,7 +200,7 @@ pub fun ceil(x: f32) -> f32 {
     return ceilf(x)
 }
 
-pub fun round(x: f64) -> f64 { // к ближайшему, половина — от нуля
+pub fun round(x: f64) -> f64 { // round to nearest, ties away from zero
     return c_round(x)
 }
 
@@ -208,7 +208,7 @@ pub fun round(x: f32) -> f32 {
     return roundf(x)
 }
 
-pub fun trunc(x: f64) -> f64 { // отбросить дробь
+pub fun trunc(x: f64) -> f64 { // discard the fractional part
     return c_trunc(x)
 }
 
@@ -216,7 +216,7 @@ pub fun trunc(x: f32) -> f32 {
     return truncf(x)
 }
 
-pub fun fract(x: f64) -> f64 { // дробная часть: fract(2.75) = 0.75
+pub fun fract(x: f64) -> f64 { // fractional part, e.g. fract(2.75) = 0.75
     return x - c_floor(x)
 }
 
@@ -224,7 +224,7 @@ pub fun fract(x: f32) -> f32 {
     return x - floorf(x)
 }
 
-pub fun mod(x: f64, y: f64) -> f64 { // остаток дробного деления
+pub fun mod(x: f64, y: f64) -> f64 { // floating-point remainder
     return c_fmod(x, y)
 }
 
@@ -232,7 +232,7 @@ pub fun mod(x: f32, y: f32) -> f32 {
     return fmodf(x, y)
 }
 
-// --- для любых чисел ---
+// Numeric operations
 
 pub fun min[T](a: &T, b: &T) -> T {
     return a < b ? a : b
@@ -243,12 +243,12 @@ pub fun max[T](a: &T, b: &T) -> T {
 }
 
 pub fun abs[T](x: &T) -> T {
-    // Унарный минус расширяет f16 до f32.
+    // Unary negation widens f16 to f32.
     return x < 0 ? T(-x) : x
 }
 
 pub fun sign[T](x: &T) -> T {
-    // Отрицательная ветка недостижима для беззнаковых T.
+    // Unsigned types never take the negative branch.
     return x > 0 ? 1 : x < 0 ? T(-int(1)) : 0
 }
 
@@ -256,10 +256,10 @@ pub fun clamp[T](x: &T, lo: &T, hi: &T) -> T {
     return x < lo ? lo : x > hi ? hi : x
 }
 
-// От a к b: t = 0 — a, t = 1 — b, 0.5 — посередине.
+// Interpolate from a at t = 0 to b at t = 1. The midpoint is at t = 0.5.
 pub fun lerp[T](a: &T, b: &T, t: &T) -> T = interpolate(a, b, t)
 
-// Отдельная диспетчеризация сохраняет и явные вызовы lerp[T].
+// Separate dispatch keeps explicit lerp[T] calls working.
 fun interpolate[T](a, b, t: &T) -> T {
     if t == 0 {
         return a
@@ -267,14 +267,14 @@ fun interpolate[T](a, b, t: &T) -> T {
     if t == 1 {
         return b
     }
-    // При разных знаках b - a может выйти за диапазон даже для середины.
+    // With opposite signs, b - a may overflow even at the midpoint.
     if t > 0 && t < 1 && (a < 0) != (b < 0) {
         return a * (1 - t) + b * t
     }
     return a + (b - a) * t
 }
 
-// У SIMD сравнение даёт маску. У матриц вес участвует в матричном умножении.
+// SIMD comparisons produce masks. Matrix weights use matrix multiplication.
 fun interpolate(a, b, t: simd f32[4]) -> simd f32[4] {
     weight := splat(f32(1))
     value := a * (weight - t) + b * t
@@ -313,9 +313,9 @@ fun interpolate(a, b, t: &vec3) -> vec3 = a * (vec3{1, 1, 1} - t) + b * t
 
 fun interpolate(a, b, t: &vec4) -> vec4 = a * (vec4{1, 1, 1, 1} - t) + b * t
 
-// --- плавные переходы и углы ---
+// Interpolation and angles
 
-// Обратно к lerp: где v между a и b (a — 0, b — 1).
+// Inverse of lerp. Return the position of v between a (0) and b (1).
 pub fun inverse_lerp(a: f64, b: f64, v: f64) -> f64 {
     if a == b {
         return 0
@@ -332,7 +332,7 @@ pub fun inverse_lerp(a: f32, b: f32, v: f32) -> f32 {
     return a == b ? 0 : f32((f64(v) - f64(a)) / (f64(b) - f64(a)))
 }
 
-// v из [a1, b1] в то же место [a2, b2]: remap(5, 0, 10, 100, 200) = 150.
+// Map [a1, b1] to [a2, b2]. For example, remap(5, 0, 10, 100, 200) = 150.
 pub fun remap(v: f64, a1: f64, b1: f64, a2: f64, b2: f64) -> f64 {
     return lerp(a2, b2, inverse_lerp(a1, b1, v))
 }
@@ -341,7 +341,7 @@ pub fun remap(v: f32, a1: f32, b1: f32, a2: f32, b2: f32) -> f32 {
     return lerp(a2, b2, inverse_lerp(a1, b1, v))
 }
 
-// В 0..1.
+// Clamp to [0, 1].
 pub fun saturate(x: f64) -> f64 {
     return clamp(x, 0, 1)
 }
@@ -350,7 +350,7 @@ pub fun saturate(x: f32) -> f32 {
     return clamp(x, 0, 1)
 }
 
-// 0 до края, 1 от него (как в шейдерах).
+// Return 0 below the edge and 1 at or above it, as in shaders.
 pub fun step(edge: f64, x: f64) -> f64 {
     return x < edge ? 0 : 1
 }
@@ -359,7 +359,7 @@ pub fun step(edge: f32, x: f32) -> f32 {
     return x < edge ? 0 : 1
 }
 
-// Плавно от 0 (x <= e0) до 1 (x >= e1); smootherstep — ещё плавнее у краёв.
+// Blend from 0 at x <= e0 to 1 at x >= e1. smootherstep is flatter near the edges.
 pub fun smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     t := saturate(inverse_lerp(e0, e1, x))
     return t * t * (3 - 2 * t)
@@ -370,8 +370,8 @@ pub fun smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     return t * t * (3 - 2 * t)
 }
 
-// Вычисляем полином в ближайшей к нулю половине. На втором участке
-// P(t) = 1 - P(1 - t), без вычитания почти равных больших членов.
+// Evaluate the polynomial on the half closest to zero. For the other half,
+// use P(t) = 1 - P(1 - t) to avoid subtracting large, nearly equal terms.
 fun smoother_weight(t: f64) -> f64 {
     u := t > 0.5 ? 1 - t : t
     value := u * u * u * (u * (u * 6 - 15) + 10)
@@ -386,7 +386,7 @@ pub fun smootherstep(e0: f32, e1: f32, x: f32) -> f32 {
     return f32(smoother_weight(f64(saturate(inverse_lerp(e0, e1, x)))))
 }
 
-// К цели, но не дальше чем на step за раз (скорость без перелёта).
+// Move at most step toward the target without overshooting.
 pub fun move_toward(from: f64, to: f64, step: f64) -> f64 {
     if abs(to - from) <= step {
         return to
@@ -401,7 +401,7 @@ pub fun move_toward(from: f32, to: f32, step: f32) -> f32 {
     return from + sign(to - from) * step
 }
 
-// В [lo, hi), по кругу: wrap(370, 0, 360) = 10, wrap(-1, 0, 360) = 359.
+// Wrap into [lo, hi). For example, wrap(370, 0, 360) = 10 and wrap(-1, 0, 360) = 359.
 pub fun wrap(x: f64, lo: f64, hi: f64) -> f64 {
     return lo > hi ? -wrap_forward(-x, -lo, -hi) : wrap_forward(x, lo, hi)
 }
@@ -419,17 +419,17 @@ fun wrap_forward[T](x, lo, hi: T) -> T {
     }
     period := hi - lo
     if is_inf(f64(period)) {
-        // Такой интервал шире любого конечного |x|. Достаточно одного переноса.
+        // The interval is wider than any finite |x|. One adjustment suffices.
         value := x < lo ? hi - (lo - x) : lo + (x - hi)
         return value >= hi || value < lo ? lo : value
     }
-    // Обычно выходим за границу всего на один период.
+    // Most inputs are at most one period outside the interval.
     once := x < lo ? x + period : x - period
     if once >= lo && once < hi {
         return once
     }
-    // Сначала берём остатки. У x - lo могут потеряться младшие разряды
-    // или переполниться разность, даже когда сам период конечен.
+    // Take remainders first. Subtracting lo from x can lose low bits
+    // or overflow even when the period itself is finite.
     rest := mod(x, period)
     if rest >= lo && rest < hi {
         return rest
@@ -442,11 +442,11 @@ fun wrap_forward[T](x, lo, hi: T) -> T {
     }
     shift := rest - origin
     value := shift < 0 ? hi + shift : lo + shift
-    // Округление может дать ровно hi. Эта граница принадлежит следующему периоду.
+    // Rounding can produce hi exactly. That boundary belongs to the next period.
     return value >= hi || value < lo ? lo : value
 }
 
-// Кратчайший поворот от угла a к b (радианы, -PI..PI): angle_diff(0.1, 6.2) < 0.
+// Shortest signed turn from a to b in radians, in [-PI, PI]. For example, angle_diff(0.1, 6.2) < 0.
 pub fun angle_diff(a: f64, b: f64) -> f64 {
     return wrap(b - a, -PI, PI)
 }
@@ -455,7 +455,7 @@ pub fun angle_diff(a: f32, b: f32) -> f32 {
     return wrap(b - a, -f32(PI), f32(PI))
 }
 
-// От угла a к b кратчайшим путём (t: 0..1).
+// Interpolate from angle a to b along the shortest arc for t in [0, 1].
 pub fun lerp_angle(a: f64, b: f64, t: f64) -> f64 {
     return a + angle_diff(a, b) * t
 }
@@ -464,7 +464,7 @@ pub fun lerp_angle(a: f32, b: f32, t: f32) -> f32 {
     return a + angle_diff(a, b) * t
 }
 
-// Почти равны: |a - b| <= eps.
+// Approximately equal if |a - b| <= eps.
 pub fun approx(a: f64, b: f64, eps: f64) -> bool {
     return abs(a - b) <= eps
 }
@@ -473,11 +473,11 @@ pub fun approx(a: f32, b: f32, eps: f32) -> bool {
     return abs(a - b) <= eps
 }
 
-// --- целые ---
+// Integers
 
-// Наибольший общий делитель и наименьшее общее кратное (у нулей — 0).
+// Greatest common divisor and least common multiple. Both return 0 for (0, 0).
 pub fun gcd(a: int, b: int) -> int {
-    // Модуль минимального int может не поместиться, хотя сам НОД представим.
+    // The magnitude of the smallest int may overflow even when the GCD fits.
     x := a
     y := b
     for y != 0 {
@@ -495,8 +495,8 @@ pub fun lcm(a: int, b: int) -> int {
     return a == 0 || b == 0 ? 0 : abs(a / gcd(a, b) * b)
 }
 
-// Деление вниз и остаток со знаком делителя: floor_div(-7, 2) = -4, floor_mod(-7, 2) = 1
-// (индекс по кругу: floor_mod(i - 1, n)).
+// Floor division and remainder with the divisor's sign. floor_div(-7, 2) = -4, floor_mod(-7, 2) = 1.
+// Use floor_mod(i - 1, n) for circular indexing.
 pub fun floor_div(a: int, b: int) -> int {
     q := a / b
     return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q
@@ -507,8 +507,8 @@ pub fun floor_mod(a: int, b: int) -> int {
     return (r != 0 && (r < 0) != (b < 0)) ? r + b : r
 }
 
-// Целая степень: ipow(3, 4) = 81 (n >= 0). Как у целочисленного *,
-// при переполнении в debug возникает паника, в release остаются младшие 64 бита.
+// Integer exponentiation for n >= 0, e.g. ipow(3, 4) = 81. As with integer multiplication,
+// overflow panics in debug builds and retains the low 64 bits in release builds.
 pub fun ipow(x: int, n: int) -> int {
     r := 1
     b := x
@@ -525,13 +525,13 @@ pub fun ipow(x: int, n: int) -> int {
     return r
 }
 
-// Целый корень вниз: isqrt(17) = 4.
+// Floor of the square root, e.g. isqrt(17) = 4.
 pub fun isqrt(n: int) -> int {
     if n < 2 {
         return n < 0 ? 0 : n
     }
     x := int(c_sqrt(f64(n)))
-    // Проверяем через деление: квадрат следующего числа может не поместиться.
+    // Compare using division because squaring the next candidate may overflow.
     for x > n / x {
         x -= 1
     }
@@ -541,12 +541,12 @@ pub fun isqrt(n: int) -> int {
     return x
 }
 
-// Степень двойки ли; ближайшая не меньше (next_pow2(100) = 128, у 0 и 1 — 1).
+// Power-of-two test and ceiling. next_pow2(100) = 128, and both 0 and 1 map to 1.
 pub fun is_pow2(x: int) -> bool {
     return x > 0 && (x & (x - 1)) == 0
 }
 
-// Для x > 2^62 положительный результат не помещается в int в любом режиме.
+// For x > 2^62 the positive result exceeds the range of int in every build mode.
 pub fun next_pow2(x: int) -> int {
     if x > 4611686018427387904 {
         panic("math.next_pow2: результат не помещается в int")
@@ -558,7 +558,7 @@ pub fun next_pow2(x: int) -> int {
     return p
 }
 
-// --- векторы (vec2 vec3 vec4) ---
+// Vectors (vec2, vec3, vec4)
 
 pub fun dot(a: &vec2, b: &vec2) -> f32 {
     return a.x * b.x + a.y * b.y
@@ -580,7 +580,7 @@ fun largest_axis(v: &vec4) -> f32 = max(max(abs(v.x), abs(v.y)), max(abs(v.z), a
 
 fun largest_axis(v: &quat) -> f32 = max(max(abs(v.x), abs(v.y)), max(abs(v.z), abs(v.w)))
 
-// Вне диапазона нормальных f32 приводим наибольшую компоненту к 1.
+// Outside the normal f32 range, rescale the largest component to unit magnitude.
 fun rescale_square(square: f32) -> bool = square < 1.17549435e-38 || square > 3.4028234663852886e38
 
 fun vector_length[T](v: &T) -> f32 {
@@ -596,7 +596,7 @@ fun vector_length[T](v: &T) -> f32 {
     return size * sqrtf(dot(u, u))
 }
 
-// Длина; length_squared — без корня (сравнивать расстояния — быстрее).
+// Use length_squared for distance comparisons to skip the square root.
 pub fun length(v: &vec2) -> f32 = vector_length(v)
 
 pub fun length(v: &vec3) -> f32 = vector_length(v)
@@ -640,19 +640,19 @@ fun unit_vector[T](v, zero: &T) -> T {
     if size == 0 {
         return zero
     }
-    // Саму длину в исходном масштабе можно не представлять в f32.
+    // The length at the original scale may exceed the range of f32.
     u := v / size
     return u / sqrtf(dot(u, u))
 }
 
-// Того же направления, длины 1 (нулевой — нулевой).
+// Return a unit vector in the same direction. The zero vector stays zero.
 pub fun normalize(v: &vec2) -> vec2 = unit_vector(v, v)
 
 pub fun normalize(v: &vec3) -> vec3 = unit_vector(v, v)
 
 pub fun normalize(v: &vec4) -> vec4 = unit_vector(v, v)
 
-// Перпендикуляр к обоим (правило правой руки). У vec2 — число: > 0, если b левее a.
+// Right-handed cross product. For vec2 the scalar result is positive when b lies to the left of a.
 pub fun cross(a: &vec3, b: &vec3) -> vec3 {
     return vec3{
         a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x
@@ -663,14 +663,14 @@ pub fun cross(a: &vec2, b: &vec2) -> f32 {
     return a.x * b.y - a.y * b.x
 }
 
-// Перпендикуляр на плоскости: повёрнут на 90° против часовой.
+// Perpendicular in the plane, rotated 90 degrees counterclockwise.
 pub fun perp(v: &vec2) -> vec2 {
     return vec2{
         -v.y, v.x
     }
 }
 
-// Отражение от поверхности с нормалью n (длины 1): мяч от стены.
+// Reflect off a surface with unit normal n, like a ball bouncing off a wall.
 pub fun reflect(v: &vec2, n: &vec2) -> vec2 {
     return v - n * (2 * dot(v, n))
 }
@@ -679,7 +679,7 @@ pub fun reflect(v: &vec3, n: &vec3) -> vec3 {
     return v - n * (2 * dot(v, n))
 }
 
-// Часть a вдоль b (тень a на b).
+// Component of a along b.
 pub fun project(a: &vec2, b: &vec2) -> vec2 {
     d := dot(b, b)
     return d == 0 ? vec2{} : b * (dot(a, b) / d)
@@ -690,7 +690,7 @@ pub fun project(a: &vec3, b: &vec3) -> vec3 {
     return d == 0 ? vec3{} : b * (dot(a, b) / d)
 }
 
-// Угол между векторами (радианы, 0..PI).
+// Angle between the vectors in radians, in [0, PI].
 pub fun angle_between(a: &vec2, b: &vec2) -> f32 {
     d := length(a) * length(b)
     return d == 0 ? 0 : acosf(clamp(dot(a, b) / d, -1, 1))
@@ -701,7 +701,7 @@ pub fun angle_between(a: &vec3, b: &vec3) -> f32 {
     return d == 0 ? 0 : acosf(clamp(dot(a, b) / d, -1, 1))
 }
 
-// К цели, не дальше чем на step.
+// Move at most step toward the target.
 pub fun move_toward(from: &vec2, to: &vec2, step: f32) -> vec2 {
     d := to - from
     n := length(d)
@@ -714,7 +714,7 @@ pub fun move_toward(from: &vec3, to: &vec3, step: f32) -> vec3 {
     return n <= step || n == 0 ? to : from + d / n * step
 }
 
-// По осям: меньшее, большее, модуль, вниз, вверх, в пределах.
+// Component-wise minimum, maximum, absolute value, floor, ceiling and clamp.
 pub fun min(a: &vec2, b: &vec2) -> vec2 {
     return vec2{
         min(a.x, b.x), min(a.y, b.y)
@@ -823,7 +823,7 @@ pub fun clamp(v: &vec4, lo: &vec4, hi: &vec4) -> vec4 {
     }
 }
 
-// От a к b: t = 0 — a, t = 1 — b.
+// Interpolate from a at t = 0 to b at t = 1.
 fun interpolate_vector[T](a, b: &T, t: f32) -> T {
     if t == 0 {
         return a
@@ -843,7 +843,7 @@ pub fun lerp(a: &vec3, b: &vec3, t: f32) -> vec3 = interpolate_vector(a, b, t)
 
 pub fun lerp(a: &vec4, b: &vec4, t: f32) -> vec4 = interpolate_vector(a, b, t)
 
-// Угол вектора (радианы, от оси x) и вектор длины 1 под углом.
+// Vector angle from the x-axis in radians and a unit vector at that angle.
 pub fun angle(v: &vec2) -> f32 {
     return atan2f(v.y, v.x)
 }
@@ -854,7 +854,7 @@ pub fun from_angle(a: f32) -> vec2 {
     }
 }
 
-// Повернуть на угол (радианы, против часовой).
+// Rotate counterclockwise by the given angle in radians.
 pub fun rotate(v: &vec2, a: f32) -> vec2 {
     c := cosf(a)
     s := sinf(a)
@@ -863,9 +863,9 @@ pub fun rotate(v: &vec2, a: f32) -> vec2 {
     }
 }
 
-// Явные 128-битные пакеты: арифметика по полосам, маски u32[4]/u64[2].
+// Explicit 128-bit vectors with lane-wise arithmetic and u32[4] or u64[2] masks.
 
-// min/max/abs/clamp сохраняют скалярные правила NaN и знака нуля.
+// min, max, abs and clamp follow scalar rules for NaN and signed zero.
 
 pub fun splat(x: f32) -> simd f32[4] {
     return k_simd_f32x4_splat(x)
@@ -1031,11 +1031,11 @@ pub fun any(mask: simd u64[2]) -> bool {
     return k_simd_u64x2_any(mask)
 }
 
-// --- матрицы mat3, mat4 и кватернион quat ---
-// Матрицы — по столбцам (m.x — первый столбец, m[i] — i-й, m[i][j] — столбец i, строка j), как
-// в GL, bgfx, glm и matrix в Odin: их можно отдавать в шейдер как есть. m * v — v повёрнут,
-// сдвинут...; a * b — сначала b, потом a. Камера: правая система (смотрит вдоль -z), глубина
-// 0..1 (её берут все бэкенды bgfx: Vulkan, Metal, D3D, GL с clip control).
+// Matrices (mat3, mat4) and quaternions (quat)
+// Column-major storage matches GL, bgfx, GLM and Odin matrices. m.x is the first column,
+// m[i] is column i, and m[i][j] is row j in that column. Pass matrices directly to shaders.
+// m * v transforms v. The product a * b applies b first, then a. A right-handed camera
+// looks along -z. Depth ranges from 0 to 1 on Vulkan, Metal, D3D and GL with clip control.
 
 pub fun identity3() -> mat3 {
     return mat3{
@@ -1053,7 +1053,7 @@ pub fun identity4() -> mat4 {
     }
 }
 
-// Без поворота.
+// Identity rotation.
 pub fun identity_quat() -> quat {
     return quat{
         0, 0, 0, 1
@@ -1100,8 +1100,8 @@ pub fun determinant(m: &mat4) -> f32 {
     return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
 }
 
-// Обратная: m * inverse(m) — единичная. У вырожденной (определитель 0) её нет — none:
-//   inv := math.inverse(m) or math.identity4()
+// m * inverse(m) is the identity. A singular matrix has determinant zero and returns none.
+//   inv := math.inverse(&m) or math.identity4()
 pub fun inverse(m: &mat3) -> mat3? {
     d := determinant(m)
     if d == 0 {
@@ -1148,7 +1148,7 @@ pub fun inverse(m: &mat4) -> mat4? {
     }
 }
 
-// Сдвиг, размер, поворот (радианы, против часовой, если смотреть с конца оси).
+// Translate, scale and rotate in radians, counterclockwise as seen from the tip of the axis.
 pub fun translate(t: &vec3) -> mat4 {
     return mat4{
         {
@@ -1195,7 +1195,7 @@ pub fun rotation_z(a: f32) -> mat4 {
     }
 }
 
-// Поворот вокруг оси (любой длины) на угол; и тот, что в кватернионе.
+// Rotate about an axis of any length or use the rotation stored in a quaternion.
 pub fun rotation(axis: &vec3, angle: f32) -> mat4 {
     return rotation(axis_angle(axis, angle))
 }
@@ -1226,7 +1226,7 @@ pub fun rotation(q: &quat) -> mat4 {
     }
 }
 
-// Сдвиг, поворот, размер разом (как у узла сцены, glTF): translate(t) * rotation(r) * scale(s).
+// Combine a scene node's transforms as in glTF. Apply translate(t) * rotation(r) * scale(s).
 pub fun trs(t: &vec3, r: &quat, s: &vec3) -> mat4 {
     m := rotation(r)
     return mat4{
@@ -1234,7 +1234,7 @@ pub fun trs(t: &vec3, r: &quat, s: &vec3) -> mat4 {
     }
 }
 
-// Камера в eye смотрит на target; up — где верх (обычно {0, 1, 0}).
+// Place the camera at eye facing target. The up vector is usually {0, 1, 0}.
 pub fun look_at(eye: &vec3, target: &vec3, up: &vec3) -> mat4 {
     f := normalize(target - eye)
     s := normalize(cross(f, up))
@@ -1246,8 +1246,8 @@ pub fun look_at(eye: &vec3, target: &vec3, up: &vec3) -> mat4 {
     }
 }
 
-// Перспектива: fovy — угол обзора по вертикали (радианы), aspect — ширина / высота;
-// near, far — ближе и дальше этого не видно (глубина: near — 0, far — 1).
+// Perspective projection uses a vertical field of view in radians and aspect = width / height.
+// The near and far planes bound the visible range and map to depths 0 and 1.
 pub fun perspective(fovy: f32, aspect: f32, near: f32, far: f32) -> mat4 {
     t := 1 / tanf(fovy / 2)
     return mat4{
@@ -1257,7 +1257,7 @@ pub fun perspective(fovy: f32, aspect: f32, near: f32, far: f32) -> mat4 {
     }
 }
 
-// Без перспективы: видна коробка left..right, bottom..top, near..far (глубина 0..1).
+// Orthographic projection shows the box left..right, bottom..top, near..far with depth in [0, 1].
 pub fun ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> mat4 {
     return mat4{
         {
@@ -1275,7 +1275,7 @@ pub fun ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32)
     }
 }
 
-// Точка через матрицу (с делением на w — и после перспективы); направление — без сдвига.
+// Transform a point and divide by w after projection. Transform directions without translation.
 pub fun transform_point(m: &mat4, p: &vec3) -> vec3 {
     r := m * vec4{p.x, p.y, p.z, 1}
     return r.w == 0 || r.w == 1 ? r.xyz : r.xyz / r.w
@@ -1285,7 +1285,7 @@ pub fun transform_dir(m: &mat4, d: &vec3) -> vec3 {
     return (m * vec4{d.x, d.y, d.z, 0}).xyz
 }
 
-// Левая верхняя 3×3 (поворот и размер, без сдвига) и матрица нормалей.
+// Extract the upper-left 3×3 block for rotation and scale, or compute the normal matrix.
 pub fun mat3_of(m: &mat4) -> mat3 {
     return mat3{
         m.x.xyz, m.y.xyz, m.z.xyz
@@ -1296,7 +1296,7 @@ pub fun normal_matrix(m: &mat4) -> mat3 {
     return transpose(inverse(mat3_of(m)) or identity3())
 }
 
-// На плоскости (2D, mat3 с третьей координатой 1): сдвиг, размер, поворот, точка.
+// Use mat3 for 2D translation, scaling, rotation and points with homogeneous coordinate 1.
 pub fun translate(t: &vec2) -> mat3 {
     return mat3{
         {
@@ -1331,8 +1331,8 @@ pub fun transform_dir(m: &mat3, d: &vec2) -> vec2 {
     return (m * vec3{d.x, d.y, 0}).xy
 }
 
-// Кватернион — поворот: q * v — v повёрнут, a * b — сначала b, потом a.
-// Вокруг оси (любой длины) на угол (радианы).
+// A quaternion represents a rotation. q * v rotates v, and a * b applies b before a.
+// Rotate about an axis of any length by an angle in radians.
 pub fun axis_angle(axis: &vec3, angle: f32) -> quat {
     n := normalize(axis)
     s := sinf(angle / 2)
@@ -1341,13 +1341,13 @@ pub fun axis_angle(axis: &vec3, angle: f32) -> quat {
     }
 }
 
-// Из углов (радианы): x — наклон вверх-вниз, y — поворот влево-вправо, z — крен;
-// сначала z, потом x, потом y (как у камеры и персонажа).
+// Euler angles in radians use x for pitch, y for yaw and z for roll.
+// Apply z first, then x, then y, as for a camera or character.
 pub fun from_euler(angles: &vec3) -> quat {
     return axis_angle({0, 1, 0}, angles.y) * axis_angle({1, 0, 0}, angles.x) * axis_angle({0, 0, 1}, angles.z)
 }
 
-// Кратчайший поворот от направления a к b.
+// Shortest rotation from direction a to direction b.
 pub fun from_to(a: &vec3, b: &vec3) -> quat {
     u := normalize(a)
     v := normalize(b)
@@ -1356,7 +1356,7 @@ pub fun from_to(a: &vec3, b: &vec3) -> quat {
         return identity_quat()
     }
     if d <= -0.999999 {
-        // (напротив: на пол-оборота вокруг любой оси поперёк)
+        // For opposite vectors, turn halfway around any perpendicular axis.
         side := abs(u.x) < 0.9 ? cross(u, {1, 0, 0}) : cross(u, {0, 1, 0})
         return axis_angle(side, f32(PI))
     }
@@ -1372,7 +1372,7 @@ pub fun length(q: &quat) -> f32 = vector_length(q)
 
 pub fun normalize(q: &quat) -> quat = unit_vector(q, identity_quat())
 
-// Обратный поворот (у длины 1 — то же, что inverse, и дешевле).
+// Undo a rotation. For unit quaternions this is cheaper than inverse and gives the same result.
 pub fun conjugate(q: &quat) -> quat {
     return quat{
         -q.x, -q.y, -q.z, q.w
@@ -1387,7 +1387,7 @@ pub fun inverse(q: &quat) -> quat {
     return conjugate(q) / d
 }
 
-// Между поворотами: nlerp — быстро, slerp — с постоянной скоростью (t: 0..1).
+// Interpolate rotations for t in [0, 1]. nlerp is fast and slerp has constant angular speed.
 pub fun nlerp(a: &quat, b: &quat, t: f32) -> quat {
     e := dot(a, b) < 0 ? -b : b
     return normalize(a + (e - a) * t)
@@ -1408,8 +1408,8 @@ pub fun slerp(a: &quat, b: &quat, t: f32) -> quat {
     return a * (sinf((1 - t) * th) / s) + e * (sinf(t * th) / s)
 }
 
-// Биты дробного числа как целое и обратно (IEEE 754): для хешей, упаковки, сравнения
-// по битам. bits(f32(1)) = 0x3f800000, from_bits(u32(0x3f800000)) = 1.
+// Reinterpret IEEE 754 bits for hashing, packing or bitwise comparison.
+// bits(f32(1)) = 0x3f800000 and from_bits(u32(0x3f800000)) = 1.
 pub fun bits(x: f32) -> u32 {
     return u32(c_f32_bits(x))
 }
@@ -1426,7 +1426,7 @@ pub fun from_bits(u: u64) -> f64 {
     return c_f64_from_bits(u)
 }
 
-// Не число (0.0 / 0.0) и бесконечность.
+// NaN (0.0 / 0.0) and infinity.
 pub fun is_nan(x: f64) -> bool {
     return x != x
 }

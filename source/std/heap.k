@@ -1,14 +1,14 @@
-// std:heap — очередь с приоритетом поверх обычного list[T].
-// less(a, b): a нужно извлечь раньше b. Для min-heap — a < b,
-// для max-heap — a > b. Сравнение должно быть строгим и согласованным;
-// порядок равных элементов не сохраняется. Пока список — heap, не меняйте
-// его элементы напрямую: после таких изменений вызовите build заново.
-// Перемещает элементы, не клонирует их. Можно заранее вызвать items.reserve.
+// std:heap implements a priority queue on an ordinary list[T].
+// less(a, b) means that a comes out before b. Use a < b for a min-heap
+// or a > b for a max-heap. The comparison must be strict and consistent.
+// Equal elements may come out in any order. If you edit the list
+// directly, call build again to restore heap order.
+// Elements move without cloning. You can call items.reserve up front.
 package heap
 
 import "std:sort"
 
-// Превратить имеющийся список в heap за O(n), без дополнительного списка.
+// Turn an existing list into a heap in O(n) time and constant extra space.
 pub fun build[T](items: *list[T], less: fun(&T, &T) -> bool) {
     at := items.len / 2
     for at > 0 {
@@ -17,7 +17,7 @@ pub fun build[T](items: *list[T], less: fun(&T, &T) -> bool) {
     }
 }
 
-// Передать значение в очередь: O(log n), не считая роста list.
+// Move a value into the queue in O(log n) time, excluding list growth.
 pub fun push[T](items: *list[T], value: T, less: fun(&T, &T) -> bool) {
     items.push(value)
     at := items.len - 1
@@ -31,7 +31,7 @@ pub fun push[T](items: *list[T], value: T, less: fun(&T, &T) -> bool) {
     }
 }
 
-// Забрать элемент с первым приоритетом за O(log n); пустая очередь — none.
+// Remove the highest-priority value in O(log n) time or return none for an empty queue.
 pub fun pop[T](items: *list[T], less: fun(&T, &T) -> bool) -> T? {
     if items.len == 0 {
         return none
@@ -42,7 +42,7 @@ pub fun pop[T](items: *list[T], less: fun(&T, &T) -> bool) -> T? {
     return value
 }
 
-// Проверить порядок родителей и потомков за O(n), не меняя список.
+// Check parent-child ordering in O(n) time without changing the list.
 pub fun is_valid[T](items: &list[T], less: fun(&T, &T) -> bool) -> bool {
     for at in 1..items.len {
         if less(items[at], items[(at - 1) / 2]) {

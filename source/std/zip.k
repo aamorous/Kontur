@@ -1,35 +1,35 @@
-// std:zip — сжатие deflate, то же, что в .zip, .gz и .png: сжать, распаковать, архивы .zip.
-//   z := zip.gzip(text)                          // как файл .gz (gunzip, 7-Zip его откроют)
-//   back := zip.gunzip(z)?
+// std:zip supports DEFLATE streams, gzip, zlib and ZIP archives.
+//   z := zip.gzip(&text)  // Compatible with gunzip and 7-Zip.
+//   back := zip.gunzip(&z)?
 //   files := zip.read(os.read_file("assets.zip")?)?
-//   for f in files { fmt.println("{f.name}: {f.data.len} байт") }
-//   os.write_file("out.zip", zip.write(files))?
-// deflate / inflate — сам поток deflate; zlib / unzlib — с заголовком zlib (внутри png).
-// В архивах .zip — сжатые (deflate) и несжатые файлы; zip64 (файлы больше 4 ГБ) — нет.
+//   for f in &files { fmt.println("{f.name} ({f.data.len} bytes)") }
+//   os.write_file("out.zip", zip.write(&files))?
+// deflate and inflate use raw streams. zlib and unzlib handle the wrapper used in PNG.
+// ZIP archives support stored and deflated files. ZIP64 is unsupported.
 package zip
 
 pub struct File {
-    pub name: string                           // путь внутри архива: "levels/1.json"
+    pub name: string                           // path inside the archive, e.g. "levels/1.json"
     pub data: string
 }
 
-// Размеры и смещения архивов заданы в байтах. Граница блока может
-// оказаться внутри случайной последовательности UTF-8. Проверка границ
-// строки сохраняется, а проверка целой буквы для двоичных данных не нужна.
+// Archive sizes and offsets count bytes. A block boundary can fall inside
+// a sequence that happens to look like UTF-8. Keep the byte bounds checks
+// and allow splits at any byte boundary in binary data.
 fun byte_range(data: &string, first, last: int) -> &string {
     unsafe {
         return data[first..last]
     }
 }
 
-// Сжать (deflate, RFC 1951).
+// Compress with DEFLATE (RFC 1951).
 pub fun deflate(data: &string) -> string {
     w: Writer
     compress(*w, data)
     return w.out.take()
 }
 
-// Распаковать поток deflate.
+// Decompress a raw DEFLATE stream.
 pub fun inflate(data: &string, limit: int = 0) -> string or string {
     consumed: int
     return inflate_one(data, limit, *consumed)
@@ -65,7 +65,7 @@ fun inflate_one(data: &string, limit: int, consumed: *int) -> string or string {
     return ok out
 }
 
-// Как gzip: заголовок, deflate, контрольная сумма (RFC 1952).
+// Wrap DEFLATE in a gzip header and checksum (RFC 1952).
 pub fun gzip(data: &string) -> string {
     w: Writer
     put_bytes(*w.out, {0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255})
@@ -148,7 +148,7 @@ fun gzip_member(data: &string, limit: int, size: *int) -> string or string {
     return ok out
 }
 
-// С заголовком zlib (RFC 1950): так сжато внутри png.
+// Use a zlib wrapper (RFC 1950), as in PNG.
 pub fun zlib(data: &string) -> string {
     w: Writer
     put_bytes(*w.out, {0x78, 0x9c})
@@ -181,11 +181,11 @@ pub fun unzlib(data: &string, limit: int = 0) -> string or string {
     return ok out
 }
 
-// Файлы архива .zip (папки — без файлов в них — пропускаются).
+// Read files from a ZIP archive, skipping directory entries.
 pub fun read(archive: &string, limit: int = 0) -> list[File] or string = entries(archive, limit, false)
 
-// При извлечении на диск сохраняем пустые каталоги и отклоняем ссылки,
-// специальные файлы и противоречивые заголовки. Имена проверяет получатель.
+// For disk extraction, keep empty directories and reject links,
+// special files and inconsistent headers. The caller validates paths.
 pub fun read_tree(archive: &string, limit: int = 67108864) -> list[File] or string = entries(archive, limit, true)
 
 fun entries(archive: &string, limit: int, tree: bool) -> list[File] or string {
@@ -194,7 +194,7 @@ fun entries(archive: &string, limit: int, tree: bool) -> list[File] or string {
     }
     total := 0
     files: list[File]
-    // конец архива: его оглавление (с конца, перед ним может быть комментарий)
+    // Find the end of the central directory by scanning back past any archive comment.
     e := archive.len - 22
     for e >= 0 && (get32(archive, e) != 0x06054b50 || (tree && e + 22 + get16(archive, e + 20) != archive.len)) {
         if archive.len - e > 65557 {
@@ -303,9 +303,9 @@ fun entries(archive: &string, limit: int, tree: bool) -> list[File] or string {
     return ok files
 }
 
-// Архив .zip из файлов (каждый сжат, если от этого меньше; имена — UTF-8).
-// stored — имена, которые обязаны остаться несжатыми (например resources.arsc
-// в APK, уже сжатые ресурсы или данные для прямого mmap).
+// Build a ZIP archive with UTF-8 names, compressing each file only if that saves space.
+// The stored list names files to keep uncompressed, such as resources.arsc
+// in an APK, precompressed assets or data intended for direct memory mapping.
 pub fun write(files: &list[File], stored: &list[string] = {}) -> string {
     out, dir: string
     for f in &files {
@@ -329,10 +329,10 @@ pub fun write(files: &list[File], stored: &list[string] = {}) -> string {
         offset := out.len
         put32(*out, 0x04034b50)
         put16(*out, 20)
-        put16(*out, 0x0800)                                           // имя — UTF-8
+        put16(*out, 0x0800)                                           // UTF-8 filename
         put16(*out, method)
-        put16(*out, 0)                                                // время: 00:00
-        put16(*out, 0x21)                                             // дата: 1980-01-01
+        put16(*out, 0)                                                // time 00:00
+        put16(*out, 0x21)                                             // date 1980-01-01
         put32(*out, crc)
         put32(*out, size)
         put32(*out, f.data.len)
@@ -376,7 +376,7 @@ pub fun write(files: &list[File], stored: &list[string] = {}) -> string {
     return out
 }
 
-// CRC-32 (та, что в zip, gzip и png).
+// CRC-32 used by ZIP, gzip and PNG.
 fun crc_table() -> u32[256] {
     table: u32[256]
     for n in 0..table.len {
@@ -399,13 +399,13 @@ pub fun crc32(data: &string) -> int {
     return c ^ 0xffffffff
 }
 
-// Adler-32 (та, что в zlib).
+// Adler-32 used by zlib.
 pub fun adler32(data: &string) -> int {
     a := 1
     b := 0
     i := 0
     for i < data.len {
-        // (по 5552 байта: столько сумм ещё не переполнят — и только потом остаток)
+        // Process up to 5552 bytes before taking the remainder to avoid overflowing the sums.
         end := i + 5552 < data.len ? i + 5552 : data.len
         for k in i..end {
             a += int(data[k])
@@ -418,13 +418,13 @@ pub fun adler32(data: &string) -> int {
     return b << 16 | a
 }
 
-// --- распаковка ---------------------------------------------------------------------------
+// Decompression
 
-// биты потока: с младшего
+// read bits least significant first
 struct Bits {
-    at: int                             // следующий байт
+    at: int                             // next byte
     buf: int
-    n: int                              // битов в buf
+    n: int                              // number of bits in buf
 }
 
 fun bits(b: *Bits, s: &string, k: int) -> int or string {
@@ -442,7 +442,7 @@ fun bits(b: *Bits, s: &string, k: int) -> int or string {
     return ok v
 }
 
-// коды Хаффмана: сколько кодов каждой длины, и знаки по порядку кодов
+// Huffman code counts by length and symbols in code order
 struct Huff {
     count: list[int]
     symbol: list[int]
@@ -523,7 +523,7 @@ fun tables() -> Tables {
     }
 }
 
-// блок без сжатия: с начала байта — длина, её дополнение, байты как есть
+// A stored block starts on a byte boundary with its length, one's complement and raw bytes.
 fun stored(b: *Bits, s: &string, out: *string, limit: int) -> void or string {
     b.buf = 0
     b.n = 0
@@ -670,9 +670,9 @@ fun codes(b: *Bits, s: &string, out: *string, lit: &Huff, dist: &Huff, t: &Table
     return ok
 }
 
-// --- сжатие -------------------------------------------------------------------------------
+// Compression
 
-// биты на выход: с младшего
+// write bits least significant first
 struct Writer {
     out: string
     buf: int
@@ -697,8 +697,8 @@ fun flush_bits(w: *Writer) {
     w.n = 0
 }
 
-// LZ77: повторы ищутся по трём первым байтам (цепочки в окне 32 КБ), остальное — буквы;
-// потом блоками по 16 тысяч — свои коды Хаффмана (или без сжатия, если так меньше)
+// LZ77 finds matches by their first three bytes using chains in a 32 KiB window. Emit other bytes as literals.
+// Build Huffman codes per block of about 16,000 entries, or store the block directly if smaller.
 fun compress(w: *Writer, data: &string) {
     n := data.len
     if n == 0 {
@@ -725,8 +725,8 @@ fun compress(w: *Writer, data: &string) {
     for i in 0..size {
         prev.push(-1)
     }
-    lens: list[int] // 0 — буква (в vals), иначе длина повтора
-    vals: list[int] // буква или расстояние
+    lens: list[int] // zero for a literal in vals, otherwise the match length
+    vals: list[int] // literal or distance
     count := n < 16384 ? n : 16384
     lens.reserve(count)
     vals.reserve(count)
@@ -793,7 +793,7 @@ fun hash3(s: &string, i: int) -> int {
     return (int(s[i]) << 10 ^ int(s[i + 1]) << 5 ^ int(s[i + 2])) & 32767
 }
 
-// длина повтора — её код (257..285) и сколько бит после; расстояние — так же
+// Match length code (257..285) and extra bit count. Distances use a similar mapping.
 fun len_code(t: &Tables, n: int) -> int {
     c := 28
     for c > 0 && t.lbase[c] > n {
@@ -830,7 +830,7 @@ fun block(w: *Writer, data: &string, lens: &list[int], vals: &list[int], a: int,
     lf[256] = 1
     ll := huff_lens(&lf, 15)
     dl := huff_lens(&df, 15)
-    if count_used(&dl) == 0 { // (хотя бы один код расстояния)
+    if count_used(&dl) == 0 { // Keep at least one distance code.
         dl[0] = 1
     }
     nlit := 286
@@ -841,7 +841,7 @@ fun block(w: *Writer, data: &string, lens: &list[int], vals: &list[int], a: int,
     for ndist > 1 && dl[ndist - 1] == 0 {
         ndist -= 1
     }
-    // длины обоих кодов подряд — повторы сжаты (16, 17, 18)
+    // Encode both sequences of code lengths together using repeat codes 16, 17 and 18.
     all: list[int]
     for i in 0..nlit {
         all.push(ll[i])
@@ -849,8 +849,8 @@ fun block(w: *Writer, data: &string, lens: &list[int], vals: &list[int], a: int,
     for i in 0..ndist {
         all.push(dl[i])
     }
-    rs: list[int] // знак 0..18
-    rx: list[int] // его биты после
+    rs: list[int] // symbol in [0, 18]
+    rx: list[int] // extra bits for this symbol
     i := 0
     for i < all.len {
         v := all[i]
@@ -894,7 +894,7 @@ fun block(w: *Writer, data: &string, lens: &list[int], vals: &list[int], a: int,
     for nclen > 4 && cl[order[nclen - 1]] == 0 {
         nclen -= 1
     }
-    // сколько выйдет бит — и не меньше ли без сжатия
+    // Compare the compressed bit count with the cost of storing the block directly.
     cost := 3 + 5 + 5 + 4 + 3 * nclen
     for k in 0..rs.len {
         cost += cl[rs[k]] + (rs[k] == 16 ? 2 : rs[k] == 17 ? 3 : rs[k] == 18 ? 7 : 0)
@@ -971,7 +971,7 @@ fun count_used(ls: &list[int]) -> int {
     return n
 }
 
-// длины кодов Хаффмана по частотам (не длиннее limit: иначе частоты сглаживаются и заново)
+// Derive bounded Huffman lengths from frequencies. Smooth the frequencies and retry if a code exceeds limit.
 fun huff_lens(freq: &list[int], limit: int) -> list[int] {
     f := freq.clone()
     for {
@@ -994,7 +994,7 @@ fun huff_lens(freq: &list[int], limit: int) -> list[int] {
     return f
 }
 
-// дерево Хаффмана: два самых редких — в один узел, пока не останется один; длина — глубина
+// Repeatedly combine the two least frequent nodes into one. A symbol's depth gives its code length.
 fun tree_lens(freq: &list[int]) -> list[int] {
     n := freq.len
     ls: list[int]
@@ -1062,7 +1062,7 @@ fun smallest(weight: &list[int], alive: &list[int]) -> int {
     return best
 }
 
-// коды по длинам (как велит RFC 1951), уже задом наперёд: пишутся с младшего бита
+// Assign canonical codes per RFC 1951 and reverse them for least-significant-bit-first output.
 fun codes_of(ls: &list[int]) -> list[int] {
     count: list[int]
     for k in 0..16 {
@@ -1097,7 +1097,7 @@ fun codes_of(ls: &list[int]) -> list[int] {
     return out
 }
 
-// --- байты ------------------------------------------------------------------------------
+// Byte operations
 
 fun get16(s: &string, at: int) -> int {
     if at < 0 || at + 2 > s.len {

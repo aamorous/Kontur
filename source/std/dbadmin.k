@@ -1,5 +1,5 @@
-// Локальная диагностика по отдельному RPC. Владелец выдаёт доступ только к метаданным.
-// Удалённое подключение — по SSH-туннелю. Код аутентификации не шифрует трафик.
+// Use a separate local RPC endpoint for read-only access to diagnostic metadata.
+// Use an SSH tunnel for remote connections. Authentication does not encrypt traffic.
 package dbadmin
 
 import (
@@ -62,8 +62,8 @@ pub fun close(server: &Server) {
     }
 }
 
-// Разные назначения MAC, случайные 32-байтовые вызовы обеих сторон.
-// В ответе подписаны в точности те байты, которые получит декодер.
+// Use distinct MAC purposes and a random 32-byte challenge from each peer.
+// Authenticate the exact response bytes that the decoder will receive.
 fun tag(secret, purpose, challenge, nonce, data: &string) -> string {
     message: string
     message.reserve(purpose.len + 64 + data.len)
@@ -98,7 +98,7 @@ fun reply_once(conn: net.Conn, monitor: db.Monitor, secret: string) -> void or s
     return rpc.reply_bytes(call, &signature)
 }
 
-// Один клиент одновременно, один запрос на соединение, ограниченный срок ожидания.
+// Handle one client at a time with one request per connection and a bounded wait.
 pub fun serve_one(server: Server) -> void or string {
     if !server.enabled {
         return fail "dbadmin: disabled"
@@ -138,7 +138,7 @@ fun fetch(port_number: int, secret: string, out: &chan[db.Info]) -> void or stri
     nonce := crypto.random(32)
     proof := nonce.clone()
     proof.push(tag(&secret, "kontur-db/info/request/v1", &challenge, &nonce, ""))
-    // До аутентификации ответа не передаём чужой текст в терминал.
+    // Authenticate the response before printing any text from the peer.
     reply := rpc.request_bytes(conn, 1, &proof, max_bytes: max_info + 33) or return fail "dbadmin: authentication or transport failed"
     if reply.len < 32 {
         return fail "dbadmin: invalid response"

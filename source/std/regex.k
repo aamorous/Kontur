@@ -1,15 +1,15 @@
-// std:regex — регулярные выражения: найти, проверить, заменить, разрезать по шаблону.
+// std:regex finds, tests, replaces and splits text with regular expressions.
 //   r := regex.compile("(\\d+)-(\\d+)")?
-//   if m := r.find("код 12-34") { fmt.println("{m.groups[1]} и {m.groups[2]}") }   // 12 и 34
-//   t := r.replace("1-2, 3-4", "$2-$1")                                            // 2-1, 4-3
-// Время — линейное от длины текста при любом шаблоне: без отката, шаблон не «взрывается».
-// Шаблон — по буквам UTF-8: «.» — одна буква, [а-яё] — русские.
+//   if m := regex.find(&r, "code 12-34") { fmt.println("{m.groups[1]} and {m.groups[2]}") }
+//   t := regex.replace(&r, "1-2, 3-4", "$2-$1")  // 2-1, 4-3
+// For a fixed pattern, matching takes linear time in the input length without backtracking.
+// Match UTF-8 code points. A dot matches one code point. [а-яё] matches lowercase Russian letters.
 //   abc  .  [abc] [^a-z] [а-яё]   \d \w \s \D \W \S   \. \\ \n \t \r
-//   ^ $ (начало и конец текста)   \b \B (граница слова)
-//   (группа)  (?:группа без номера)  a|b
-//   * + ? {n} {n,} {n,m} — сколько раз; с ? после — как можно меньше: *? +? ?? {n,m}?
-//   (?i) в начале — большие и маленькие буквы одинаковы (и русские)
-// \w — латиница, цифры, _ и русские буквы.
+//   ^ $ (start and end of text)   \b \B (word boundary and its inverse)
+//   (capture)  (?:noncapturing group)  a|b
+//   * + ? {n} {n,} {n,m} repeat a pattern. Append ? for lazy matching, as in *? +? ?? {n,m}?
+//   A leading (?i) ignores case, including for Russian letters.
+// \w includes Latin letters, digits, underscores and Russian letters.
 package regex
 
 import "std:strings"
@@ -17,22 +17,22 @@ import "std:temp"
 
 pub struct Regex {
     pattern: string
-    groups: int                         // групп с номером (без нулевой — всего совпадения)
+    groups: int                         // number of capturing groups, excluding group zero (the entire match)
     icase: bool
     ascii_repeat: Span?                 // capture-free greedy repetition of one ASCII range
-    prog: list[Inst]                    // искать: где угодно в тексте
-    whole: list[Inst]                   // весь текст целиком (full)
+    prog: list[Inst]                    // search anywhere in the text
+    whole: list[Inst]                   // match the entire text
     classes: list[Class]
 }
 
 pub struct Match {
-    pub start: int                          // байт, с которого совпало
-    pub end: int                            // байт после совпадения
-    pub text: string                           // само совпадение
-    pub groups: list[string]                   // [0] — всё совпадение, [1].. — группы ("" — не участвовала)
+    pub start: int                          // byte offset of the match
+    pub end: int                            // byte offset just after the match
+    pub text: string                           // matched text
+    pub groups: list[string]                   // [0] is the entire match. Later entries hold captured groups, with "" for an unmatched group.
 }
 
-// Шаблон — в программу; ошибка — что в нём не так.
+// Compile a pattern or report a syntax error.
 pub fun compile(pattern: &string) -> Regex or string {
     p: Parser
     for c in &pattern {
@@ -77,7 +77,7 @@ pub fun compile(pattern: &string) -> Regex or string {
     }
 }
 
-// Первое совпадение (самое левое) или none.
+// The leftmost match, or none.
 pub fun find(r: &Regex, s: &string) -> Match? {
     vm: Vm
     if !search(r, s, 0, *vm) {
@@ -86,7 +86,7 @@ pub fun find(r: &Regex, s: &string) -> Match? {
     return match_of(r, vm.found, s)
 }
 
-// Все совпадения слева направо (не пересекаются).
+// All nonoverlapping matches from left to right.
 pub fun find_all(r: &Regex, s: &string) -> list[Match] {
     out: list[Match]
     vm: Vm
@@ -98,9 +98,9 @@ pub fun find_all(r: &Regex, s: &string) -> list[Match] {
     return out
 }
 
-// Совпадения по одному, слева направо, без списка: for m in r.each(text) { ... }. Где
-// остановились — в Matches: for его заводит сам; свой (it: regex.Matches, r.each(text, *it)) —
-// чтобы продолжить с того же места.
+// Iterate without building a list using for m in regex.each(&r, &text) { ... }.
+// The loop creates a Matches cursor automatically. To resume later, declare
+// it: regex.Matches and call regex.each(&r, &text, *it) explicitly.
 pub struct Matches {
     from: int
     done: bool
@@ -121,26 +121,26 @@ fun find_next(r: &Regex, s: &string, it: *Matches, vm: *Vm) -> Match? {
     }
     m := match_of(r, vm.found, s)
     it.from = vm.found[1]
-    if vm.found[1] == vm.found[0] {                                 // (пустое совпадение: дальше на букву)
+    if vm.found[1] == vm.found[0] {                                 // Advance by one code point after an empty match.
         _, n := rune_at(s, it.from)
         it.from += n
     }
     return m
 }
 
-// Есть ли совпадение где-нибудь в тексте.
+// Check for a match anywhere in the text.
 pub fun has(r: &Regex, s: &string) -> bool {
     vm: Vm
     return search(r, s, 0, *vm)
 }
 
-// Совпадает ли весь текст целиком.
+// Check whether the whole string matches.
 pub fun full(r: &Regex, s: &string) -> bool {
     vm: Vm
     return run(r, r.whole, s, 0, *vm)
 }
 
-// Каждое совпадение — на with: $0 — всё совпадение, $1..$9 — группы, $$ — сам знак $.
+// Replace each match with the replacement text. Use $0 for the entire match, $1..$9 for groups and $$ for $.
 pub fun replace(r: &Regex, s: &string, with: &string) -> string {
     out: string
     vm: Vm
@@ -187,7 +187,7 @@ pub fun replace(r: &Regex, s: &string, with: &string) -> string {
     return out
 }
 
-// Части текста между совпадениями.
+// Return the pieces of text between matches.
 pub fun split(r: &Regex, s: &string) -> list[string] {
     parts: list[string]
     last := 0
@@ -202,7 +202,7 @@ pub fun split(r: &Regex, s: &string) -> list[string] {
     return parts
 }
 
-// Текст, в котором знаки шаблона — просто знаки: regex.escape("1.5$") — «1\.5\$».
+// Escape literal text for use in a pattern. regex.escape("1.5$") yields 1\.5\$.
 pub fun escape(s: &string) -> string {
     out := ("").clone()
     for c in &s {
@@ -214,7 +214,7 @@ pub fun escape(s: &string) -> string {
     return (out).clone()
 }
 
-// --- как это сделано ---------------------------------------------------------------------
+// Implementation
 
 enum Op {
     Char
@@ -233,8 +233,8 @@ enum Op {
 struct Inst {
     op: Op
     c: rune
-    x: int                              // Split: первый путь (он важнее), Jump: куда, Set: класс, Save: ячейка
-    y: int                              // Split: второй путь
+    x: int                              // Split's preferred path, Jump target, Set class or Save slot
+    y: int                              // Split's second path
 }
 
 struct Span {
@@ -247,7 +247,7 @@ struct Class {
     spans: list[Span]
 }
 
-// дерево шаблона
+// pattern tree
 struct Lit {
     c: rune
 }
@@ -273,13 +273,13 @@ pub struct Alt {
 pub struct Rep {
     x: box[Node]
     min: int
-    max: int                            // -1: сколько угодно
+    max: int                            // -1 means unbounded
     greedy: bool
 }
 
 struct Grp {
     x: box[Node]
-    idx: int                            // -1: без номера
+    idx: int                            // -1 means noncapturing
 }
 
 union Node {
@@ -340,7 +340,7 @@ fun seq(p: *Parser) -> Node or string {
     return ok s
 }
 
-// a, и после него — сколько раз: * + ? {n,m} (и ? после — как можно меньше)
+// An atom followed by a repetition such as * + ? or {n,m}. A trailing ? makes it lazy.
 fun repeat(p: *Parser, a: Node) -> Node or string {
     c := peek(p)
     min := 0
@@ -383,7 +383,7 @@ fun repeat(p: *Parser, a: Node) -> Node or string {
     return ok Rep{x: box(a), min: min, max: max, greedy: greedy}
 }
 
-// {n} {n,} {n,m} — повтор; иначе «{» — просто знак
+// Parse {n}, {n,} or {n,m} as a repetition. Otherwise treat the opening brace literally.
 fun counts(p: &Parser) -> bool {
     i := p.at + 1
     digits := 0
@@ -523,7 +523,7 @@ fun class(p: *Parser) -> Node or string {
     return ok Cls{id: p.classes.len - 1}
 }
 
-// \d \w \s (и \D \W \S — наоборот)
+// \d \w \s and their complements \D \W \S
 fun named(cl: *Class, e: &rune) {
     if e == 'D' || e == 'W' || e == 'S' {
         cl.neg = true
@@ -544,7 +544,7 @@ fun named(cl: *Class, e: &rune) {
     }
 }
 
-// \n \t \r — свои знаки; остальное после \ — сам знак (\. \\ \( ...)
+// \n \t \r expand to control characters. Other escapes give literals such as \. \\ \(.
 fun plain(e: &rune) -> rune {
     switch e {
     case 'n':
@@ -569,7 +569,7 @@ fun is_special(c: &rune) -> bool {
     return false
 }
 
-// дерево — в команды
+// Compile the tree to instructions.
 fun emit(prog: *list[Inst], n: &Node) {
     switch x in n {
     case Lit:
@@ -585,7 +585,7 @@ fun emit(prog: *list[Inst], n: &Node) {
             emit(*prog, it)
         }
     case Alt:
-        // split(a, дальше); a; jump конец; дальше: split(b, ...) ...
+        // Try a first and jump to the end on success. Otherwise try b and the remaining alternatives.
         jumps: list[int]
         for i in 0..x.items.len {
             if i + 1 < x.items.len {
@@ -615,7 +615,7 @@ fun emit(prog: *list[Inst], n: &Node) {
             emit(*prog, x.x)
         }
         if x.max < 0 {
-            // l: split(ещё раз, дальше); x; jump l
+            // Split between another iteration and the exit, then jump back after x.
             l := prog.len
             prog.push({op: Split})
             emit(*prog, x.x)
@@ -624,7 +624,7 @@ fun emit(prog: *list[Inst], n: &Node) {
             prog[l].x = x.greedy ? l + 1 : out
             prog[l].y = x.greedy ? out : l + 1
         } else {
-            // ещё до max - min раз: каждый — split(ещё, конец)
+            // Allow at most max - min further iterations, each with a choice to stop.
             outs: list[int]
             for i in x.min..x.max {
                 l := prog.len
@@ -643,8 +643,8 @@ fun emit(prog: *list[Inst], n: &Node) {
 
 @safe extern fun k_str_next_rune(s: &string, at: *int) -> rune
 
-// буква текста с байта i и сколько в ней байтов (UTF-8 прямо в строке — без копии текста по
-// буквам; не UTF-8 — сам байт); за концом — 0, 1
+// Decode a UTF-8 code point at byte i in place and return its width in bytes.
+// Treat invalid input as a single byte. Past the end, return 0 and width 1.
 fun rune_at(s: &string, i: int) -> rune, int {
     if i < 0 || i >= s.len {
         return 0, 1
@@ -654,7 +654,7 @@ fun rune_at(s: &string, i: int) -> rune, int {
     return rune(ch), at - i
 }
 
-// буква перед байтом i
+// Code point immediately before byte i.
 fun rune_before(s: &string, i: int) -> rune {
     j := i - 1
     for j > 0 && i - j < 4 && (s[j] & 0xC0) == 0x80 {
@@ -666,19 +666,19 @@ fun rune_before(s: &string, i: int) -> rune {
 
 struct Thread {
     pc: int
-    a: int                              // где началось и кончилось всё совпадение (байт; -1 — нет)
+    a: int                              // Byte offsets of the whole match. A missing offset is -1.
     b: int
-    caps: list[int]                     // то же у групп 1.. (у шаблона без групп пусто — не копится)
+    caps: list[int]                     // Offsets for groups 1 and up. Leave this empty when there are no captures.
 }
 
-// Что run держит между поисками (find_all, replace — по одному на весь текст): списки потоков
-// и отметки, не заводя их заново на каждое совпадение.
+// Reuse thread lists and visited marks across searches. find_all and replace
+// allocate this state once per input string.
 struct Vm {
     cur: list[Thread]
     next: list[Thread]
     mark: list[int]
     gen: int
-    found: list[int]                    // совпало: [0], [1] — всё совпадение, дальше — группы (байты; -1 — нет)
+    found: list[int]                    // Slots 0 and 1 bound the entire match. Subsequent pairs bound captures. A missing offset is -1.
 }
 
 fun ascii_atom(n: &Node, classes: &list[Class]) -> Span? {
@@ -722,8 +722,8 @@ fun search(r: &Regex, s: &string, from: int, vm: *Vm) -> bool {
     return false
 }
 
-// Все пути программы сразу, буква за буквой (Пайк): кто впереди в списке, тот важнее; первый
-// дошедший до Done — совпадение, менее важные за ним отбрасываются. Ответ — vm.found.
+// The Pike VM advances all paths one code point at a time. Earlier threads have priority.
+// When a thread reaches Done, record it in vm.found and discard lower-priority paths.
 fun run(r: &Regex, prog: &list[Inst], s: &string, from: int, vm: *Vm) -> bool {
     ncap := 2 * r.groups
     if vm.mark.len != prog.len {
@@ -734,11 +734,11 @@ fun run(r: &Regex, prog: &list[Inst], s: &string, from: int, vm: *Vm) -> bool {
     }
     vm.cur.clear()
     vm.next.clear()
-    vm.gen += 2                         // (прошлый поиск мог отметить и gen + 1)
+    vm.gen += 2                         // The previous search may have marked gen + 1 too.
     found := false
     i := from
-    // (шаблон начинается с буквы или класса: пока ничего не идёт, неподходящие места — мимо,
-    // без потоков)
+    // When a pattern starts with a literal or character class and no threads are active,
+    // skip impossible starting positions without creating threads.
     first := prog.len > 1 && prog[0].op == Save && (prog[1].op == Char || prog[1].op == Set) ? 1 : -1
     for {
         if !found && vm.cur.len == 0 && first > 0 {
@@ -751,7 +751,7 @@ fun run(r: &Regex, prog: &list[Inst], s: &string, from: int, vm: *Vm) -> bool {
             }
         }
         if !found {
-            // (ещё не нашлось: отсюда тоже может начаться — с меньшей важностью)
+            // If nothing has matched, consider this position as a lower-priority starting point.
             caps: list[int]
             for k in 0..ncap {
                 caps.push(-1)
@@ -785,13 +785,13 @@ fun run(r: &Regex, prog: &list[Inst], s: &string, from: int, vm: *Vm) -> bool {
         vm.cur.clear()
         spare := vm.cur.take()
         vm.cur = vm.next.take()
-        vm.next = spare                 // (место прошлого шага — под следующий)
+        vm.next = spare                 // Reuse the previous step's storage.
         i += n
     }
     return found
 }
 
-// поток с команды pc — и сразу по всем переходам без буквы (split, jump, save, ^ $ \b)
+// Start at pc and follow transitions that consume no input (split, jump, save, ^, $, \b).
 fun add(r: &Regex, prog: &list[Inst], l: *list[Thread], mark: *list[int], gen: int, pc: int, a: int, b: int, caps: list[int], i: int, s: &string) {
     if mark[pc] == gen {
         return

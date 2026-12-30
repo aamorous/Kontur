@@ -10,15 +10,19 @@ Include your operating system and architecture, the Git revision, the relevant t
 
 1. Reproduce the problem on the current revision. Put a focused test in [tests/regressions](tests/regressions/) or [tests/diagnostics](tests/diagnostics/).
 2. Edit the appropriate `//@file` section in [lang/kontur.c](lang/kontur.c). Use Kontur for language behavior and native C for platform integration. Keep the matching file under [source](source/) in sync.
-3. Build from the repository root. Regenerate the bootstrap section after changing compiler sources. Do not hand-edit generated C.
+3. From the repository root, rebuild the compiler with your edits. A previously installed compiler can carry an older copy of the runtime, even when the only difference is a comment. Use the rebuilt compiler to regenerate the bootstrap section.
 
 ```sh
+export KONTUR_ROOT="$PWD/lang"
 ./lang/kontur self fmt
 ./lang/kontur self toc
-./lang/kontur self seed --write
-./lang/kontur self seed --check
+clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
 ./lang/kontur self build --cc clang --check -o ./kontur
 ./kontur self verify-ir
+./kontur self seed --write
+./kontur self seed --check
+clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
+./lang/kontur self seed --check
 ./kontur test
 ./kontur test tests/diagnostics --plain --strict-c
 ./kontur test tests/regressions --strict-c

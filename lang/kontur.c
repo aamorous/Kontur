@@ -92282,8 +92282,6 @@ __attribute__((import_module("wasi_snapshot_preview1"), import_name("fd_readdir"
 typedef int64_t i64;
 typedef uint64_t u64;
 
-/* One budget for compiler workers and child toolchains. Respect a container's
- * CPU quota instead of spawning a process for every CPU of the physical host. */
 /* The compiler chooses a language once, before creating any workers.
  * Program arguments after -- belong to the compiled program. */
 static bool diagnostic_english = true;
@@ -92324,6 +92322,8 @@ static int compiler_language(int argc, char **argv) {
     return out;
 }
 
+/* One budget for compiler workers and child toolchains. Respect a container's
+ * CPU quota instead of spawning a process for every CPU of the physical host. */
 static int compiler_jobs(void) {
     const char *value = getenv("KONTUR_JOBS");
     if (value && *value && strcmp(value, "auto")) {
@@ -108435,7 +108435,7 @@ static K_UNUSED void k_text_error(k_Text *t, k_Error e) {
         k_text_put(t, "nil", 3);
 }
 
-// f() or return "читаю {path}": the error's text with what was being done before it
+// f() or return "reading {path}" adds context to an error.
 static K_UNUSED k_Error k_error_wrap(k_Error e, k_str what) {
     k_String m = {0};
     k_String_push(&m, what);
@@ -114988,7 +114988,7 @@ static K_UNUSED k_Error k_os_list_dir(k_str path, k_String *out) {
 static K_UNUSED k_Error k_os_run(k_str args, k_String *out, k_String *errout, k_int *code) {
     (void)out, (void)errout, (void)code;
     return k_os_error("не запускается", k_str_from_c((const u8 *)args.ptr), ENOSYS);
-    // (ENOSYS: told as «в браузере программы не запускаются»)
+    // ENOSYS tells the caller that the browser cannot start child processes.
 }
 #elif defined(_WIN32)
 // (one argument as Windows reads it back: in quotes, its \ before a " doubled)
@@ -118119,7 +118119,7 @@ static i64 k_net_bind(k_str addr, int kind, bool defer_accept) {
             if (fd >= 0) {
                 setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
                 if (kind == K_NET_UDP)
-                    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one); // (широковещательные — тоже)
+                    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one); // Allow broadcasts too.
 #ifdef __linux__
                 if (kind == K_NET_LISTEN) {
 #ifdef TCP_DEFER_ACCEPT
@@ -128347,31 +128347,31 @@ pub fun as_integer(value: &Value) -> int or string {
 //@end
 
 //@file std/compute.k
-// Явное разрешение на пробу GPU в подходящих parallel for этого файла.
-// Остальные файлы и обычные циклы используют только CPU.
+// Importing this package lets eligible parallel for loops in this file try the GPU.
+// Ordinary loops and files without this import stay on the CPU.
 package compute
 //@end
 
 //@file std/crypto.k
-// std:crypto — хэши (sha256, sha1, md5), HMAC, PBKDF2, base64, hex и случайные байты
-// системы. Байты — в string (не обязательно текст): crypto.hex(x) — показать.
+// std:crypto provides hashes, HMAC, PBKDF2, Base64, hex and system randomness.
+// A string can hold arbitrary bytes. Use crypto.hex(x) to display them.
 //   key := crypto.random(32)
-//   sig := crypto.hmac_sha256(key, message)
+//   sig := crypto.hmac_sha256(&key, &message)
 //   fmt.println("{crypto.hex(crypto.sha256("abc"))}")
 package crypto
 
 import "std:os"
 
-// SHA-256: 32 байта. Потоковое состояние Sha256 ниже остаётся на Kontur.
+// SHA-256 returns 32 bytes. The streaming Sha256 implementation below uses Kontur.
 pub fun sha256(data: &string) -> string {
     return k_crypto_sha256(data)
 }
 
-pub fun sha1(data: &string) -> string { // 20 байт (не для секретного)
+pub fun sha1(data: &string) -> string { // 20 bytes, for legacy formats only
     return k_crypto_sha1(data)
 }
 
-pub fun md5(data: &string) -> string { // 16 байт (не для секретного)
+pub fun md5(data: &string) -> string { // 16 bytes, for legacy formats only
     return k_crypto_md5(data)
 }
 
@@ -128379,17 +128379,17 @@ pub fun hmac_sha256(key: &string, data: &string) -> string {
     return k_crypto_hmac_sha256(key, data)
 }
 
-// Для кодов аутентификации фиксированной длины. Длина считается открытой.
+// Compare fixed-length authentication tags. Their length is public.
 pub fun equal_tags(a, b: &string) -> bool = k_crypto_equal(a, b)
 
 @safe extern fun k_crypto_equal(a, b: &string) -> bool
 
-// Ключ из пароля: соль, сколько раз (чем больше — тем дольше подбирать), сколько байт.
+// Derive a key from a password, salt, iteration count and output size in bytes.
 pub fun pbkdf2_sha256(password: &string, salt: &string, iterations: int, size: int) -> string {
     return k_crypto_pbkdf2_sha256(password, salt, iterations, size)
 }
 
-// Байты — шестнадцатеричным текстом: "\x01\xff" — "01ff".
+// Encode bytes as hexadecimal text. For example, "\x01\xff" becomes "01ff".
 const HEX_DIGITS = "0123456789abcdef"
 
 pub fun hex(data: &string) -> string {
@@ -128415,7 +128415,7 @@ fun hex_nibble(byte: u8) -> int {
     return -1
 }
 
-// Строго по две hex-цифры на байт; пробелы и префикс 0x не принимаются.
+// Require exactly two hex digits per byte. Reject spaces and the 0x prefix.
 pub fun unhex(text: &string) -> string or string {
     if text.len % 2 != 0 {
         return fail "это не hex: нечётное число цифр"
@@ -128445,7 +128445,7 @@ pub fun unbase64(text: &string) -> string or string {
     return ok s
 }
 
-// RFC 4648 URL-safe Base64 без завершающих '=': пригоден для URL и токенов.
+// RFC 4648 URL-safe Base64 without trailing '=' padding.
 pub fun base64url(data: &string) -> string {
     encoded := base64(data)
     out: string
@@ -128479,8 +128479,8 @@ fun base64url_digit(byte: u8) -> int {
     return -1
 }
 
-// Принимает каноническую URL-safe запись с нужным padding или без него.
-// Чужой алфавит, пробелы, лишние '=' и ненулевые биты padding отвергаются.
+// Accept canonical URL-safe input with or without the required padding.
+// Reject other alphabets, whitespace, extra '=' characters and nonzero padding bits.
 pub fun unbase64url(text: &string) -> string or string {
     length := text.len
     for length > 0 && text[length - 1] == '=' {
@@ -128512,8 +128512,8 @@ pub fun unbase64url(text: &string) -> string or string {
     return unbase64(&canonical)
 }
 
-// Потоковый SHA-256. Создаётся через sha256_new(), готов к update.
-// Состояние содержит только значения и может копироваться для ветвления хеша.
+// Create a streaming SHA-256 state with sha256_new(), then call update.
+// Copying this value lets two computations share the same prefix.
 pub struct Sha256 {
     words: u32[8]
     block: u8[64]
@@ -128583,7 +128583,7 @@ fun sha256_block(state: *Sha256) {
     state.words[7] +%= h
 }
 
-// Добавить очередной кусок; ничего не сохраняется за пределами состояния.
+// Add a chunk without keeping a reference to its data.
 pub fun sha256_update(state: *Sha256, data: &string) {
     if !state.initialized {
         state = sha256_new()
@@ -128599,7 +128599,7 @@ pub fun sha256_update(state: *Sha256, data: &string) {
     }
 }
 
-// Получить текущие 32 байта, не меняя состояние: после sum можно продолжать update.
+// Read the current 32-byte digest. Further updates can follow sum.
 pub fun sha256_sum(state: &Sha256) -> string {
     work := state.clone()
     if !work.initialized {
@@ -128632,7 +128632,7 @@ pub fun sha256_sum(state: &Sha256) -> string {
     return out
 }
 
-// Хеш файла с ограниченной памятью: читается по 64 КиБ, результат — 32 байта.
+// Read a file in 64 KiB chunks and return a 32-byte digest.
 pub fun sha256_file(path: &string) -> string or string {
     file := os.open(path)?
     state := sha256_new()
@@ -128647,7 +128647,7 @@ pub fun sha256_file(path: &string) -> string or string {
     return ok sha256_sum(state)
 }
 
-// n случайных байт системы (ключи, соль).
+// Request n random bytes from the operating system for keys or salts.
 pub fun random(n: int) -> string {
     return k_crypto_random(n)
 }
@@ -129160,7 +129160,7 @@ pub fun from_unix(seconds: int, nanosecond: int = 0, offset_minutes: int = 0) ->
 //@end
 
 //@file std/db.k
-// std:db — типизированные таблицы. Имена и типы колонок берутся из структуры строки.
+// std:db derives column names and types from the row struct.
 package db
 
 import (
@@ -129175,17 +129175,17 @@ const magic = "KONTURDB1\r\n"
 const max_frame = 67108864
 const max_row = 16777216
 const header_size = 24
-// Бюджет на служебные поля записи кэша, помимо длины тела.
+// Budget for cache entry metadata in addition to the row body.
 const cache_overhead = 64
 
-// Одно поле сохраняет формат std:binary — длина и исходные байты файла.
+// A single field uses std:binary encoding with a length followed by the raw file bytes.
 pub struct Blob {
     pub bytes: string
 }
 
 pub fun blob(bytes: string) -> Blob = Blob{bytes: bytes}
 
-// Ограничиваем чтение заранее. Полный размер строки проверяется при записи в таблицу.
+// Bound the read up front. The table checks the total row size on write.
 pub fun read_file(path: &string) -> Blob or string {
     return ok blob(os.read_file(path, limit: max_row)?)
 }
@@ -129385,7 +129385,7 @@ pub struct Info {
     pub peak_readers: int
 }
 
-// Эти три адаптера специализируются при проверке схемы.
+// The compiler specializes these three adapters when checking the schema.
 fun attach[S](game: *S, link: &mutex[Session], setup: bool) -> void or string {
     return fail "db: invalid schema"
 }
@@ -129978,7 +129978,7 @@ fun valid_name(name: &string) -> bool {
     return true
 }
 
-// Индекс столбца совпадает с его позицией в двоичной записи. Старые позиции стабильны.
+// Each column keeps its index in the binary record when the schema grows.
 fun configure(rel: *Relation, schema: &string) -> void or string {
     if schema == rel.schema && rel.kinds.len != 0 {
         return ok
@@ -130019,8 +130019,8 @@ fun configure(rel: *Relation, schema: &string) -> void or string {
     if id < 0 {
         return fail "db: missing primary key"
     }
-    // При добавлении колонок старое тело получает нулевые значения. Проверяем
-    // итоговый размер до записи схемы, пока исходная база полностью читаема.
+    // New columns get zero values in existing rows. Check the resulting
+    // size before writing the schema so the old database stays readable.
     if rel.rows.len != 0 {
         widths: list[int]
         widths.push(0)
@@ -130062,7 +130062,7 @@ fun crc_bytes(table: &u32[256], bytes: &string) -> u32 {
     return c ^ 0xffffffff
 }
 
-// Канонический unsigned LEB128, тот же порядок байтов, что и в std:binary.
+// Canonical unsigned LEB128 in the same byte order as std:binary.
 fun varint(bytes: &string, pos: *int) -> u64 or string {
     bits: u64
     for shift in 0..10 {
@@ -130257,7 +130257,7 @@ fun load(store: *Store, path: &string, create, readonly: bool) -> void or string
     return ok
 }
 
-// Восстановление индексов начинается только после проверки всех схем.
+// Rebuild indexes only after validating every schema.
 fun rebuild(store: *Store) -> void or string {
     for slot in 0..store.tables.len {
         for i in 0..store.tables[slot].keys.len {
@@ -130391,7 +130391,7 @@ fun evict(store: *Store, at: int) {
     store.free_pages.push(at)
 }
 
-// CLOCK — второй шанс для недавно читавшихся строк. Вытеснение никогда не пишет на диск.
+// CLOCK gives recently read rows a second chance. Eviction never writes to disk.
 fun cache(store: *Store, slot, id: int, bytes: string) {
     if bytes.len == 0 || bytes.len + cache_overhead > store.cache_limit {
         return
@@ -130500,8 +130500,8 @@ fun serialize(store: &Store, payload: *string) {
     }
 }
 
-// Снимок создаётся в соседнем временном файле и публикуется целиком.
-// Записывается только актуальное состояние. История транзакций начинается заново.
+// Write a temporary snapshot next to the database and publish it in one step.
+// Copy the current state and start a new transaction history.
 fun flush_snapshot(file: *os.File, crc: &u32[256], payload: *string, seq: *int) -> void or string {
     if payload.len > 0 {
         seq += 1
@@ -130567,7 +130567,7 @@ pub fun compact(path, destination: &string) -> void or string {
     return copy_snapshot(&link, destination)
 }
 
-// Каждая группа изменений записана одним кадром. До flush основной индекс неизменен.
+// Each change set occupies one frame. Keep the primary index intact until flush.
 fun commit(store: *Store) -> void or string {
     dirty := store.dirty_bytes > 0
     for rel in &store.tables {
@@ -130593,7 +130593,7 @@ fun commit(store: *Store) -> void or string {
             return fail reason
         }
     }
-    // Те же плотные map в неизменном порядке. Каталог расположен перед записями.
+    // Preserve the order of the dense maps. The directory precedes the records.
     offset := store.end - store.dirty_bytes
     for slot in 0..store.tables.len {
         store.tables[slot].changed = false
@@ -130872,8 +130872,8 @@ struct Matches {
     presorted: bool
 }
 
-// У ограниченной выборки в корне кучи лежит худшая из нужных строк.
-// Без limit выгоднее просто собрать и один раз отсортировать все ключи.
+// For a bounded query, keep the worst selected row at the root of the heap.
+// With no limit, collect all keys and sort them once.
 fun keep_best(items: *list[Hit], hit: Hit, top: int, descending: bool) {
     if top < 0 {
         items.push(hit)
@@ -130931,8 +130931,8 @@ fun consider[T](out: *Matches, rel: &Relation, q: &Query[T], id: int, bytes: &st
     return ok false
 }
 
-// Полный проход не вытесняет из кэша строки, к которым обращаются по ключу.
-// Читаем неизменённые байты напрямую, без копии всего списка id.
+// Keep rows fetched by key in the cache during a full scan.
+// Read unchanged bytes directly without copying the entire ID list.
 fun scan[T](out: *Matches, file: &os.File, crc: &u32[256], pages: &list[Page], rel: &Relation, q: &Query[T]) -> void or string {
     for id, bytes in &rel.data {
         if !rel.pending.has(id) && consider(*out, rel, q, id, bytes)? {
@@ -130974,7 +130974,7 @@ fun page_count(count, skip, take: int) -> int {
     return take < 0 || take >= available ? available : take
 }
 
-// Сколько элементов индекса расположено перед значением включая или исключая его.
+// Count index entries before the value, optionally including equal entries.
 fun prefix_count(tree: &Tree, value: int, inclusive: bool) -> int {
     n := 0
     at := tree.root
@@ -131039,8 +131039,8 @@ fun indexed_page[T](out: *Matches, rel: &Relation, q: &Query[T]) -> bool {
     return false
 }
 
-// Вторичные индексы сразу учитывают незавершённые изменения транзакции.
-// Читаем только подходящие ключи. Для first и any останавливаемся на первом совпадении.
+// Secondary indexes reflect pending changes in the current transaction.
+// Visit only matching keys. Stop on the first match for first and any.
 fun candidate[T](out: *Matches, file: &os.File, crc: &u32[256], pages: &list[Page], rel: &Relation, q: &Query[T], id: int) -> bool or string {
     if bytes := &rel.pending.get(id) {
         if bytes.len == 0 {
@@ -131335,8 +131335,8 @@ pub fun any_terms[T](q: Query[T], terms: list[Condition]) -> bool or string {
     return ok count(where_terms(q, terms))? != 0
 }
 
-// Плотный AVL-индекс. Узел занимает 32 байта, нулевой номер — пустое поддерево.
-// Счётчик в узле позволяет пропустить произвольное число лидеров за O(log n).
+// A dense AVL index uses 32-byte nodes. Index zero denotes an empty subtree.
+// Subtree counts let us skip any number of leaders in O(log n).
 struct Node {
     value: int
     id: int
@@ -131517,7 +131517,7 @@ fun tree_rank(t: &Tree, value, id: int) -> int or string {
     return fail "db: not found"
 }
 
-// Нормализуем знаки нуля и представления NaN перед хешированием f64.
+// Normalize signed zero and NaN representations before hashing an f64.
 fun group_key(value: &Cell) -> string {
     if value.x == 0.0 {
         return value.text.clone()
@@ -131586,8 +131586,8 @@ fun reverse_change(idx: *Index, change: &Change) {
     }
 }
 
-// Сначала проверяем все ограничения строки. Если один ключ не подходит,
-// остальные индексы и журнал уже принятых изменений должны остаться целыми.
+// Check every row constraint first. If one key is invalid, preserve
+// the other indexes and the log of changes already accepted.
 fun plan_keys(undo: *list[Change], used: int, rel: &Relation, slot, id: int, old, bytes: &string) -> int or string {
     had := old.len != 0
     budget := used
@@ -131605,8 +131605,8 @@ fun plan_keys(undo: *list[Change], used: int, rel: &Relation, slot, id: int, old
                 return fail "db: duplicate unique key"
             }
         }
-        // Одна строка может меняться много раз до фиксации. Для неё хранится
-        // только последнее тело, но откатывать нужно каждую смену ключа.
+        // A row can change several times before commit. Keep only its latest
+        // body while recording enough information to undo each key change.
         budget += 128 + change.old.text.len + change.next.text.len
         if budget > max_frame {
             return fail "db: index undo log exceeds 64 MiB"
@@ -131677,7 +131677,7 @@ fun index_row(idx: *Index, rel: &Relation, id: int, bytes: &string) -> void or s
     return ok
 }
 
-// Индекс строится при открытии или вне транзакции. Кэш сохраняет рабочий набор.
+// Build indexes when opening the store or outside a transaction. Preserve the cached working set.
 fun build_keys(file: &os.File, crc: &u32[256], pages: &list[Page], rel: &Relation, spec: KeySpec) -> Index or string {
     kind := rel.kinds[spec.column]
     idx := Index{column: spec.column, unique: spec.unique, ordered: kind == Kind.Integer || kind == Kind.Boolean}
@@ -131855,7 +131855,7 @@ pub fun insert_all[T](table: &Table[T], rows: &list[T]) -> void or string {
     return ok
 }
 
-// Порядок и повторения ключей значимы. Один захват, одна фиксация на весь список.
+// Preserve key order and duplicates. Take one lock and commit once for the entire list.
 pub fun update_many[T](table: &Table[T], ids: &list[int], edit: fun(*T)) -> void or string {
     check_access(table)?
     lock session := *table.link {
@@ -132005,7 +132005,7 @@ pub fun avg[T, V](q: &Query[T], field: Column[T, V]) -> f64 or string {
 
 pub fun avg[T, V](table: &Table[T], field: Column[T, V]) -> f64 or string = avg(query(table), field)
 
-// Наблюдатель хранит только дескриптор, наружу доступны только метаданные.
+// The monitor retains a handle and exposes only metadata.
 pub struct Monitor {
     link: mutex[Session]
     ready: bool
@@ -132035,8 +132035,8 @@ pub fun snapshot(m: &Monitor) -> Info or string {
 //@end
 
 //@file std/dbadmin.k
-// Локальная диагностика по отдельному RPC. Владелец выдаёт доступ только к метаданным.
-// Удалённое подключение — по SSH-туннелю. Код аутентификации не шифрует трафик.
+// Use a separate local RPC endpoint for read-only access to diagnostic metadata.
+// Use an SSH tunnel for remote connections. Authentication does not encrypt traffic.
 package dbadmin
 
 import (
@@ -132099,8 +132099,8 @@ pub fun close(server: &Server) {
     }
 }
 
-// Разные назначения MAC, случайные 32-байтовые вызовы обеих сторон.
-// В ответе подписаны в точности те байты, которые получит декодер.
+// Use distinct MAC purposes and a random 32-byte challenge from each peer.
+// Authenticate the exact response bytes that the decoder will receive.
 fun tag(secret, purpose, challenge, nonce, data: &string) -> string {
     message: string
     message.reserve(purpose.len + 64 + data.len)
@@ -132135,7 +132135,7 @@ fun reply_once(conn: net.Conn, monitor: db.Monitor, secret: string) -> void or s
     return rpc.reply_bytes(call, &signature)
 }
 
-// Один клиент одновременно, один запрос на соединение, ограниченный срок ожидания.
+// Handle one client at a time with one request per connection and a bounded wait.
 pub fun serve_one(server: Server) -> void or string {
     if !server.enabled {
         return fail "dbadmin: disabled"
@@ -132175,7 +132175,7 @@ fun fetch(port_number: int, secret: string, out: &chan[db.Info]) -> void or stri
     nonce := crypto.random(32)
     proof := nonce.clone()
     proof.push(tag(&secret, "kontur-db/info/request/v1", &challenge, &nonce, ""))
-    // До аутентификации ответа не передаём чужой текст в терминал.
+    // Authenticate the response before printing any text from the peer.
     reply := rpc.request_bytes(conn, 1, &proof, max_bytes: max_info + 33) or return fail "dbadmin: authentication or transport failed"
     if reply.len < 32 {
         return fail "dbadmin: invalid response"
@@ -132332,17 +132332,17 @@ pub fun match(pattern, path: &string, case_sensitive: bool = true, char_classes:
 //@end
 
 //@file std/heap.k
-// std:heap — очередь с приоритетом поверх обычного list[T].
-// less(a, b): a нужно извлечь раньше b. Для min-heap — a < b,
-// для max-heap — a > b. Сравнение должно быть строгим и согласованным;
-// порядок равных элементов не сохраняется. Пока список — heap, не меняйте
-// его элементы напрямую: после таких изменений вызовите build заново.
-// Перемещает элементы, не клонирует их. Можно заранее вызвать items.reserve.
+// std:heap implements a priority queue on an ordinary list[T].
+// less(a, b) means that a comes out before b. Use a < b for a min-heap
+// or a > b for a max-heap. The comparison must be strict and consistent.
+// Equal elements may come out in any order. If you edit the list
+// directly, call build again to restore heap order.
+// Elements move without cloning. You can call items.reserve up front.
 package heap
 
 import "std:sort"
 
-// Превратить имеющийся список в heap за O(n), без дополнительного списка.
+// Turn an existing list into a heap in O(n) time and constant extra space.
 pub fun build[T](items: *list[T], less: fun(&T, &T) -> bool) {
     at := items.len / 2
     for at > 0 {
@@ -132351,7 +132351,7 @@ pub fun build[T](items: *list[T], less: fun(&T, &T) -> bool) {
     }
 }
 
-// Передать значение в очередь: O(log n), не считая роста list.
+// Move a value into the queue in O(log n) time, excluding list growth.
 pub fun push[T](items: *list[T], value: T, less: fun(&T, &T) -> bool) {
     items.push(value)
     at := items.len - 1
@@ -132365,7 +132365,7 @@ pub fun push[T](items: *list[T], value: T, less: fun(&T, &T) -> bool) {
     }
 }
 
-// Забрать элемент с первым приоритетом за O(log n); пустая очередь — none.
+// Remove the highest-priority value in O(log n) time or return none for an empty queue.
 pub fun pop[T](items: *list[T], less: fun(&T, &T) -> bool) -> T? {
     if items.len == 0 {
         return none
@@ -132376,7 +132376,7 @@ pub fun pop[T](items: *list[T], less: fun(&T, &T) -> bool) -> T? {
     return value
 }
 
-// Проверить порядок родителей и потомков за O(n), не меняя список.
+// Check parent-child ordering in O(n) time without changing the list.
 pub fun is_valid[T](items: &list[T], less: fun(&T, &T) -> bool) -> bool {
     for at in 1..items.len {
         if less(items[at], items[(at - 1) / 2]) {
@@ -133332,9 +133332,9 @@ fun parse_response(raw: &string, closed, head: bool, limit: int) -> (Response or
 }
 
 when build.os != "web" && build.os != "windows" {
-    // --- сервер ---
+    // Server
 
-    // Принимать запросы на «:порт» или «адрес:порт».
+    // Listen on ":port" or "address:port".
     pub fun listen(addr: &string, defer_accept: bool = false) -> Server or string {
         listener := net.listen(addr, defer_accept)?
         return ok Server{lis: listener}
@@ -133344,7 +133344,7 @@ when build.os != "web" && build.os != "windows" {
         return net.port(s.lis)
     }
 
-    // Запросы, пришедшие целиком с прошлого раза (не ждёт). Ответ на каждый — respond.
+    // Return complete requests received since the last poll. Call respond for each one.
     pub fun poll(s: *Server) -> list[Incoming] {
         out: list[Incoming]
         for {
@@ -135508,19 +135508,19 @@ pub fun inline(text: &string, max_input: int = 16777216, max_output: int = 67108
 //@end
 
 //@file std/math.k
-// std:math — константы, корни, степени, тригонометрия, округление, min/max,
-// плавные переходы, целые (gcd, степени двойки), векторы, матрицы и кватернионы.
-// У каждой процедуры два вида: для f64 и для f32 (выбирается по аргументу).
+// std:math provides constants, roots, powers, trigonometry, rounding, min/max,
+// interpolation, integer utilities, vectors, matrices and quaternions.
+// The argument type selects the f64 or f32 overload where available.
 //   d := math.sqrt(dx * dx + dy * dy)
-//   a := math.clamp(angle, -math.PI, math.PI)
-//   mvp := math.perspective(math.radians(f32(60)), w / h, 0.1, 100) * math.look_at(eye, {0, 0, 0}, {0, 1, 0})
+//   a := math.clamp(&angle, -math.PI, math.PI)
+//   mvp := math.perspective(math.radians(f32(60)), w / h, 0.1, 100) * math.look_at(&eye, {0, 0, 0}, {0, 1, 0})
 package math
 
 pub const PI = 3.141592653589793
-pub const TAU = 6.283185307179586   // полный оборот: 2 * PI
+pub const TAU = 6.283185307179586   // one full turn, 2 * PI
 pub const E = 2.718281828459045
 
-// --- корни, степени, логарифмы ---
+// Roots, powers and logarithms
 
 pub fun sqrt(x: f64) -> f64 {
     return c_sqrt(x)
@@ -135546,7 +135546,7 @@ pub fun exp(x: f32) -> f32 {
     return expf(x)
 }
 
-pub fun log(x: f64) -> f64 { // натуральный
+pub fun log(x: f64) -> f64 { // natural logarithm
     return c_log(x)
 }
 
@@ -135570,7 +135570,7 @@ pub fun log10(x: f32) -> f32 {
     return log10f(x)
 }
 
-pub fun hypot(x: f64, y: f64) -> f64 { // sqrt(x*x + y*y) без переполнения
+pub fun hypot(x: f64, y: f64) -> f64 { // sqrt(x*x + y*y) without intermediate overflow
     return c_hypot(x, y)
 }
 
@@ -135578,7 +135578,7 @@ pub fun hypot(x: f32, y: f32) -> f32 {
     return hypotf(x, y)
 }
 
-pub fun cbrt(x: f64) -> f64 { // кубический корень (и у отрицательных)
+pub fun cbrt(x: f64) -> f64 { // cube root, including for negative inputs
     return c_cbrt(x)
 }
 
@@ -135586,7 +135586,7 @@ pub fun cbrt(x: f32) -> f32 {
     return cbrtf(x)
 }
 
-pub fun exp2(x: f64) -> f64 { // 2 в степени x
+pub fun exp2(x: f64) -> f64 { // 2 raised to the power x
     return c_exp2(x)
 }
 
@@ -135594,7 +135594,7 @@ pub fun exp2(x: f32) -> f32 {
     return exp2f(x)
 }
 
-// --- тригонометрия (углы — в радианах) ---
+// Trigonometry in radians
 
 pub fun sin(x: f64) -> f64 {
     return c_sin(x)
@@ -135644,7 +135644,7 @@ pub fun atan(x: f32) -> f32 {
     return atanf(x)
 }
 
-pub fun atan2(y: f64, x: f64) -> f64 { // угол точки (x, y)
+pub fun atan2(y: f64, x: f64) -> f64 { // angle of the point (x, y)
     return c_atan2(y, x)
 }
 
@@ -135692,9 +135692,9 @@ pub fun degrees(radians: f32) -> f32 {
     return radians * f32(180 / PI)
 }
 
-// --- округление ---
+// Rounding
 
-pub fun floor(x: f64) -> f64 { // вниз: floor(-1.5) = -2
+pub fun floor(x: f64) -> f64 { // round down, e.g. floor(-1.5) = -2
     return c_floor(x)
 }
 
@@ -135702,7 +135702,7 @@ pub fun floor(x: f32) -> f32 {
     return floorf(x)
 }
 
-pub fun ceil(x: f64) -> f64 { // вверх
+pub fun ceil(x: f64) -> f64 { // round up
     return c_ceil(x)
 }
 
@@ -135710,7 +135710,7 @@ pub fun ceil(x: f32) -> f32 {
     return ceilf(x)
 }
 
-pub fun round(x: f64) -> f64 { // к ближайшему, половина — от нуля
+pub fun round(x: f64) -> f64 { // round to nearest, ties away from zero
     return c_round(x)
 }
 
@@ -135718,7 +135718,7 @@ pub fun round(x: f32) -> f32 {
     return roundf(x)
 }
 
-pub fun trunc(x: f64) -> f64 { // отбросить дробь
+pub fun trunc(x: f64) -> f64 { // discard the fractional part
     return c_trunc(x)
 }
 
@@ -135726,7 +135726,7 @@ pub fun trunc(x: f32) -> f32 {
     return truncf(x)
 }
 
-pub fun fract(x: f64) -> f64 { // дробная часть: fract(2.75) = 0.75
+pub fun fract(x: f64) -> f64 { // fractional part, e.g. fract(2.75) = 0.75
     return x - c_floor(x)
 }
 
@@ -135734,7 +135734,7 @@ pub fun fract(x: f32) -> f32 {
     return x - floorf(x)
 }
 
-pub fun mod(x: f64, y: f64) -> f64 { // остаток дробного деления
+pub fun mod(x: f64, y: f64) -> f64 { // floating-point remainder
     return c_fmod(x, y)
 }
 
@@ -135742,7 +135742,7 @@ pub fun mod(x: f32, y: f32) -> f32 {
     return fmodf(x, y)
 }
 
-// --- для любых чисел ---
+// Numeric operations
 
 pub fun min[T](a: &T, b: &T) -> T {
     return a < b ? a : b
@@ -135753,12 +135753,12 @@ pub fun max[T](a: &T, b: &T) -> T {
 }
 
 pub fun abs[T](x: &T) -> T {
-    // Унарный минус расширяет f16 до f32.
+    // Unary negation widens f16 to f32.
     return x < 0 ? T(-x) : x
 }
 
 pub fun sign[T](x: &T) -> T {
-    // Отрицательная ветка недостижима для беззнаковых T.
+    // Unsigned types never take the negative branch.
     return x > 0 ? 1 : x < 0 ? T(-int(1)) : 0
 }
 
@@ -135766,10 +135766,10 @@ pub fun clamp[T](x: &T, lo: &T, hi: &T) -> T {
     return x < lo ? lo : x > hi ? hi : x
 }
 
-// От a к b: t = 0 — a, t = 1 — b, 0.5 — посередине.
+// Interpolate from a at t = 0 to b at t = 1. The midpoint is at t = 0.5.
 pub fun lerp[T](a: &T, b: &T, t: &T) -> T = interpolate(a, b, t)
 
-// Отдельная диспетчеризация сохраняет и явные вызовы lerp[T].
+// Separate dispatch keeps explicit lerp[T] calls working.
 fun interpolate[T](a, b, t: &T) -> T {
     if t == 0 {
         return a
@@ -135777,14 +135777,14 @@ fun interpolate[T](a, b, t: &T) -> T {
     if t == 1 {
         return b
     }
-    // При разных знаках b - a может выйти за диапазон даже для середины.
+    // With opposite signs, b - a may overflow even at the midpoint.
     if t > 0 && t < 1 && (a < 0) != (b < 0) {
         return a * (1 - t) + b * t
     }
     return a + (b - a) * t
 }
 
-// У SIMD сравнение даёт маску. У матриц вес участвует в матричном умножении.
+// SIMD comparisons produce masks. Matrix weights use matrix multiplication.
 fun interpolate(a, b, t: simd f32[4]) -> simd f32[4] {
     weight := splat(f32(1))
     value := a * (weight - t) + b * t
@@ -135823,9 +135823,9 @@ fun interpolate(a, b, t: &vec3) -> vec3 = a * (vec3{1, 1, 1} - t) + b * t
 
 fun interpolate(a, b, t: &vec4) -> vec4 = a * (vec4{1, 1, 1, 1} - t) + b * t
 
-// --- плавные переходы и углы ---
+// Interpolation and angles
 
-// Обратно к lerp: где v между a и b (a — 0, b — 1).
+// Inverse of lerp. Return the position of v between a (0) and b (1).
 pub fun inverse_lerp(a: f64, b: f64, v: f64) -> f64 {
     if a == b {
         return 0
@@ -135842,7 +135842,7 @@ pub fun inverse_lerp(a: f32, b: f32, v: f32) -> f32 {
     return a == b ? 0 : f32((f64(v) - f64(a)) / (f64(b) - f64(a)))
 }
 
-// v из [a1, b1] в то же место [a2, b2]: remap(5, 0, 10, 100, 200) = 150.
+// Map [a1, b1] to [a2, b2]. For example, remap(5, 0, 10, 100, 200) = 150.
 pub fun remap(v: f64, a1: f64, b1: f64, a2: f64, b2: f64) -> f64 {
     return lerp(a2, b2, inverse_lerp(a1, b1, v))
 }
@@ -135851,7 +135851,7 @@ pub fun remap(v: f32, a1: f32, b1: f32, a2: f32, b2: f32) -> f32 {
     return lerp(a2, b2, inverse_lerp(a1, b1, v))
 }
 
-// В 0..1.
+// Clamp to [0, 1].
 pub fun saturate(x: f64) -> f64 {
     return clamp(x, 0, 1)
 }
@@ -135860,7 +135860,7 @@ pub fun saturate(x: f32) -> f32 {
     return clamp(x, 0, 1)
 }
 
-// 0 до края, 1 от него (как в шейдерах).
+// Return 0 below the edge and 1 at or above it, as in shaders.
 pub fun step(edge: f64, x: f64) -> f64 {
     return x < edge ? 0 : 1
 }
@@ -135869,7 +135869,7 @@ pub fun step(edge: f32, x: f32) -> f32 {
     return x < edge ? 0 : 1
 }
 
-// Плавно от 0 (x <= e0) до 1 (x >= e1); smootherstep — ещё плавнее у краёв.
+// Blend from 0 at x <= e0 to 1 at x >= e1. smootherstep is flatter near the edges.
 pub fun smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     t := saturate(inverse_lerp(e0, e1, x))
     return t * t * (3 - 2 * t)
@@ -135880,8 +135880,8 @@ pub fun smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     return t * t * (3 - 2 * t)
 }
 
-// Вычисляем полином в ближайшей к нулю половине. На втором участке
-// P(t) = 1 - P(1 - t), без вычитания почти равных больших членов.
+// Evaluate the polynomial on the half closest to zero. For the other half,
+// use P(t) = 1 - P(1 - t) to avoid subtracting large, nearly equal terms.
 fun smoother_weight(t: f64) -> f64 {
     u := t > 0.5 ? 1 - t : t
     value := u * u * u * (u * (u * 6 - 15) + 10)
@@ -135896,7 +135896,7 @@ pub fun smootherstep(e0: f32, e1: f32, x: f32) -> f32 {
     return f32(smoother_weight(f64(saturate(inverse_lerp(e0, e1, x)))))
 }
 
-// К цели, но не дальше чем на step за раз (скорость без перелёта).
+// Move at most step toward the target without overshooting.
 pub fun move_toward(from: f64, to: f64, step: f64) -> f64 {
     if abs(to - from) <= step {
         return to
@@ -135911,7 +135911,7 @@ pub fun move_toward(from: f32, to: f32, step: f32) -> f32 {
     return from + sign(to - from) * step
 }
 
-// В [lo, hi), по кругу: wrap(370, 0, 360) = 10, wrap(-1, 0, 360) = 359.
+// Wrap into [lo, hi). For example, wrap(370, 0, 360) = 10 and wrap(-1, 0, 360) = 359.
 pub fun wrap(x: f64, lo: f64, hi: f64) -> f64 {
     return lo > hi ? -wrap_forward(-x, -lo, -hi) : wrap_forward(x, lo, hi)
 }
@@ -135929,17 +135929,17 @@ fun wrap_forward[T](x, lo, hi: T) -> T {
     }
     period := hi - lo
     if is_inf(f64(period)) {
-        // Такой интервал шире любого конечного |x|. Достаточно одного переноса.
+        // The interval is wider than any finite |x|. One adjustment suffices.
         value := x < lo ? hi - (lo - x) : lo + (x - hi)
         return value >= hi || value < lo ? lo : value
     }
-    // Обычно выходим за границу всего на один период.
+    // Most inputs are at most one period outside the interval.
     once := x < lo ? x + period : x - period
     if once >= lo && once < hi {
         return once
     }
-    // Сначала берём остатки. У x - lo могут потеряться младшие разряды
-    // или переполниться разность, даже когда сам период конечен.
+    // Take remainders first. Subtracting lo from x can lose low bits
+    // or overflow even when the period itself is finite.
     rest := mod(x, period)
     if rest >= lo && rest < hi {
         return rest
@@ -135952,11 +135952,11 @@ fun wrap_forward[T](x, lo, hi: T) -> T {
     }
     shift := rest - origin
     value := shift < 0 ? hi + shift : lo + shift
-    // Округление может дать ровно hi. Эта граница принадлежит следующему периоду.
+    // Rounding can produce hi exactly. That boundary belongs to the next period.
     return value >= hi || value < lo ? lo : value
 }
 
-// Кратчайший поворот от угла a к b (радианы, -PI..PI): angle_diff(0.1, 6.2) < 0.
+// Shortest signed turn from a to b in radians, in [-PI, PI]. For example, angle_diff(0.1, 6.2) < 0.
 pub fun angle_diff(a: f64, b: f64) -> f64 {
     return wrap(b - a, -PI, PI)
 }
@@ -135965,7 +135965,7 @@ pub fun angle_diff(a: f32, b: f32) -> f32 {
     return wrap(b - a, -f32(PI), f32(PI))
 }
 
-// От угла a к b кратчайшим путём (t: 0..1).
+// Interpolate from angle a to b along the shortest arc for t in [0, 1].
 pub fun lerp_angle(a: f64, b: f64, t: f64) -> f64 {
     return a + angle_diff(a, b) * t
 }
@@ -135974,7 +135974,7 @@ pub fun lerp_angle(a: f32, b: f32, t: f32) -> f32 {
     return a + angle_diff(a, b) * t
 }
 
-// Почти равны: |a - b| <= eps.
+// Approximately equal if |a - b| <= eps.
 pub fun approx(a: f64, b: f64, eps: f64) -> bool {
     return abs(a - b) <= eps
 }
@@ -135983,11 +135983,11 @@ pub fun approx(a: f32, b: f32, eps: f32) -> bool {
     return abs(a - b) <= eps
 }
 
-// --- целые ---
+// Integers
 
-// Наибольший общий делитель и наименьшее общее кратное (у нулей — 0).
+// Greatest common divisor and least common multiple. Both return 0 for (0, 0).
 pub fun gcd(a: int, b: int) -> int {
-    // Модуль минимального int может не поместиться, хотя сам НОД представим.
+    // The magnitude of the smallest int may overflow even when the GCD fits.
     x := a
     y := b
     for y != 0 {
@@ -136005,8 +136005,8 @@ pub fun lcm(a: int, b: int) -> int {
     return a == 0 || b == 0 ? 0 : abs(a / gcd(a, b) * b)
 }
 
-// Деление вниз и остаток со знаком делителя: floor_div(-7, 2) = -4, floor_mod(-7, 2) = 1
-// (индекс по кругу: floor_mod(i - 1, n)).
+// Floor division and remainder with the divisor's sign. floor_div(-7, 2) = -4, floor_mod(-7, 2) = 1.
+// Use floor_mod(i - 1, n) for circular indexing.
 pub fun floor_div(a: int, b: int) -> int {
     q := a / b
     return (a % b != 0 && (a < 0) != (b < 0)) ? q - 1 : q
@@ -136017,8 +136017,8 @@ pub fun floor_mod(a: int, b: int) -> int {
     return (r != 0 && (r < 0) != (b < 0)) ? r + b : r
 }
 
-// Целая степень: ipow(3, 4) = 81 (n >= 0). Как у целочисленного *,
-// при переполнении в debug возникает паника, в release остаются младшие 64 бита.
+// Integer exponentiation for n >= 0, e.g. ipow(3, 4) = 81. As with integer multiplication,
+// overflow panics in debug builds and retains the low 64 bits in release builds.
 pub fun ipow(x: int, n: int) -> int {
     r := 1
     b := x
@@ -136035,13 +136035,13 @@ pub fun ipow(x: int, n: int) -> int {
     return r
 }
 
-// Целый корень вниз: isqrt(17) = 4.
+// Floor of the square root, e.g. isqrt(17) = 4.
 pub fun isqrt(n: int) -> int {
     if n < 2 {
         return n < 0 ? 0 : n
     }
     x := int(c_sqrt(f64(n)))
-    // Проверяем через деление: квадрат следующего числа может не поместиться.
+    // Compare using division because squaring the next candidate may overflow.
     for x > n / x {
         x -= 1
     }
@@ -136051,12 +136051,12 @@ pub fun isqrt(n: int) -> int {
     return x
 }
 
-// Степень двойки ли; ближайшая не меньше (next_pow2(100) = 128, у 0 и 1 — 1).
+// Power-of-two test and ceiling. next_pow2(100) = 128, and both 0 and 1 map to 1.
 pub fun is_pow2(x: int) -> bool {
     return x > 0 && (x & (x - 1)) == 0
 }
 
-// Для x > 2^62 положительный результат не помещается в int в любом режиме.
+// For x > 2^62 the positive result exceeds the range of int in every build mode.
 pub fun next_pow2(x: int) -> int {
     if x > 4611686018427387904 {
         panic("math.next_pow2: результат не помещается в int")
@@ -136068,7 +136068,7 @@ pub fun next_pow2(x: int) -> int {
     return p
 }
 
-// --- векторы (vec2 vec3 vec4) ---
+// Vectors (vec2, vec3, vec4)
 
 pub fun dot(a: &vec2, b: &vec2) -> f32 {
     return a.x * b.x + a.y * b.y
@@ -136090,7 +136090,7 @@ fun largest_axis(v: &vec4) -> f32 = max(max(abs(v.x), abs(v.y)), max(abs(v.z), a
 
 fun largest_axis(v: &quat) -> f32 = max(max(abs(v.x), abs(v.y)), max(abs(v.z), abs(v.w)))
 
-// Вне диапазона нормальных f32 приводим наибольшую компоненту к 1.
+// Outside the normal f32 range, rescale the largest component to unit magnitude.
 fun rescale_square(square: f32) -> bool = square < 1.17549435e-38 || square > 3.4028234663852886e38
 
 fun vector_length[T](v: &T) -> f32 {
@@ -136106,7 +136106,7 @@ fun vector_length[T](v: &T) -> f32 {
     return size * sqrtf(dot(u, u))
 }
 
-// Длина; length_squared — без корня (сравнивать расстояния — быстрее).
+// Use length_squared for distance comparisons to skip the square root.
 pub fun length(v: &vec2) -> f32 = vector_length(v)
 
 pub fun length(v: &vec3) -> f32 = vector_length(v)
@@ -136150,19 +136150,19 @@ fun unit_vector[T](v, zero: &T) -> T {
     if size == 0 {
         return zero
     }
-    // Саму длину в исходном масштабе можно не представлять в f32.
+    // The length at the original scale may exceed the range of f32.
     u := v / size
     return u / sqrtf(dot(u, u))
 }
 
-// Того же направления, длины 1 (нулевой — нулевой).
+// Return a unit vector in the same direction. The zero vector stays zero.
 pub fun normalize(v: &vec2) -> vec2 = unit_vector(v, v)
 
 pub fun normalize(v: &vec3) -> vec3 = unit_vector(v, v)
 
 pub fun normalize(v: &vec4) -> vec4 = unit_vector(v, v)
 
-// Перпендикуляр к обоим (правило правой руки). У vec2 — число: > 0, если b левее a.
+// Right-handed cross product. For vec2 the scalar result is positive when b lies to the left of a.
 pub fun cross(a: &vec3, b: &vec3) -> vec3 {
     return vec3{
         a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x
@@ -136173,14 +136173,14 @@ pub fun cross(a: &vec2, b: &vec2) -> f32 {
     return a.x * b.y - a.y * b.x
 }
 
-// Перпендикуляр на плоскости: повёрнут на 90° против часовой.
+// Perpendicular in the plane, rotated 90 degrees counterclockwise.
 pub fun perp(v: &vec2) -> vec2 {
     return vec2{
         -v.y, v.x
     }
 }
 
-// Отражение от поверхности с нормалью n (длины 1): мяч от стены.
+// Reflect off a surface with unit normal n, like a ball bouncing off a wall.
 pub fun reflect(v: &vec2, n: &vec2) -> vec2 {
     return v - n * (2 * dot(v, n))
 }
@@ -136189,7 +136189,7 @@ pub fun reflect(v: &vec3, n: &vec3) -> vec3 {
     return v - n * (2 * dot(v, n))
 }
 
-// Часть a вдоль b (тень a на b).
+// Component of a along b.
 pub fun project(a: &vec2, b: &vec2) -> vec2 {
     d := dot(b, b)
     return d == 0 ? vec2{} : b * (dot(a, b) / d)
@@ -136200,7 +136200,7 @@ pub fun project(a: &vec3, b: &vec3) -> vec3 {
     return d == 0 ? vec3{} : b * (dot(a, b) / d)
 }
 
-// Угол между векторами (радианы, 0..PI).
+// Angle between the vectors in radians, in [0, PI].
 pub fun angle_between(a: &vec2, b: &vec2) -> f32 {
     d := length(a) * length(b)
     return d == 0 ? 0 : acosf(clamp(dot(a, b) / d, -1, 1))
@@ -136211,7 +136211,7 @@ pub fun angle_between(a: &vec3, b: &vec3) -> f32 {
     return d == 0 ? 0 : acosf(clamp(dot(a, b) / d, -1, 1))
 }
 
-// К цели, не дальше чем на step.
+// Move at most step toward the target.
 pub fun move_toward(from: &vec2, to: &vec2, step: f32) -> vec2 {
     d := to - from
     n := length(d)
@@ -136224,7 +136224,7 @@ pub fun move_toward(from: &vec3, to: &vec3, step: f32) -> vec3 {
     return n <= step || n == 0 ? to : from + d / n * step
 }
 
-// По осям: меньшее, большее, модуль, вниз, вверх, в пределах.
+// Component-wise minimum, maximum, absolute value, floor, ceiling and clamp.
 pub fun min(a: &vec2, b: &vec2) -> vec2 {
     return vec2{
         min(a.x, b.x), min(a.y, b.y)
@@ -136333,7 +136333,7 @@ pub fun clamp(v: &vec4, lo: &vec4, hi: &vec4) -> vec4 {
     }
 }
 
-// От a к b: t = 0 — a, t = 1 — b.
+// Interpolate from a at t = 0 to b at t = 1.
 fun interpolate_vector[T](a, b: &T, t: f32) -> T {
     if t == 0 {
         return a
@@ -136353,7 +136353,7 @@ pub fun lerp(a: &vec3, b: &vec3, t: f32) -> vec3 = interpolate_vector(a, b, t)
 
 pub fun lerp(a: &vec4, b: &vec4, t: f32) -> vec4 = interpolate_vector(a, b, t)
 
-// Угол вектора (радианы, от оси x) и вектор длины 1 под углом.
+// Vector angle from the x-axis in radians and a unit vector at that angle.
 pub fun angle(v: &vec2) -> f32 {
     return atan2f(v.y, v.x)
 }
@@ -136364,7 +136364,7 @@ pub fun from_angle(a: f32) -> vec2 {
     }
 }
 
-// Повернуть на угол (радианы, против часовой).
+// Rotate counterclockwise by the given angle in radians.
 pub fun rotate(v: &vec2, a: f32) -> vec2 {
     c := cosf(a)
     s := sinf(a)
@@ -136373,9 +136373,9 @@ pub fun rotate(v: &vec2, a: f32) -> vec2 {
     }
 }
 
-// Явные 128-битные пакеты: арифметика по полосам, маски u32[4]/u64[2].
+// Explicit 128-bit vectors with lane-wise arithmetic and u32[4] or u64[2] masks.
 
-// min/max/abs/clamp сохраняют скалярные правила NaN и знака нуля.
+// min, max, abs and clamp follow scalar rules for NaN and signed zero.
 
 pub fun splat(x: f32) -> simd f32[4] {
     return k_simd_f32x4_splat(x)
@@ -136541,11 +136541,11 @@ pub fun any(mask: simd u64[2]) -> bool {
     return k_simd_u64x2_any(mask)
 }
 
-// --- матрицы mat3, mat4 и кватернион quat ---
-// Матрицы — по столбцам (m.x — первый столбец, m[i] — i-й, m[i][j] — столбец i, строка j), как
-// в GL, bgfx, glm и matrix в Odin: их можно отдавать в шейдер как есть. m * v — v повёрнут,
-// сдвинут...; a * b — сначала b, потом a. Камера: правая система (смотрит вдоль -z), глубина
-// 0..1 (её берут все бэкенды bgfx: Vulkan, Metal, D3D, GL с clip control).
+// Matrices (mat3, mat4) and quaternions (quat)
+// Column-major storage matches GL, bgfx, GLM and Odin matrices. m.x is the first column,
+// m[i] is column i, and m[i][j] is row j in that column. Pass matrices directly to shaders.
+// m * v transforms v. The product a * b applies b first, then a. A right-handed camera
+// looks along -z. Depth ranges from 0 to 1 on Vulkan, Metal, D3D and GL with clip control.
 
 pub fun identity3() -> mat3 {
     return mat3{
@@ -136563,7 +136563,7 @@ pub fun identity4() -> mat4 {
     }
 }
 
-// Без поворота.
+// Identity rotation.
 pub fun identity_quat() -> quat {
     return quat{
         0, 0, 0, 1
@@ -136610,8 +136610,8 @@ pub fun determinant(m: &mat4) -> f32 {
     return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
 }
 
-// Обратная: m * inverse(m) — единичная. У вырожденной (определитель 0) её нет — none:
-//   inv := math.inverse(m) or math.identity4()
+// m * inverse(m) is the identity. A singular matrix has determinant zero and returns none.
+//   inv := math.inverse(&m) or math.identity4()
 pub fun inverse(m: &mat3) -> mat3? {
     d := determinant(m)
     if d == 0 {
@@ -136658,7 +136658,7 @@ pub fun inverse(m: &mat4) -> mat4? {
     }
 }
 
-// Сдвиг, размер, поворот (радианы, против часовой, если смотреть с конца оси).
+// Translate, scale and rotate in radians, counterclockwise as seen from the tip of the axis.
 pub fun translate(t: &vec3) -> mat4 {
     return mat4{
         {
@@ -136705,7 +136705,7 @@ pub fun rotation_z(a: f32) -> mat4 {
     }
 }
 
-// Поворот вокруг оси (любой длины) на угол; и тот, что в кватернионе.
+// Rotate about an axis of any length or use the rotation stored in a quaternion.
 pub fun rotation(axis: &vec3, angle: f32) -> mat4 {
     return rotation(axis_angle(axis, angle))
 }
@@ -136736,7 +136736,7 @@ pub fun rotation(q: &quat) -> mat4 {
     }
 }
 
-// Сдвиг, поворот, размер разом (как у узла сцены, glTF): translate(t) * rotation(r) * scale(s).
+// Combine a scene node's transforms as in glTF. Apply translate(t) * rotation(r) * scale(s).
 pub fun trs(t: &vec3, r: &quat, s: &vec3) -> mat4 {
     m := rotation(r)
     return mat4{
@@ -136744,7 +136744,7 @@ pub fun trs(t: &vec3, r: &quat, s: &vec3) -> mat4 {
     }
 }
 
-// Камера в eye смотрит на target; up — где верх (обычно {0, 1, 0}).
+// Place the camera at eye facing target. The up vector is usually {0, 1, 0}.
 pub fun look_at(eye: &vec3, target: &vec3, up: &vec3) -> mat4 {
     f := normalize(target - eye)
     s := normalize(cross(f, up))
@@ -136756,8 +136756,8 @@ pub fun look_at(eye: &vec3, target: &vec3, up: &vec3) -> mat4 {
     }
 }
 
-// Перспектива: fovy — угол обзора по вертикали (радианы), aspect — ширина / высота;
-// near, far — ближе и дальше этого не видно (глубина: near — 0, far — 1).
+// Perspective projection uses a vertical field of view in radians and aspect = width / height.
+// The near and far planes bound the visible range and map to depths 0 and 1.
 pub fun perspective(fovy: f32, aspect: f32, near: f32, far: f32) -> mat4 {
     t := 1 / tanf(fovy / 2)
     return mat4{
@@ -136767,7 +136767,7 @@ pub fun perspective(fovy: f32, aspect: f32, near: f32, far: f32) -> mat4 {
     }
 }
 
-// Без перспективы: видна коробка left..right, bottom..top, near..far (глубина 0..1).
+// Orthographic projection shows the box left..right, bottom..top, near..far with depth in [0, 1].
 pub fun ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> mat4 {
     return mat4{
         {
@@ -136785,7 +136785,7 @@ pub fun ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32)
     }
 }
 
-// Точка через матрицу (с делением на w — и после перспективы); направление — без сдвига.
+// Transform a point and divide by w after projection. Transform directions without translation.
 pub fun transform_point(m: &mat4, p: &vec3) -> vec3 {
     r := m * vec4{p.x, p.y, p.z, 1}
     return r.w == 0 || r.w == 1 ? r.xyz : r.xyz / r.w
@@ -136795,7 +136795,7 @@ pub fun transform_dir(m: &mat4, d: &vec3) -> vec3 {
     return (m * vec4{d.x, d.y, d.z, 0}).xyz
 }
 
-// Левая верхняя 3×3 (поворот и размер, без сдвига) и матрица нормалей.
+// Extract the upper-left 3×3 block for rotation and scale, or compute the normal matrix.
 pub fun mat3_of(m: &mat4) -> mat3 {
     return mat3{
         m.x.xyz, m.y.xyz, m.z.xyz
@@ -136806,7 +136806,7 @@ pub fun normal_matrix(m: &mat4) -> mat3 {
     return transpose(inverse(mat3_of(m)) or identity3())
 }
 
-// На плоскости (2D, mat3 с третьей координатой 1): сдвиг, размер, поворот, точка.
+// Use mat3 for 2D translation, scaling, rotation and points with homogeneous coordinate 1.
 pub fun translate(t: &vec2) -> mat3 {
     return mat3{
         {
@@ -136841,8 +136841,8 @@ pub fun transform_dir(m: &mat3, d: &vec2) -> vec2 {
     return (m * vec3{d.x, d.y, 0}).xy
 }
 
-// Кватернион — поворот: q * v — v повёрнут, a * b — сначала b, потом a.
-// Вокруг оси (любой длины) на угол (радианы).
+// A quaternion represents a rotation. q * v rotates v, and a * b applies b before a.
+// Rotate about an axis of any length by an angle in radians.
 pub fun axis_angle(axis: &vec3, angle: f32) -> quat {
     n := normalize(axis)
     s := sinf(angle / 2)
@@ -136851,13 +136851,13 @@ pub fun axis_angle(axis: &vec3, angle: f32) -> quat {
     }
 }
 
-// Из углов (радианы): x — наклон вверх-вниз, y — поворот влево-вправо, z — крен;
-// сначала z, потом x, потом y (как у камеры и персонажа).
+// Euler angles in radians use x for pitch, y for yaw and z for roll.
+// Apply z first, then x, then y, as for a camera or character.
 pub fun from_euler(angles: &vec3) -> quat {
     return axis_angle({0, 1, 0}, angles.y) * axis_angle({1, 0, 0}, angles.x) * axis_angle({0, 0, 1}, angles.z)
 }
 
-// Кратчайший поворот от направления a к b.
+// Shortest rotation from direction a to direction b.
 pub fun from_to(a: &vec3, b: &vec3) -> quat {
     u := normalize(a)
     v := normalize(b)
@@ -136866,7 +136866,7 @@ pub fun from_to(a: &vec3, b: &vec3) -> quat {
         return identity_quat()
     }
     if d <= -0.999999 {
-        // (напротив: на пол-оборота вокруг любой оси поперёк)
+        // For opposite vectors, turn halfway around any perpendicular axis.
         side := abs(u.x) < 0.9 ? cross(u, {1, 0, 0}) : cross(u, {0, 1, 0})
         return axis_angle(side, f32(PI))
     }
@@ -136882,7 +136882,7 @@ pub fun length(q: &quat) -> f32 = vector_length(q)
 
 pub fun normalize(q: &quat) -> quat = unit_vector(q, identity_quat())
 
-// Обратный поворот (у длины 1 — то же, что inverse, и дешевле).
+// Undo a rotation. For unit quaternions this is cheaper than inverse and gives the same result.
 pub fun conjugate(q: &quat) -> quat {
     return quat{
         -q.x, -q.y, -q.z, q.w
@@ -136897,7 +136897,7 @@ pub fun inverse(q: &quat) -> quat {
     return conjugate(q) / d
 }
 
-// Между поворотами: nlerp — быстро, slerp — с постоянной скоростью (t: 0..1).
+// Interpolate rotations for t in [0, 1]. nlerp is fast and slerp has constant angular speed.
 pub fun nlerp(a: &quat, b: &quat, t: f32) -> quat {
     e := dot(a, b) < 0 ? -b : b
     return normalize(a + (e - a) * t)
@@ -136918,8 +136918,8 @@ pub fun slerp(a: &quat, b: &quat, t: f32) -> quat {
     return a * (sinf((1 - t) * th) / s) + e * (sinf(t * th) / s)
 }
 
-// Биты дробного числа как целое и обратно (IEEE 754): для хешей, упаковки, сравнения
-// по битам. bits(f32(1)) = 0x3f800000, from_bits(u32(0x3f800000)) = 1.
+// Reinterpret IEEE 754 bits for hashing, packing or bitwise comparison.
+// bits(f32(1)) = 0x3f800000 and from_bits(u32(0x3f800000)) = 1.
 pub fun bits(x: f32) -> u32 {
     return u32(c_f32_bits(x))
 }
@@ -136936,7 +136936,7 @@ pub fun from_bits(u: u64) -> f64 {
     return c_f64_from_bits(u)
 }
 
-// Не число (0.0 / 0.0) и бесконечность.
+// NaN (0.0 / 0.0) and infinity.
 pub fun is_nan(x: f64) -> bool {
     return x != x
 }
@@ -137168,14 +137168,14 @@ pub fun transpose_into[T](source: &list[T], destination: *list[T], rows, columns
 //@end
 
 //@file std/net.k
-// std:net — TCP (с TLS и без), UDP. Сокеты работают в фоне: программа спрашивает,
-// что пришло, — ничего не ждёт (для игрового цикла: каждый кадр), — или ждёт
-// (wait: в задаче откладывается только она, её поток берёт другие).
+// std:net supports TCP with optional TLS and UDP. Sockets run in the background.
+// Poll without blocking each frame, or call wait to suspend the current task.
+// Other tasks can use the worker thread while this one waits.
 //   c := net.dial("example.com:443", tls: true)
-//   c.send("...")
-//   каждый кадр: data := c.recv()      // что пришло с прошлого раза ("" — ничего)
+//   sent := net.send(&c, "...")
+//   data := net.recv(&c)  // Poll once per frame. An empty string means no new bytes.
 //   srv := net.listen(":7000")?
-//   каждый кадр: for { c := srv.accept() or break ... }
+//   conn := net.accept(&srv) or break  // Inside the server's polling loop.
 package net
 
 import "std:binary"
@@ -137192,25 +137192,25 @@ pub enum State {
     Failed
 }
 
-// Соединение TCP.
+// TCP connection.
 pub struct Conn {
     id: i64
 }
 
-// Блокирующий TCP-поток владеет сокетом и закрывает его при освобождении.
+// A blocking TCP stream owns the socket and closes it when dropped.
 pub struct Stream {
     handle: i64
     pending: string
     pending_at: int
 }
 
-// Кто принимает соединения (сервер).
+// Server socket for accepting connections.
 pub struct Listener {
     id: i64
 }
 
-// Закрытые пустые значения для явно отложенного подключения/приёма.
-// Внутренний id остаётся закрытым; ресурсы ОС не создаются.
+// Closed values let callers defer connecting or listening.
+// The internal ID stays private. No OS resources are allocated.
 pub fun empty_conn() -> Conn {
     return Conn{
         id: 0
@@ -137223,26 +137223,26 @@ pub fun empty_listener() -> Listener {
     }
 }
 
-// Сокет UDP: пакеты кому угодно и от кого угодно.
+// UDP socket for sending to and receiving from multiple peers.
 pub struct Udp {
     id: i64
 }
 
-// Пакет UDP: от кого и что.
+// UDP datagram with the sender's address and payload.
 pub struct Packet {
     pub from: string
     pub data: string
 }
 
-// Подключиться к «хост:порт» — в фоне: сразу Connecting, потом Open или Failed.
-// tls: true — зашифрованное (https, wss), сертификат сервера проверяется.
+// Connect to "host:port" in the background. Connecting transitions to Open or Failed.
+// Set tls: true for encryption and server certificate verification, as in HTTPS and WSS.
 pub fun dial(addr: &string, tls: bool = false) -> Conn {
     return Conn{
         id: k_net_dial(addr, tls)
     }
 }
 
-// Передать открытый TCP-сокет блокирующему потоку и закрыть прежний Conn.
+// Move an open TCP socket into a blocking stream and close the old Conn.
 pub fun stream(c: *Conn) -> Stream or string {
     failure: string
     pending: string
@@ -137266,7 +137266,7 @@ pub fun close(s: *Stream) {
     }
 }
 
-// Передать все байты. При заполнении сокета ждёт текущий поток ОС.
+// Send all bytes. A full socket buffer blocks the current OS thread.
 pub fun send(s: *Stream, data: &string) -> void or string {
     if s.handle == 0 {
         return fail "net.send: stream is closed"
@@ -137290,7 +137290,7 @@ pub fun send_file(s: *Stream, path: &string) -> void or string {
     return ok
 }
 
-// Дописать count байт. При ошибке уже полученные байты остаются в out.
+// Append count bytes. Keep any bytes already read in out if an error occurs.
 pub fun read_exact(s: *Stream, out: *string, count: int) -> void or string {
     if s.handle == 0 {
         return fail "net.read_exact: stream is closed"
@@ -137302,9 +137302,9 @@ pub fun read_exact(s: *Stream, out: *string, count: int) -> void or string {
     return ok
 }
 
-// Принимать соединения на «:порт» (все адреса машины) или «адрес:порт».
-// Для протоколов, где первым пишет клиент, defer_accept просит Linux
-// отложить пробуждение до первых данных. На других системах это подсказка.
+// Listen on ":port" for all local interfaces or bind to "address:port".
+// For protocols where the client writes first, defer_accept asks Linux
+// to wake the server when data arrives. Other systems may ignore this hint.
 pub fun listen(addr: &string, defer_accept: bool = false) -> Listener or string {
     l: Listener = {id: k_net_listen(addr, defer_accept)}
     if k_net_state(l.id) == 3 {
@@ -137319,7 +137319,7 @@ pub fun listen(addr: &string, defer_accept: bool = false) -> Listener or string 
     return ok l
 }
 
-// Сокет UDP на «:порт» («:0» — любой свободный).
+// Bind a UDP socket to ":port". Use ":0" to let the OS select a free port.
 pub fun udp(addr: &string) -> Udp or string {
     u: Udp = {id: k_net_udp(addr)}
     if k_net_state(u.id) == 3 {
@@ -137342,7 +137342,7 @@ pub fun state(l: &Listener) -> State {
     return State(k_net_state(l.id))
 }
 
-// Причина Failed; none — соединение не завершилось ошибкой.
+// Failure reason, or none if the connection has not failed.
 pub fun error(c: &Conn) -> string? {
     failure: string
     if !k_net_error_result(c.id, *failure) {
@@ -137351,7 +137351,7 @@ pub fun error(c: &Conn) -> string? {
     return none
 }
 
-// Строка отправляется байтами, остальные типы — типизированным кадром.
+// Send strings as raw bytes and other values as typed frames.
 @discardable
 pub fun send[T](c: &Conn, data: &T) -> bool {
     return send_data(data, c)
@@ -137374,7 +137374,7 @@ pub fun write_all(c: &Conn, data: &string) -> void or string {
     return ok
 }
 
-// Как send для структуры. Строку также записывает как сообщение с длиной.
+// Like send for structs. Strings also get a length prefix here.
 @discardable
 pub fun send_value[T](c: &Conn, data: &T, prefix: u8? = none) -> bool {
     tag := -1
@@ -137399,7 +137399,7 @@ pub fun send_frame(c: &Conn, body: &string, prefix: u8? = none) -> bool {
     return k_net_send_prefixed(c.id, header, header_size + extra, body)
 }
 
-// Всё, что пришло с прошлого раза; "" — ничего (не ждёт).
+// Poll for bytes received since the last call. An empty string means no new data.
 pub fun recv(c: &Conn) -> string {
     s: string
     k_net_recv(c.id, *s)
@@ -137413,8 +137413,8 @@ pub fun recv_into(c: &Conn, out: *string, max_bytes: int = 0) -> int {
     return k_net_recv_into(c.id, max_bytes, *out)
 }
 
-// Дописать ровно count байт. Ожидание освобождает задачу, а при ошибке
-// уже прочитанные байты остаются в out.
+// Append exactly count bytes. Waiting suspends only the current task.
+// If a read fails, leave previously received bytes in out.
 pub fun read_exact(c: &Conn, out: *string, count: int) -> void or string {
     failure: string
     if !k_net_read_exact(c.id, count, *out, *failure, false, false) {
@@ -137692,7 +137692,7 @@ fun read_value_body[T](c: &Conn, value: *T, count, max_alloc: int) -> void or st
     return binary.decode_compact(body, *value, max_alloc)
 }
 
-// Ждать целое сообщение и прочитать его в значение указанного типа.
+// Wait for a complete message and decode it into the requested type.
 pub fun receive[T](c: &Conn, value: *T, max_bytes: int = default_max_message, max_alloc: int = 512 * 1024 * 1024) -> void or string {
     if max_alloc < 0 {
         return fail "net.receive: invalid size or allocation limit"
@@ -137703,13 +137703,13 @@ pub fun receive[T](c: &Conn, value: *T, max_bytes: int = default_max_message, ma
     return read_value_body(c, *value, count, max_alloc)
 }
 
-// Ждать, пока что-то изменится: придёт, подключится, закроется (в задаче — ждёт только она).
+// Wait for data, connection or closure. Only the calling task waits.
 pub fun wait(c: &Conn) {
     k_net_wait(c.id)
 }
 
-// Как wait, но вернуться также по истечении seconds, максимум через сутки.
-// После пробуждения снова проверить состояние и оставшееся время.
+// Like wait, with a timeout in seconds capped at one day.
+// After waking, check the state and remaining time again.
 pub fun wait_for(c: &Conn, seconds: f64) {
     k_net_wait_for(c.id, seconds)
 }
@@ -137722,7 +137722,7 @@ pub fun wait(u: &Udp) {
     k_net_wait(u.id)
 }
 
-// Новое соединение, если пришло (none — нет сейчас).
+// Accept a pending connection or return none immediately.
 pub fun accept(l: &Listener) -> Conn? {
     id := k_net_accept(l.id)
     if id == 0 {
@@ -137731,7 +137731,7 @@ pub fun accept(l: &Listener) -> Conn? {
     return Conn{id: id}
 }
 
-// Порт, на котором принимает (listen(":0") — какой дала система).
+// The listening port, including the port assigned by the OS for listen(":0").
 pub fun port(l: &Listener) -> int {
     return k_net_port(l.id)
 }
@@ -137745,7 +137745,7 @@ pub fun send_to(u: &Udp, addr: &string, data: &string) -> bool {
     return k_net_send_to(u.id, addr, data)
 }
 
-// Пакет, если пришёл (none — нет сейчас).
+// Receive a pending datagram or return none immediately.
 pub fun recv_from(u: &Udp) -> Packet? {
     from: string
     data: string
@@ -137769,7 +137769,7 @@ pub fun abort(c: Conn) {
     k_net_abort(c.id)
 }
 
-// Закрыть (что отправлено — уйдёт).
+// Close after sending the queued data.
 pub fun close(c: &Conn) {
     k_net_close(c.id)
 }
@@ -137844,13 +137844,13 @@ pub fun close(u: &Udp) {
 //@end
 
 //@file std/os.k
-// std:os — аргументы программы, файлы, переменные окружения, выход.
+// std:os provides program arguments, files, environment variables and process exit.
 //   text := os.read_file("level.txt")?
 package os
 
 import "std:temp"
 
-// Аргументы: [0] — сама программа, дальше — что ей передали.
+// Element 0 names the program. User arguments start at index 1.
 pub fun args() -> list[string] {
     xs: list[string]
     for i in 0..k_os_argc() {
@@ -137859,8 +137859,8 @@ pub fun args() -> list[string] {
     return xs
 }
 
-// Буферизованный файл владеет дескриптором и закрывается при выходе из области.
-// Передавайте &File для чтения/записи; присваивание перемещает владение.
+// A buffered file owns its descriptor and closes it on scope exit.
+// read and write take *File. read_at takes &File. Assignment transfers ownership.
 pub struct File {
     handle: ptr[void]
     lock: File_Lock
@@ -137897,7 +137897,7 @@ file fun valid_path(path: &string) -> void or string {
     return ok
 }
 
-// Read/ReadWrite требуют существующий файл; Write заменяет его, Append дописывает.
+// Read and ReadWrite require an existing file. Write replaces it and Append adds data at the end.
 pub fun open(path: &string, mode: Mode = Mode.Read) -> File or string {
     valid_path(path)?
     handle: ptr[void]
@@ -137913,7 +137913,7 @@ file fun release(file: *File) {
     _ = close(*file)
 }
 
-// close идемпотентен. Явный вызов сообщает об ошибке отложенной записи.
+// Repeated close calls are safe. Explicit close reports delayed write errors.
 pub fun close(file: *File) -> void or string {
     empty: ptr[void]
     if file.handle == empty {
@@ -137929,8 +137929,8 @@ pub fun close(file: *File) -> void or string {
     return ok
 }
 
-// Не ждёт освобождения файла. Режим блокировки сохраняется до close.
-// Для общей блокировки достаточно открыть файл только для чтения.
+// Try to lock without waiting. Hold the lock until close.
+// Read access suffices for a shared lock.
 pub fun lock_file(file: *File, exclusive: bool = true) -> void or string {
     mode := exclusive ? File_Lock.Exclusive : File_Lock.Shared
     if file.lock == mode {
@@ -137947,8 +137947,8 @@ pub fun lock_file(file: *File, exclusive: bool = true) -> void or string {
     return ok
 }
 
-// До size байт; пустая строка при EOF (или size == 0). Бинарные нули сохраняются.
-// На FIFO/терминале чтение может ждать size байт или EOF; для IPC — std:process.
+// Read up to size bytes, preserving NULs. Return an empty string at EOF or when size == 0.
+// Reading a FIFO or terminal can block until size bytes or EOF. Use std:process for IPC.
 pub fun read(file: *File, size: int = 65536) -> string or string {
     if size < 0 {
         return fail "os.read: отрицательный размер"
@@ -137961,8 +137961,8 @@ pub fun read(file: *File, size: int = 65536) -> string or string {
     return ok out
 }
 
-// Прочитать до size байт с заданного смещения, сохранив позицию файла.
-// После буферизованной записи сначала выполните flush.
+// Read up to size bytes at a given offset without changing the file position.
+// Call flush after buffered writes before reading at an offset.
 pub fun read_at(file: &File, offset, size: int) -> string or string {
     out: string
     failure: string
@@ -137972,10 +137972,10 @@ pub fun read_at(file: &File, offset, size: int) -> string or string {
     return ok out
 }
 
-// Записать все байты. Ошибки буферизованной записи также проверяются flush/close.
+// Write every byte. Also check flush or close for buffered write failures.
 pub fun write(file: *File, data: &string) -> void or string {
     at := 0
-    // Проверить закрытый файл даже при пустых данных.
+    // Check for a closed file even if the input is empty.
     if data.len == 0 {
         written: int
         failure: string
@@ -137986,7 +137986,7 @@ pub fun write(file: *File, data: &string) -> void or string {
     for at < data.len {
         written: int
         failure: string
-        // Частичная запись может остановиться внутри UTF-8; здесь нужны байты.
+        // A partial write may stop inside a UTF-8 sequence. Advance by bytes.
         unsafe {
             if !k_io_write(file.handle, data[at..], *written, *failure) {
                 return fail failure
@@ -138000,7 +138000,7 @@ pub fun write(file: *File, data: &string) -> void or string {
     return ok
 }
 
-// Положение в байтах после перемещения. Отрицательное смещение допустимо от End.
+// Return the new byte position. Seeking from End permits negative offsets.
 pub fun seek(file: *File, offset: int, origin: Seek = Seek.Start) -> int or string {
     position: int
     failure: string
@@ -138010,7 +138010,7 @@ pub fun seek(file: *File, offset: int, origin: Seek = Seek.Start) -> int or stri
     return ok position
 }
 
-// Изменить размер открытого для записи файла, сохраняя текущую позицию.
+// Resize a writable file without moving the current position.
 pub fun resize(file: *File, size: int) -> void or string {
     failure: string
     if !k_io_resize(file.handle, size, *failure) {
@@ -138019,8 +138019,8 @@ pub fun resize(file: *File, size: int) -> void or string {
     return ok
 }
 
-// durable дополнительно просит ОС синхронизировать файл на устройстве хранения.
-// Браузер/WASI возвращают ошибку: fflush там не подтверждает постоянное хранение.
+// With durable set, also ask the OS to synchronize the file to storage.
+// Browsers and WASI report an error because fflush cannot guarantee persistence there.
 pub fun flush(file: *File, durable: bool = false) -> void or string {
     failure: string
     if !k_io_flush(file.handle, durable, *failure) {
@@ -138029,8 +138029,8 @@ pub fun flush(file: *File, durable: bool = false) -> void or string {
     return ok
 }
 
-// Весь файл в строку. limit == 0 сохраняет прежний режим без заданного лимита.
-// Лимит проверяется во время чтения, а не по размеру файла перед открытием.
+// Read the whole file into a string. A limit of zero keeps the unbounded behavior.
+// Enforce the limit as bytes arrive, even if the file changes size after opening.
 pub fun read_file(path: &string, limit: int = 0) -> string or string {
     if limit < 0 {
         return fail "os.read_file: отрицательный лимит"
@@ -138041,7 +138041,7 @@ pub fun read_file(path: &string, limit: int = 0) -> string or string {
         size := 65536
         if limit > 0 {
             remaining := limit - text.len
-            // Один лишний байт отличает точный лимит от растущего/длинного файла.
+            // One extra byte distinguishes an exact fit from an oversized or growing file.
             if remaining < size {
                 size = remaining + 1
             }
@@ -138059,8 +138059,8 @@ pub fun read_file(path: &string, limit: int = 0) -> string or string {
     return ok text
 }
 
-// До 4096 байт из обычного файла текущего пользователя без доступа группы или других.
-// На POSIX проверяется открытый дескриптор, символьная ссылка в конце пути запрещена.
+// Read up to 4096 bytes from a regular file owned and accessible only by the current user.
+// On POSIX, check the open descriptor and reject a symbolic link as the last path component.
 pub fun read_secret(path: &string) -> string or string {
     valid_path(path)?
     out: string
@@ -138071,7 +138071,7 @@ pub fun read_secret(path: &string) -> string or string {
     return ok out
 }
 
-// Записать строку в файл (старое содержимое заменяется; файла не было — создаётся).
+// Write a string to a file, creating it or replacing its previous contents.
 pub fun write_file(path: &string, data: &string) -> void or string {
     file := open(path, Mode.Write)?
     write(*file, data)?
@@ -138079,7 +138079,7 @@ pub fun write_file(path: &string, data: &string) -> void or string {
     return ok
 }
 
-// Дописать в конец файла.
+// Append to the end of the file.
 pub fun append_file(path: &string, data: &string) -> void or string {
     file := open(path, Mode.Append)?
     write(*file, data)?
@@ -138087,8 +138087,8 @@ pub fun append_file(path: &string, data: &string) -> void or string {
     return ok
 }
 
-// Копирование блоками, с атомарной заменой цели. Исходник и цель могут совпадать.
-// До публикации ошибка не меняет прежнюю цель; limit == 0 не задаёт лимита.
+// Copy in chunks and atomically replace the destination. The paths may be identical.
+// A failure before publication leaves the destination intact. A zero limit allows any size.
 pub fun copy_file(from, to: &string, limit: int = 0) -> void or string {
     valid_path(to)?
     if limit < 0 {
@@ -138130,7 +138130,7 @@ pub fun copy_file(from, to: &string, limit: int = 0) -> void or string {
     return ok
 }
 
-// Переименовать путь с заменой существующей цели, если файловая система позволяет.
+// Rename and replace an existing destination where supported by the filesystem.
 pub fun rename(from, to: &string) -> void or string {
     valid_path(from)?
     valid_path(to)?
@@ -138141,7 +138141,7 @@ pub fun rename(from, to: &string) -> void or string {
     return ok
 }
 
-// Переименовать путь, только если цель ещё не существует.
+// Rename only if the destination does not exist.
 pub fun rename_exclusive(from, to: &string) -> void or string {
     valid_path(from)?
     valid_path(to)?
@@ -138152,19 +138152,19 @@ pub fun rename_exclusive(from, to: &string) -> void or string {
     return ok
 }
 
-// Временный файл создаётся исключительно и рядом с целью, затем переименовывается.
-// До публикации ошибка оставляет прежнюю цель; defer удаляет временный файл.
-// При replace_existing=false публикация завершится ошибкой, если цель уже есть.
-// При durable=true ошибка синхронизации каталога ПОСЛЕ публикации означает, что новые
-// байты уже опубликованы, но подтверждение их сохранности получить не удалось.
+// Create an exclusive temporary file beside the destination, then rename it.
+// On failure before publication, defer removes the temporary file and preserves the destination.
+// With replace_existing=false, publication fails if the destination already exists.
+// With durable=true, a directory sync error after the rename means the new data
+// is already visible, but the OS could not confirm that it reached storage.
 pub fun write_atomic(path: &string, data: &string, durable: bool = false, replace_existing: bool = true) -> void or string {
     return write_atomic_stream(path, file -> {
         write(*file, data)?
     }, durable, replace_existing)
 }
 
-// Потоковая запись в соседний временный файл. При ошибке обработчика
-// временный файл удаляется, существующий путь остаётся нетронутым.
+// Stream into a temporary file beside the destination. If the callback fails,
+// remove the temporary file and leave the original path intact.
 pub fun write_atomic_stream(path: &string, produce: fun(*File) -> void or string, durable: bool = false, replace_existing: bool = true) -> void or string {
     valid_path(path)?
     if durable && !k_io_atomic_durable_supported() {
@@ -138193,7 +138193,7 @@ pub fun write_atomic_stream(path: &string, produce: fun(*File) -> void or string
     return ok
 }
 
-// Удалить файл (или пустую папку).
+// Remove a file or an empty directory.
 pub fun remove(path: &string) -> void or string {
     valid_path(path)?
     failure: string
@@ -138203,17 +138203,17 @@ pub fun remove(path: &string) -> void or string {
     return ok
 }
 
-// Есть ли там файл или папка.
+// Check whether a file or directory exists.
 pub fun exists(path: &string) -> bool {
     return k_os_kind(path) != 0
 }
 
-// Папка ли это.
+// Check whether this path is a directory.
 pub fun is_dir(path: &string) -> bool {
     return k_os_kind(path) == 2
 }
 
-// Переменная окружения: none, если её нет.
+// Look up an environment variable or return none if absent.
 pub fun env(name: &string) -> string? {
     v: string
     if k_os_env(name, *v) {
@@ -138222,35 +138222,35 @@ pub fun env(name: &string) -> string? {
     return none
 }
 
-// Закончить программу с этим кодом (0 — всё хорошо). Напечатанное не теряется.
+// Flush printed output and exit with the given status. Zero means success.
 pub fun exit(code: int) {
     k_os_exit(code)
 }
 
-// Программу просят закончить: Ctrl+C или kill (SIGINT, SIGTERM). С первого вызова
-// stopping() такая просьба не обрывает программу, а только делает stopping() true —
-// программа сама доделывает (сохраняет, закрывает) и выходит. Второй Ctrl+C — выход сразу.
+// Check whether Ctrl+C or a signal (SIGINT, SIGTERM) requested shutdown.
+// After the first call to stopping(), a request sets a flag so the program
+// can save, close and exit cleanly. A second Ctrl+C exits immediately.
 pub fun stopping() -> bool {
     return k_os_stopping()
 }
 
-// Что сказала запущенная программа.
+// Output captured from a child process.
 pub struct Output {
-    pub code: int                           // код выхода (0 — всё хорошо)
-    pub stdout: string                         // её вывод
-    pub stderr: string                         // её сообщения об ошибках
+    pub code: int                           // exit status, zero for success
+    pub stdout: string                         // standard output
+    pub stderr: string                         // standard error
 }
 
-// Неудачный запуск сохраняет вывод и код процесса вместе с сообщением.
+// A failed command preserves its output and status alongside the error message.
 pub struct Run_Error {
     pub message: string
     pub output: Output
 }
 
-// Запустить программу и дождаться её: os.run("cc -O2 -o game game.c").
-// Слова — через пробел; слово с пробелами — в кавычках: os.run("cp \"мой файл.txt\" копия.txt").
-// Оболочки нет: * и | — просто символы. Программа ищется в PATH.
-// Ошибка — если не запустилась или кончилась не с кодом 0; Run_Error хранит Output.
+// Run a program and wait for it, e.g. os.run("cc -O2 -o game game.c").
+// Quote arguments containing spaces, e.g. os.run("cp \"my file.txt\" copy.txt").
+// Look up the program on PATH. No shell interprets symbols such as * or |.
+// Launch failure or a nonzero status returns a Run_Error containing the Output.
 pub fun run(cmd: &string) -> Output or Run_Error {
     words: list[string]
     w := ("").clone()
@@ -138276,7 +138276,7 @@ pub fun run(cmd: &string) -> Output or Run_Error {
     return run_list(&words)
 }
 
-// То же, со словами списком (когда они собраны в коде: в них могут быть пробелы и кавычки).
+// Pass arguments as a list to preserve literal spaces and quotes.
 pub fun run_list(cmd: &list[string]) -> Output or Run_Error {
     output: Output
     if cmd.len == 0 {
@@ -138305,7 +138305,7 @@ pub fun run_list(cmd: &list[string]) -> Output or Run_Error {
     return fail Run_Error{message: why.clone(), output: output}
 }
 
-// Имена в папке (без «.» и «..»), по порядку. Путь к каждому — path_join(папка, имя).
+// Sorted directory entries excluding "." and "..". Use path_join(dir, name) for full paths.
 pub fun list_dir(path: &string) -> list[string] or string {
     names: list[string]
     all: string
@@ -138323,7 +138323,7 @@ pub fun list_dir(path: &string) -> list[string] or string {
     return ok names
 }
 
-// Создать папку (уже есть — не ошибка).
+// Create a directory. An existing directory counts as success.
 pub fun make_dir(path: &string) -> void or string {
     failure: string
     if !k_os_make_dir_result(path, *failure) {
@@ -138332,7 +138332,7 @@ pub fun make_dir(path: &string) -> void or string {
     return ok
 }
 
-// Путь из двух частей: path_join("levels", "1.json") — "levels/1.json".
+// Join two path components. path_join("levels", "1.json") yields "levels/1.json".
 pub fun path_join(a: &string, b: &string) -> string {
     if a.len == 0 {
         return (b).clone()
@@ -138346,7 +138346,7 @@ pub fun path_join(a: &string, b: &string) -> string {
     return "{a}/{b}"
 }
 
-// Имя в конце пути: "levels/1.json" — "1.json".
+// Return the last path component, e.g. "1.json" for "levels/1.json".
 pub fun path_base(p: &string) -> &string {
     end := p.len
     for end > 1 && is_sep(p[end - 1]) {
@@ -138359,7 +138359,7 @@ pub fun path_base(p: &string) -> &string {
     return p[i..end]
 }
 
-// Папка пути: "levels/1.json" — "levels"; без папки — ".".
+// Return the parent directory, e.g. "levels" for "levels/1.json", or "." for a bare filename.
 pub fun path_dir(p: &string) -> &string {
     i := p.len
     for i > 0 && !is_sep(p[i - 1]) {
@@ -138374,7 +138374,7 @@ pub fun path_dir(p: &string) -> &string {
     return p[0..i]
 }
 
-// Расширение с точкой: "1.json" — ".json"; нет — "".
+// Return the extension including its dot, e.g. ".json", or "" if there is none.
 pub fun path_ext(p: &string) -> &string {
     base := &path_base(p)
     i := base.len - 1
@@ -138542,19 +138542,19 @@ pub fun close(handle: Handle) {
 //@end
 
 //@file std/rand.k
-// std:rand — случайные числа (PCG32: быстрые, хорошего качества; не для паролей).
-// Общий генератор — с зерном от времени запуска: rand.range(1, 7) — кубик.
-// Свой — с зерном: одно зерно — одна и та же последовательность (повтор уровня,
-// проверка, у каждого потока свой):
+// std:rand provides PCG32 pseudorandom numbers for simulations. Never use them for passwords.
+// The default generator seeds itself at startup. rand.range(1, 7) rolls a six-sided die.
+// A local generator reproduces the same sequence for each seed.
+// Use it for level replays, repeatable tests or independent per-thread streams.
 //   r := rand.make(42)
-//   x := r.range(0, 100)
+//   x := rand.range(*r, 0, 100)
 package rand
 
 pub struct Rand {
     state, inc: u64
 }
 
-// Свой генератор с этим зерном.
+// Create a generator with the given seed.
 pub fun make(seed: u64) -> Rand {
     r: Rand = {state: 0, inc: 1442695040888963407}
     _ = next(*r)
@@ -138563,7 +138563,7 @@ pub fun make(seed: u64) -> Rand {
     return r
 }
 
-// Следующее 32-битное число.
+// Return the next 32-bit number.
 pub fun next(r: *Rand) -> u32 {
     old := r.state
     r.state = old * 6364136223846793005 + r.inc
@@ -138572,7 +138572,7 @@ pub fun next(r: *Rand) -> u32 {
     return (x >> rot) | (x << ((32 - rot) & 31))
 }
 
-// Целое от lo до hi, hi не входит: range(1, 7) — от 1 до 6.
+// Integer in [lo, hi). For example, range(1, 7) yields 1 through 6.
 pub fun range(r: *Rand, lo: int, hi: int) -> int {
     if hi <= lo {
         return lo
@@ -138582,23 +138582,23 @@ pub fun range(r: *Rand, lo: int, hi: int) -> int {
     return lo + int(v % n)
 }
 
-// Дробное от 0 до 1 (1 не входит).
+// Floating-point number in [0, 1).
 pub fun float(r: *Rand) -> f64 {
     v := ((u64(next(*r)) << 32) | u64(next(*r))) >> 11
     return f64(v) / 9007199254740992.0
 }
 
-// Дробное от lo до hi.
+// Floating-point number between lo and hi.
 pub fun float_range(r: *Rand, lo: f64, hi: f64) -> f64 {
     return lo + (hi - lo) * float(*r)
 }
 
-// true с вероятностью p (0.25 — в четверти случаев).
+// Return true with probability p, e.g. 0.25 for one chance in four.
 pub fun chance(r: *Rand, p: f64) -> bool {
     return float(*r) < p
 }
 
-// Перемешать список.
+// Shuffle a list.
 pub fun shuffle[T](r: *Rand, xs: *list[T]) {
     i := xs.len - 1
     for i > 0 {
@@ -138610,7 +138610,7 @@ pub fun shuffle[T](r: *Rand, xs: *list[T]) {
     }
 }
 
-// --- общий генератор (в потоках — свой: rand.make) ---
+// Default generator. Use rand.make to give each thread its own generator.
 
 shared: Rand
 shared_ready: bool
@@ -138622,7 +138622,7 @@ fun ready() {
     }
 }
 
-// Задать зерно общему генератору (повторить последовательность).
+// Seed the default generator to replay a sequence.
 pub fun seed(n: u64) {
     shared = make(n)
     shared_ready = true
@@ -138693,18 +138693,18 @@ package reflect
 //@end
 
 //@file std/regex.k
-// std:regex — регулярные выражения: найти, проверить, заменить, разрезать по шаблону.
+// std:regex finds, tests, replaces and splits text with regular expressions.
 //   r := regex.compile("(\\d+)-(\\d+)")?
-//   if m := r.find("код 12-34") { fmt.println("{m.groups[1]} и {m.groups[2]}") }   // 12 и 34
-//   t := r.replace("1-2, 3-4", "$2-$1")                                            // 2-1, 4-3
-// Время — линейное от длины текста при любом шаблоне: без отката, шаблон не «взрывается».
-// Шаблон — по буквам UTF-8: «.» — одна буква, [а-яё] — русские.
+//   if m := regex.find(&r, "code 12-34") { fmt.println("{m.groups[1]} and {m.groups[2]}") }
+//   t := regex.replace(&r, "1-2, 3-4", "$2-$1")  // 2-1, 4-3
+// For a fixed pattern, matching takes linear time in the input length without backtracking.
+// Match UTF-8 code points. A dot matches one code point. [а-яё] matches lowercase Russian letters.
 //   abc  .  [abc] [^a-z] [а-яё]   \d \w \s \D \W \S   \. \\ \n \t \r
-//   ^ $ (начало и конец текста)   \b \B (граница слова)
-//   (группа)  (?:группа без номера)  a|b
-//   * + ? {n} {n,} {n,m} — сколько раз; с ? после — как можно меньше: *? +? ?? {n,m}?
-//   (?i) в начале — большие и маленькие буквы одинаковы (и русские)
-// \w — латиница, цифры, _ и русские буквы.
+//   ^ $ (start and end of text)   \b \B (word boundary and its inverse)
+//   (capture)  (?:noncapturing group)  a|b
+//   * + ? {n} {n,} {n,m} repeat a pattern. Append ? for lazy matching, as in *? +? ?? {n,m}?
+//   A leading (?i) ignores case, including for Russian letters.
+// \w includes Latin letters, digits, underscores and Russian letters.
 package regex
 
 import "std:strings"
@@ -138712,22 +138712,22 @@ import "std:temp"
 
 pub struct Regex {
     pattern: string
-    groups: int                         // групп с номером (без нулевой — всего совпадения)
+    groups: int                         // number of capturing groups, excluding group zero (the entire match)
     icase: bool
     ascii_repeat: Span?                 // capture-free greedy repetition of one ASCII range
-    prog: list[Inst]                    // искать: где угодно в тексте
-    whole: list[Inst]                   // весь текст целиком (full)
+    prog: list[Inst]                    // search anywhere in the text
+    whole: list[Inst]                   // match the entire text
     classes: list[Class]
 }
 
 pub struct Match {
-    pub start: int                          // байт, с которого совпало
-    pub end: int                            // байт после совпадения
-    pub text: string                           // само совпадение
-    pub groups: list[string]                   // [0] — всё совпадение, [1].. — группы ("" — не участвовала)
+    pub start: int                          // byte offset of the match
+    pub end: int                            // byte offset just after the match
+    pub text: string                           // matched text
+    pub groups: list[string]                   // [0] is the entire match. Later entries hold captured groups, with "" for an unmatched group.
 }
 
-// Шаблон — в программу; ошибка — что в нём не так.
+// Compile a pattern or report a syntax error.
 pub fun compile(pattern: &string) -> Regex or string {
     p: Parser
     for c in &pattern {
@@ -138772,7 +138772,7 @@ pub fun compile(pattern: &string) -> Regex or string {
     }
 }
 
-// Первое совпадение (самое левое) или none.
+// The leftmost match, or none.
 pub fun find(r: &Regex, s: &string) -> Match? {
     vm: Vm
     if !search(r, s, 0, *vm) {
@@ -138781,7 +138781,7 @@ pub fun find(r: &Regex, s: &string) -> Match? {
     return match_of(r, vm.found, s)
 }
 
-// Все совпадения слева направо (не пересекаются).
+// All nonoverlapping matches from left to right.
 pub fun find_all(r: &Regex, s: &string) -> list[Match] {
     out: list[Match]
     vm: Vm
@@ -138793,9 +138793,9 @@ pub fun find_all(r: &Regex, s: &string) -> list[Match] {
     return out
 }
 
-// Совпадения по одному, слева направо, без списка: for m in r.each(text) { ... }. Где
-// остановились — в Matches: for его заводит сам; свой (it: regex.Matches, r.each(text, *it)) —
-// чтобы продолжить с того же места.
+// Iterate without building a list using for m in regex.each(&r, &text) { ... }.
+// The loop creates a Matches cursor automatically. To resume later, declare
+// it: regex.Matches and call regex.each(&r, &text, *it) explicitly.
 pub struct Matches {
     from: int
     done: bool
@@ -138816,26 +138816,26 @@ fun find_next(r: &Regex, s: &string, it: *Matches, vm: *Vm) -> Match? {
     }
     m := match_of(r, vm.found, s)
     it.from = vm.found[1]
-    if vm.found[1] == vm.found[0] {                                 // (пустое совпадение: дальше на букву)
+    if vm.found[1] == vm.found[0] {                                 // Advance by one code point after an empty match.
         _, n := rune_at(s, it.from)
         it.from += n
     }
     return m
 }
 
-// Есть ли совпадение где-нибудь в тексте.
+// Check for a match anywhere in the text.
 pub fun has(r: &Regex, s: &string) -> bool {
     vm: Vm
     return search(r, s, 0, *vm)
 }
 
-// Совпадает ли весь текст целиком.
+// Check whether the whole string matches.
 pub fun full(r: &Regex, s: &string) -> bool {
     vm: Vm
     return run(r, r.whole, s, 0, *vm)
 }
 
-// Каждое совпадение — на with: $0 — всё совпадение, $1..$9 — группы, $$ — сам знак $.
+// Replace each match with the replacement text. Use $0 for the entire match, $1..$9 for groups and $$ for $.
 pub fun replace(r: &Regex, s: &string, with: &string) -> string {
     out: string
     vm: Vm
@@ -138882,7 +138882,7 @@ pub fun replace(r: &Regex, s: &string, with: &string) -> string {
     return out
 }
 
-// Части текста между совпадениями.
+// Return the pieces of text between matches.
 pub fun split(r: &Regex, s: &string) -> list[string] {
     parts: list[string]
     last := 0
@@ -138897,7 +138897,7 @@ pub fun split(r: &Regex, s: &string) -> list[string] {
     return parts
 }
 
-// Текст, в котором знаки шаблона — просто знаки: regex.escape("1.5$") — «1\.5\$».
+// Escape literal text for use in a pattern. regex.escape("1.5$") yields 1\.5\$.
 pub fun escape(s: &string) -> string {
     out := ("").clone()
     for c in &s {
@@ -138909,7 +138909,7 @@ pub fun escape(s: &string) -> string {
     return (out).clone()
 }
 
-// --- как это сделано ---------------------------------------------------------------------
+// Implementation
 
 enum Op {
     Char
@@ -138928,8 +138928,8 @@ enum Op {
 struct Inst {
     op: Op
     c: rune
-    x: int                              // Split: первый путь (он важнее), Jump: куда, Set: класс, Save: ячейка
-    y: int                              // Split: второй путь
+    x: int                              // Split's preferred path, Jump target, Set class or Save slot
+    y: int                              // Split's second path
 }
 
 struct Span {
@@ -138942,7 +138942,7 @@ struct Class {
     spans: list[Span]
 }
 
-// дерево шаблона
+// pattern tree
 struct Lit {
     c: rune
 }
@@ -138968,13 +138968,13 @@ pub struct Alt {
 pub struct Rep {
     x: box[Node]
     min: int
-    max: int                            // -1: сколько угодно
+    max: int                            // -1 means unbounded
     greedy: bool
 }
 
 struct Grp {
     x: box[Node]
-    idx: int                            // -1: без номера
+    idx: int                            // -1 means noncapturing
 }
 
 union Node {
@@ -139035,7 +139035,7 @@ fun seq(p: *Parser) -> Node or string {
     return ok s
 }
 
-// a, и после него — сколько раз: * + ? {n,m} (и ? после — как можно меньше)
+// An atom followed by a repetition such as * + ? or {n,m}. A trailing ? makes it lazy.
 fun repeat(p: *Parser, a: Node) -> Node or string {
     c := peek(p)
     min := 0
@@ -139078,7 +139078,7 @@ fun repeat(p: *Parser, a: Node) -> Node or string {
     return ok Rep{x: box(a), min: min, max: max, greedy: greedy}
 }
 
-// {n} {n,} {n,m} — повтор; иначе «{» — просто знак
+// Parse {n}, {n,} or {n,m} as a repetition. Otherwise treat the opening brace literally.
 fun counts(p: &Parser) -> bool {
     i := p.at + 1
     digits := 0
@@ -139218,7 +139218,7 @@ fun class(p: *Parser) -> Node or string {
     return ok Cls{id: p.classes.len - 1}
 }
 
-// \d \w \s (и \D \W \S — наоборот)
+// \d \w \s and their complements \D \W \S
 fun named(cl: *Class, e: &rune) {
     if e == 'D' || e == 'W' || e == 'S' {
         cl.neg = true
@@ -139239,7 +139239,7 @@ fun named(cl: *Class, e: &rune) {
     }
 }
 
-// \n \t \r — свои знаки; остальное после \ — сам знак (\. \\ \( ...)
+// \n \t \r expand to control characters. Other escapes give literals such as \. \\ \(.
 fun plain(e: &rune) -> rune {
     switch e {
     case 'n':
@@ -139264,7 +139264,7 @@ fun is_special(c: &rune) -> bool {
     return false
 }
 
-// дерево — в команды
+// Compile the tree to instructions.
 fun emit(prog: *list[Inst], n: &Node) {
     switch x in n {
     case Lit:
@@ -139280,7 +139280,7 @@ fun emit(prog: *list[Inst], n: &Node) {
             emit(*prog, it)
         }
     case Alt:
-        // split(a, дальше); a; jump конец; дальше: split(b, ...) ...
+        // Try a first and jump to the end on success. Otherwise try b and the remaining alternatives.
         jumps: list[int]
         for i in 0..x.items.len {
             if i + 1 < x.items.len {
@@ -139310,7 +139310,7 @@ fun emit(prog: *list[Inst], n: &Node) {
             emit(*prog, x.x)
         }
         if x.max < 0 {
-            // l: split(ещё раз, дальше); x; jump l
+            // Split between another iteration and the exit, then jump back after x.
             l := prog.len
             prog.push({op: Split})
             emit(*prog, x.x)
@@ -139319,7 +139319,7 @@ fun emit(prog: *list[Inst], n: &Node) {
             prog[l].x = x.greedy ? l + 1 : out
             prog[l].y = x.greedy ? out : l + 1
         } else {
-            // ещё до max - min раз: каждый — split(ещё, конец)
+            // Allow at most max - min further iterations, each with a choice to stop.
             outs: list[int]
             for i in x.min..x.max {
                 l := prog.len
@@ -139338,8 +139338,8 @@ fun emit(prog: *list[Inst], n: &Node) {
 
 @safe extern fun k_str_next_rune(s: &string, at: *int) -> rune
 
-// буква текста с байта i и сколько в ней байтов (UTF-8 прямо в строке — без копии текста по
-// буквам; не UTF-8 — сам байт); за концом — 0, 1
+// Decode a UTF-8 code point at byte i in place and return its width in bytes.
+// Treat invalid input as a single byte. Past the end, return 0 and width 1.
 fun rune_at(s: &string, i: int) -> rune, int {
     if i < 0 || i >= s.len {
         return 0, 1
@@ -139349,7 +139349,7 @@ fun rune_at(s: &string, i: int) -> rune, int {
     return rune(ch), at - i
 }
 
-// буква перед байтом i
+// Code point immediately before byte i.
 fun rune_before(s: &string, i: int) -> rune {
     j := i - 1
     for j > 0 && i - j < 4 && (s[j] & 0xC0) == 0x80 {
@@ -139361,19 +139361,19 @@ fun rune_before(s: &string, i: int) -> rune {
 
 struct Thread {
     pc: int
-    a: int                              // где началось и кончилось всё совпадение (байт; -1 — нет)
+    a: int                              // Byte offsets of the whole match. A missing offset is -1.
     b: int
-    caps: list[int]                     // то же у групп 1.. (у шаблона без групп пусто — не копится)
+    caps: list[int]                     // Offsets for groups 1 and up. Leave this empty when there are no captures.
 }
 
-// Что run держит между поисками (find_all, replace — по одному на весь текст): списки потоков
-// и отметки, не заводя их заново на каждое совпадение.
+// Reuse thread lists and visited marks across searches. find_all and replace
+// allocate this state once per input string.
 struct Vm {
     cur: list[Thread]
     next: list[Thread]
     mark: list[int]
     gen: int
-    found: list[int]                    // совпало: [0], [1] — всё совпадение, дальше — группы (байты; -1 — нет)
+    found: list[int]                    // Slots 0 and 1 bound the entire match. Subsequent pairs bound captures. A missing offset is -1.
 }
 
 fun ascii_atom(n: &Node, classes: &list[Class]) -> Span? {
@@ -139417,8 +139417,8 @@ fun search(r: &Regex, s: &string, from: int, vm: *Vm) -> bool {
     return false
 }
 
-// Все пути программы сразу, буква за буквой (Пайк): кто впереди в списке, тот важнее; первый
-// дошедший до Done — совпадение, менее важные за ним отбрасываются. Ответ — vm.found.
+// The Pike VM advances all paths one code point at a time. Earlier threads have priority.
+// When a thread reaches Done, record it in vm.found and discard lower-priority paths.
 fun run(r: &Regex, prog: &list[Inst], s: &string, from: int, vm: *Vm) -> bool {
     ncap := 2 * r.groups
     if vm.mark.len != prog.len {
@@ -139429,11 +139429,11 @@ fun run(r: &Regex, prog: &list[Inst], s: &string, from: int, vm: *Vm) -> bool {
     }
     vm.cur.clear()
     vm.next.clear()
-    vm.gen += 2                         // (прошлый поиск мог отметить и gen + 1)
+    vm.gen += 2                         // The previous search may have marked gen + 1 too.
     found := false
     i := from
-    // (шаблон начинается с буквы или класса: пока ничего не идёт, неподходящие места — мимо,
-    // без потоков)
+    // When a pattern starts with a literal or character class and no threads are active,
+    // skip impossible starting positions without creating threads.
     first := prog.len > 1 && prog[0].op == Save && (prog[1].op == Char || prog[1].op == Set) ? 1 : -1
     for {
         if !found && vm.cur.len == 0 && first > 0 {
@@ -139446,7 +139446,7 @@ fun run(r: &Regex, prog: &list[Inst], s: &string, from: int, vm: *Vm) -> bool {
             }
         }
         if !found {
-            // (ещё не нашлось: отсюда тоже может начаться — с меньшей важностью)
+            // If nothing has matched, consider this position as a lower-priority starting point.
             caps: list[int]
             for k in 0..ncap {
                 caps.push(-1)
@@ -139480,13 +139480,13 @@ fun run(r: &Regex, prog: &list[Inst], s: &string, from: int, vm: *Vm) -> bool {
         vm.cur.clear()
         spare := vm.cur.take()
         vm.cur = vm.next.take()
-        vm.next = spare                 // (место прошлого шага — под следующий)
+        vm.next = spare                 // Reuse the previous step's storage.
         i += n
     }
     return found
 }
 
-// поток с команды pc — и сразу по всем переходам без буквы (split, jump, save, ^ $ \b)
+// Start at pc and follow transitions that consume no input (split, jump, save, ^, $, \b).
 fun add(r: &Regex, prog: &list[Inst], l: *list[Thread], mark: *list[int], gen: int, pc: int, a: int, b: int, caps: list[int], i: int, s: &string) {
     if mark[pc] == gen {
         return
@@ -139694,7 +139694,7 @@ when build.os != "web" && build.os != "windows" {
         return ok value
     }
 
-    // Q's package supplies rpc_code(view Q) -> u8. The assignment supplies R.
+    // Q's package supplies rpc_code(&Q) -> u8. The assignment supplies R.
     pub fun request[Q: has rpc_code, R](conn: &net.Conn, query: &Q, max_bytes: int = net.default_max_message, max_alloc: int = default_max_alloc) -> R or string {
         code: u8 = rpc_code(query)
         if code == 0 || max_alloc < 0 {
@@ -139845,17 +139845,17 @@ when build.os != "web" && build.os != "windows" {
 //@end
 
 //@file std/sort.k
-// std:sort — упорядочить список, проверить порядок, найти в упорядоченном.
-// asc/desc — «<» типа (числа, буквы, строки), без сохранения порядка равных.
-// Не хуже n·log n всегда. Для плотных int возможен подсчёт частот,
-// в общем случае работает быстрая сортировка с переходом на пирамидальную.
-// by/with сохраняют порядок равных (слияние индексов, без копий элементов).
-//   sort.asc(*scores)                     // по возрастанию
-//   sort.by(*es, fun(a: &Enemy, b: &Enemy) -> bool { return a.hp < b.hp })   // по своему правилу
+// std:sort orders a list, checks its order and searches sorted values.
+// asc and desc rely on the type's < operator for numbers, characters and strings. Ties are unstable.
+// Worst-case time is O(n log n). Dense integer ranges can use counting sort.
+// Other inputs use quicksort with a heapsort fallback.
+// by and with preserve ties by merging indices without copying the elements.
+//   sort.asc(*scores)
+//   sort.by(*es, fun(a: &Enemy, b: &Enemy) -> bool { return a.hp < b.hp })
 //   if i := sort.search(&scores, 42) { ... }
 package sort
 
-// По возрастанию: 1, 2, 3.
+// Ascending order (1, 2, 3).
 pub fun asc[T](xs: *list[T]) {
     n := xs.len
     if n < 2 {
@@ -139870,21 +139870,21 @@ pub fun asc[T](xs: *list[T]) {
     quick(*xs, 0, n - 1, depth)
 }
 
-// По убыванию: 3, 2, 1.
+// Descending order (3, 2, 1).
 pub fun desc[T](xs: *list[T]) {
     asc(*xs)
     reverse(*xs)
 }
 
-// По своему правилу: less(a, b) — должен ли a стоять раньше b.
+// Pass a comparator where less(a, b) means that a precedes b.
 //   sort.by(*enemies, fun(a: &Enemy, b: &Enemy) -> bool { return a.hp < b.hp })
-// Равные остаются в прежнем порядке (n·log n, два списка индексов на время; без копий T).
+// Stable O(n log n) sort using two temporary index lists and no copies of T.
 pub fun by[T](xs: *list[T], less: fun(&T, &T) -> bool) {
     n := xs.len
     if n < 2 {
         return
     }
-    // Только строго убывающий ряд можно развернуть без перестановки равных.
+    // Only strictly descending runs can be reversed while preserving the order of ties.
     descending := less(xs[1], xs[0])
     run := 2
     for run < n && less(xs[run], xs[run - 1]) == descending {
@@ -139896,7 +139896,7 @@ pub fun by[T](xs: *list[T], less: fun(&T, &T) -> bool) {
         }
         return
     }
-    // Сливаем индексы: сами T всё время остаются действительными значениями.
+    // Merge indices to keep every T valid throughout the sort.
     order: list[int]
     buffer: list[int]
     order.reserve(n)
@@ -139917,11 +139917,11 @@ pub fun by[T](xs: *list[T], less: fun(&T, &T) -> bool) {
     apply_order(*xs, &order, *buffer)
 }
 
-// По своему правилу, которому нужны данные со стороны: ctx идёт в less третьим.
-//   sort.with(*enemies, hero.pos, fun(a: &Enemy, b: &Enemy, at: &vec2) -> bool {
-//       return math.distance(a.pos, at) < math.distance(b.pos, at)
+// Pass extra data as the third argument to less through ctx.
+//   sort.with(*enemies, &hero.pos, fun(a: &Enemy, b: &Enemy, at: &vec2) -> bool {
+//       return math.distance(&a.pos, at) < math.distance(&b.pos, at)
 //   })
-// Как by: равные остаются в прежнем порядке.
+// Like by, this preserves the original order of ties.
 pub fun with[T, C](xs: *list[T], ctx: &C, less: fun(&T, &T, &C) -> bool) {
     n := xs.len
     if n < 2 {
@@ -139958,7 +139958,7 @@ pub fun with[T, C](xs: *list[T], ctx: &C, less: fun(&T, &T, &C) -> bool) {
     apply_order(*xs, &order, *buffer)
 }
 
-// Задом наперёд.
+// Reverse the list.
 pub fun reverse[T](xs: *list[T]) {
     i := 0
     j := xs.len - 1
@@ -139969,7 +139969,7 @@ pub fun reverse[T](xs: *list[T]) {
     }
 }
 
-// Упорядочен ли по возрастанию.
+// Check whether the list is in ascending order.
 pub fun is_sorted[T](xs: &list[T]) -> bool {
     for i in 1..xs.len {
         if xs[i] < xs[i - 1] {
@@ -139979,7 +139979,7 @@ pub fun is_sorted[T](xs: &list[T]) -> bool {
     return true
 }
 
-// Где x в списке, упорядоченном по возрастанию (двоичный поиск): индекс или none.
+// Binary search an ascending list for x and return its index or none.
 pub fun search[T](xs: &list[T], x: &T) -> int? {
     lo := 0
     hi := xs.len
@@ -139997,10 +139997,10 @@ pub fun search[T](xs: &list[T], x: &T) -> int? {
     return none
 }
 
-// Поменять местами i-й и j-й.
+// Swap the elements at i and j.
 pub fun swap[T](xs: *list[T], i: int, j: int) {
-    // Только перенос байтов: не создаёт пустой T и не вызывает Clone/Drop.
-    // Обе ссылки проверяют границы до первого изменения.
+    // Move bytes without constructing an empty T or calling Clone or Drop.
+    // Check both indices before changing either element.
     unsafe {
         a := ptr[u8](addr(xs[i]))
         b := ptr[u8](addr(xs[j]))
@@ -140015,7 +140015,7 @@ pub fun swap[T](xs: *list[T], i: int, j: int) {
     }
 }
 
-// --- как это сделано ---
+// Implementation
 
 fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
     lo := from
@@ -140027,7 +140027,7 @@ fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
             return
         }
         depth -= 1
-        // опора — средний из трёх, на место lo
+        // Choose the median of three as the pivot and move it to lo.
         mid := lo + (hi - lo) / 2
         if xs[mid] < xs[lo] {
             swap(*xs, mid, lo)
@@ -140039,7 +140039,7 @@ fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
             swap(*xs, hi, mid)
         }
         swap(*xs, lo, mid)
-        // равные опоре расходятся в обе стороны: на одинаковых — пополам, не n²
+        // Split ties across both sides to keep partitions balanced on identical input.
         i := lo
         j := hi + 1
         for {
@@ -140057,7 +140057,7 @@ fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
             swap(*xs, i, j)
         }
         swap(*xs, lo, j)
-        // меньшая часть — вглубь, большая — здесь же (глубина стека не больше log n)
+        // Recurse on the smaller partition and loop over the larger one to bound the stack by O(log n).
         if j - lo < hi - j {
             quick(*xs, lo, j - 1, depth)
             lo = j + 1
@@ -140069,7 +140069,7 @@ fun quick[T](xs: *list[T], from: int, to: int, max_depth: int) {
     insertion(*xs, lo, hi)
 }
 
-// (куски индексов по width слиты по два; равные — сначала левый)
+// Merge adjacent runs of width indices, taking ties from the left first.
 fun merge_pass[T](dst: *list[int], src: &list[int], xs: &list[T], width: int, less: fun(&T, &T) -> bool) {
     n := src.len
     lo := 0
@@ -140112,8 +140112,8 @@ fun merge_pass_with[T, C](dst: *list[int], src: &list[int], xs: &list[T], width:
     }
 }
 
-// order[new] = old; positions[old] = new. Каждый цикл требует не больше
-// своей длины обменов, без копий T и без временных недействительных элементов.
+// order[new] = old and positions[old] = new. Each cycle takes at most
+// one swap per element without copying T or leaving an invalid element.
 fun apply_order[T](xs: *list[T], order: &list[int], positions: *list[int]) {
     for target in 0..order.len {
         positions[order[target]] = target
@@ -140173,17 +140173,17 @@ fun sift[T](xs: *list[T], lo: int, root: int, n: int) {
 
 
 //@file std/strings.k
-// std:strings — искать, резать, склеивать, менять регистр, читать числа.
-// Что смотрит в строку (trim, index) — даёт string (вид на неё же, без копии);
-// что делает новую (split, replace, to_upper) — string.
-//   for w in strings.fields(line) { ... }
-//   n := strings.parse_int(strings.trim(text))?
-// for x in strings.lines(s) (fields, split) списка не делает: куски смотрят прямо в s — если
-// цикл s не трогает (трогает — список, как у xs := strings.lines(s)).
+// std:strings searches, splits, joins, changes case and parses numbers.
+// trim borrows a slice of its input. index returns an optional byte offset.
+// split, replace and to_upper can allocate owned results.
+//   for word in strings.fields(&line) { ... }
+//   n := strings.parse_int(strings.trim(&text))?
+// When the loop leaves s unchanged, for x in strings.lines(&s) can borrow each piece directly.
+// The same optimization applies to fields and split. Assigning the result to a variable builds a list.
 package strings
 
-// Корректная последовательность Unicode UTF-8. Нулевой байт допустим;
-// обрезанные символы, overlong, суррогаты и значения выше U+10FFFF — нет.
+// Check UTF-8 and allow embedded NUL bytes. Reject truncated characters,
+// overlong sequences, surrogates and code points above U+10FFFF.
 pub fun valid_utf8(text: &string) -> bool {
     at := 0
     for at < text.len {
@@ -140213,9 +140213,9 @@ pub fun valid_utf8(text: &string) -> bool {
 
 @safe extern fun k_strings_ascii_end(text: &string, at: int) -> int
 
-// --- искать ---
+// Searching
 
-// Где sub в s впервые: индекс байта, none — нет.
+// Byte index of the first occurrence of sub in s, or none.
 pub fun index(s: &string, sub: &string) -> int? {
     found := k_str_find(s, 0, sub)
     if found >= 0 {
@@ -140224,7 +140224,7 @@ pub fun index(s: &string, sub: &string) -> int? {
     return none
 }
 
-// Где sub в s в последний раз.
+// Byte index of the last occurrence of sub in s.
 pub fun last_index(s: &string, sub: &string) -> int? {
     found := k_str_rfind(s, sub)
     if found >= 0 {
@@ -140248,7 +140248,7 @@ pub fun ends(s: &string, suffix: &string) -> bool {
     return s.len >= suffix.len && s[s.len - suffix.len..s.len] == suffix
 }
 
-// Сколько раз sub в s (не перекрываясь).
+// Count nonoverlapping occurrences of sub in s.
 pub fun count(s: &string, sub: &string) -> int {
     if sub.len == 0 {
         return 0
@@ -140265,13 +140265,13 @@ pub fun count(s: &string, sub: &string) -> int {
     }
 }
 
-// --- резать ---
+// Splitting and trimming
 
 pub fun is_space(b: u8) -> bool {
     return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
-// Без пробелов (и табуляций, концов строк) по краям.
+// Remove surrounding whitespace, including tabs and line breaks.
 pub fun trim(s: &string) -> &string {
     return trim_right(trim_left(s))
 }
@@ -140292,7 +140292,7 @@ pub fun trim_right(s: &string) -> &string {
     return s[0..b]
 }
 
-// Без prefix в начале (если он там есть).
+// Remove a matching prefix.
 pub fun trim_prefix(s: &string, prefix: &string) -> &string {
     if starts(s, prefix) {
         return s[prefix.len..s.len]
@@ -140307,7 +140307,7 @@ pub fun trim_suffix(s: &string, suffix: &string) -> &string {
     return s
 }
 
-// Части между sep: split("a,b,,c", ",") — "a", "b", "", "c".
+// Split at each separator. split("a,b,,c", ",") produces "a", "b", "" and "c".
 pub fun split(s: &string, sep: &string) -> list[string] {
     parts: list[string]
     for part in &each_split(s, sep) {
@@ -140316,7 +140316,7 @@ pub fun split(s: &string, sep: &string) -> list[string] {
     return parts
 }
 
-// Слова: части между пробелами (сколько бы их ни было), пустых нет.
+// Split on runs of whitespace and skip empty fields.
 pub fun fields(s: &string) -> list[string] {
     words: list[string]
     for word in &each_field(s) {
@@ -140325,7 +140325,7 @@ pub fun fields(s: &string) -> list[string] {
     return words
 }
 
-// Строки текста (без "\n" и "\r" в конце каждой).
+// Return lines without trailing "\n" or "\r".
 pub fun lines(s: &string) -> list[string] {
     out: list[string]
     for row in &each_line(s) {
@@ -140334,18 +140334,18 @@ pub fun lines(s: &string) -> list[string] {
     return out
 }
 
-// --- по кусочку, без списка ---
-// for l in strings.each_line(s) — строки текста по одной, прямо в s, без списка и копий (пока идёт
-// цикл, s не меняют — скажет компилятор). Где остановились — в Lines: for заводит его сам; свой
-// (it := strings.empty_lines(), strings.each_line(&s, *it)) — чтобы продолжить с того же места. То же each_field,
+// Iterating without a list
+// for line in strings.each_line(&s) borrows one line at a time. The compiler prevents
+// changes to s during iteration. The loop manages its own Lines cursor. To resume,
+// use it := strings.empty_lines() and strings.each_line(&s, *it). This also applies to each_field and
 // each_split.
 
-// Строки s по одной (без "\n" и "\r" в конце), как lines — но без списка.
+// Borrow each line without trailing "\n" or "\r", as in lines.
 pub struct Lines {
     at: int
 }
 
-// Начальное состояние для явного продолжения обхода строк.
+// Create a cursor for explicit line iteration.
 pub fun empty_lines() -> Lines {
     return Lines{}
 }
@@ -140364,12 +140364,12 @@ pub fun each_line(s: &string, it: *Lines) -> &string? {
     return s[a..end]
 }
 
-// Слова s по одному (между пробелами, табуляциями, переводами строк), как fields — но без списка.
+// Borrow each field between spaces, tabs and line breaks, as in fields.
 pub struct Fields {
     at: int
 }
 
-// Начальное состояние для явного продолжения обхода слов.
+// Create a cursor for explicit field iteration.
 pub fun empty_fields() -> Fields {
     return Fields{}
 }
@@ -140391,13 +140391,13 @@ pub fun each_field(s: &string, it: *Fields) -> &string? {
     return s[a..i]
 }
 
-// Части s между sep по одной, как split — но без списка.
+// Borrow each piece between separators, as in split.
 pub struct Splits {
     at: int
     done: bool
 }
 
-// Начальное состояние для явного продолжения обхода частей.
+// Create a cursor for explicit iteration over split pieces.
 pub fun empty_splits() -> Splits {
     return Splits{}
 }
@@ -140424,9 +140424,9 @@ pub fun each_split(s: &string, sep: &string, it: *Splits) -> &string? {
 
 @safe extern fun k_str_rfind(s: &string, sub: &string) -> int
 
-// --- новые строки ---
+// Building strings
 
-// Части через sep: join(["a", "b"], ", ") — "a, b".
+// Join the pieces with sep. Joining "a" and "b" with ", " yields "a, b".
 pub fun join(parts: &list[string], sep: &string) -> string {
     out: string
     for i, p in &parts {
@@ -140438,7 +140438,7 @@ pub fun join(parts: &list[string], sep: &string) -> string {
     return out
 }
 
-// Каждое old — на with.
+// Replace each occurrence of old with the replacement string.
 pub fun replace(s: &string, old: &string, with: &string) -> string {
     out: string
     if old.len == 0 {
@@ -140467,28 +140467,28 @@ pub fun repeat(s: &string, n: int) -> string {
     return out
 }
 
-// Верхний регистр. Обе функции меняют ASCII, пары латиницы U+00C0..U+017E
-// и кириллицы U+0400..U+052F с одинаковой длиной UTF-8. Без локали,
-// замены нескольких букв и нормализации. Например, ß и İ остаются как есть.
+// Convert to uppercase. Both case conversions handle ASCII and Latin pairs in U+00C0..U+017E
+// and Cyrillic pairs in U+0400..U+052F with equal UTF-8 lengths. They use no locale,
+// multi-character substitutions or normalization. For example, ß and İ stay unchanged.
 pub fun to_upper(s: &string) -> string {
     return k_strings_case(s, true)
 }
 
-// Нижний регистр для тех же пар, что и to_upper.
+// Convert to lowercase using the same pairs as to_upper.
 pub fun to_lower(s: &string) -> string {
     return k_strings_case(s, false)
 }
 
 @safe extern fun k_strings_case(s: &string, upper: bool) -> string
 
-// Те же пары символов без выделения строки. Границы диапазонов остаются исходными.
+// Compare the same pairs without allocating a string. Preserve the original range boundaries.
 pub fun lower_rune(c: rune) -> rune = rune(k_case_pair(u32(c), false))
 
 pub fun upper_rune(c: rune) -> rune = rune(k_case_pair(u32(c), true))
 
 @safe extern fun k_case_pair(c: u32, upper: bool) -> u32
 
-// --- числа из текста ---
+// Parsing numbers
 
 enum IntParseError {
     Empty
@@ -140542,7 +140542,7 @@ fun int_parse_message(s: &string, error_kind: IntParseError) -> string {
     return "«{s}» — не число"
 }
 
-// Целое: "42", "-7", "+3". Пробелы по краям — ошибка (уберите trim).
+// Parse "42", "-7" or "+3". Use trim first to allow surrounding whitespace.
 pub fun parse_int(s: &string) -> int or string {
     // A plain field of up to 18 digits always fits. Preserve the full parser
     // and its exact diagnostics for signs, long inputs and malformed bytes.
@@ -140558,14 +140558,14 @@ pub fun parse_int(s: &string) -> int or string {
     }
 }
 
-// Русский алфавит: ё после е, без учёта регистра. Обычные операторы — по байтам.
+// Compare in Russian alphabetical order, ignoring case and placing ё after е. Ordinary operators compare bytes.
 pub fun compare_ru(a, b: &string) -> int {
     return k_strings_compare_ru(a, b)
 }
 
 @safe extern fun k_strings_compare_ru(a, b: &string) -> int
 
-// Дробное: "3.14", "-2", "1e-3".
+// Parse floating-point input such as "3.14", "-2" or "1e-3".
 pub fun parse_float(s: &string) -> f64 or string {
     x := 0.0
     result := k_strings_parse_float(s, *x)
@@ -140925,26 +140925,26 @@ pub fun write(files: &list[File], limits: Limits = default_limits()) -> string o
 //@end
 
 //@file std/time.k
-// std:time — замерить время, подождать, узнать дату.
-//   t := time.now() ... fmt.println("{time.since(t):.3} с")
+// std:time measures elapsed time, suspends execution and reads the clock.
+//   t := time.now()  // Later, fmt.println("{time.since(t):.3} s")
 package time
 
-// Момент для замеров: наносекунды от какого-то начала (не дата; назад не идёт).
+// Monotonic time in nanoseconds from an unspecified origin. Use for measuring durations.
 pub fun now() -> i64 {
     return k_time_ns()
 }
 
-// Сколько секунд прошло с момента t (t := time.now()).
+// Seconds elapsed since a call to time.now().
 pub fun since(t: i64) -> f64 {
     return f64(k_time_ns() - t) / 1e9
 }
 
-// Подождать столько секунд (0.5 — полсекунды).
+// Sleep for the given number of seconds, e.g. 0.5 for half a second.
 pub fun sleep(seconds: f64) {
     k_time_sleep_ns(i64(seconds * 1e9))
 }
 
-// Секунды с 1 января 1970 года (UTC): для даты и для начального зерна rand.
+// Seconds since January 1, 1970 UTC. Useful for dates and initial random seeds.
 pub fun unix() -> i64 {
     return k_time_unix()
 }
@@ -142833,13 +142833,13 @@ struct Counts {
 
 pub enum Kind u8 {
     Element
-    Text        // текст между элементами (раскодированный)
-    CData       // <![CDATA[...]]> (как есть)
-    Comment     // <!--...--> (как есть)
+    Text        // decoded text between elements
+    CData       // <![CDATA[...]]> preserved verbatim
+    Comment     // <!--...--> preserved verbatim
     Pi          // Processing instruction, including an XML declaration.
 }
 
-// Кусок текста документа: from..to в его исходном тексте; from < 0 — своя строка документа
+// Range from..to in the original text. A negative start refers to a string owned by the document.
 // (extra[-from - 1]).
 pub struct Span {
     from: int
@@ -142853,8 +142853,8 @@ pub fun empty_span() -> Span {
 
 pub struct Attr {
     pub name: Span
-    pub value: Span   // раскодированное значение
-    raw: Span         // как было в файле (пишется так же, пока его не меняли)
+    pub value: Span   // decoded value
+    raw: Span         // original spelling, preserved on write until the value changes
     raw_ok: bool
     lead: Span
     quote: u8
@@ -142862,26 +142862,26 @@ pub struct Attr {
 
 pub struct Node {
     pub kind: Kind
-    pub name: Span    // у элемента — тег
-    pub text: Span    // Text (раскодированный), CData, Comment, Pi
-    raw: Span         // Text: как было в файле
+    pub name: Span    // tag name for an element
+    pub text: Span    // decoded Text, CData, Comment or Pi
+    raw: Span         // original spelling of a Text node
     raw_ok: bool
     pub attrs: list[Attr]
     pub children: list[int]
-    pub parent: int   // -1 — нет
+    pub parent: int   // -1 means absent
     close_raw, tail: Span
-    paired: bool      // записан <a></a>, а не <a/> (так и остаётся, пусть и пустой)
+    paired: bool      // preserve the explicit closing tag in <a></a> even for an empty element
 }
 
-// Документ целиком: и то, что до корня и после него.
+// The whole document, including content before and after the root.
 pub struct Doc {
     src: string
     bom: bool
     extra: list[string]
     pub nodes: list[Node]
-    pub top: list[int]    // корень среди инструкций, комментариев и пробелов вокруг
+    pub top: list[int]    // root among surrounding processing instructions, comments and whitespace
     pub root: int
-    pub changes: int      // сколько раз меняли (Отменить: было ли что, с тех пор как смотрели)
+    pub changes: int      // revision counter for detecting changes since the last undo snapshot
 }
 
 // An explicit empty value; package internals remain private.
@@ -142889,7 +142889,7 @@ pub fun empty_doc() -> Doc {
     return Doc{}
 }
 
-// Текст куска документа (вид, без копии).
+// Borrow the text covered by a span.
 pub fun text(d: &Doc, s: &Span) -> &string {
     if s.from < 0 {
         return d.extra[-s.from - 1]
@@ -142897,7 +142897,7 @@ pub fun text(d: &Doc, s: &Span) -> &string {
     return d.src[s.from..s.to]
 }
 
-// Своя строка в документе — её кусок.
+// Store a string in the document and return its span.
 fun keep(d: *Doc, s: &string) -> Span {
     d.extra.push((s).clone())
     return Span{
@@ -142925,7 +142925,7 @@ fun is_space(c: u8) -> bool {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
-// Где в s с позиции from байт b (-1 — нет).
+// Find byte b in s starting at from. Return -1 if absent.
 fun find_byte(s: &string, from: int, b: u8) -> int {
     for i in from..s.len {
         if s[i] == b {
@@ -142935,7 +142935,7 @@ fun find_byte(s: &string, from: int, b: u8) -> int {
     return -1
 }
 
-// Где в s с позиции from строка sub (-1 — нет).
+// Find sub in s starting at from. Return -1 if absent.
 fun find(s: &string, from: int, sub: &string) -> int {
     i := strings.index(s[from..s.len], sub) or return -1
     return from + i
@@ -143405,7 +143405,7 @@ pub fun parse(src: &string, limits: Limits = default_limits()) -> Doc or string 
     return ok d
 }
 
-// Документ снова текстом.
+// Serialize the whole document.
 pub fun write(d: &Doc) -> string {
     out: string
     if d.bom {
@@ -143419,7 +143419,7 @@ pub fun write(d: &Doc) -> string {
     return out
 }
 
-// Один узел со всем, что в нём, — как XML (определение элемента отдельным .elmt).
+// Serialize a node and its descendants as XML, e.g. a separate .elmt definition.
 pub fun node_xml(d: &Doc, n: int) -> string {
     out: string
     skip: map[int, bool]
@@ -143547,7 +143547,7 @@ fun write_node(d: &Doc, i: int, out: *string, skip: &map[int, bool], marked: *bo
     }
 }
 
-// Как пишет Qt: в атрибуте ещё кавычка и переводы строк.
+// Follow Qt when escaping quotation marks and line breaks in attributes.
 fun escape(s: &string, attr: bool, out: *string) {
     escape_value(s, attr, '"', *out)
 }
@@ -143564,7 +143564,7 @@ fun escape_value(s: &string, attr: bool, quote: u8, out: *string) {
         if c == '<' {
             rep = "&lt;"
         } else if c == '>' && !attr {
-            rep = "&gt;"           // (Qt оставляет > в атрибуте как есть)
+            rep = "&gt;"           // Qt leaves > unescaped in attributes.
         } else if c == '&' {
             rep = "&amp;"
         } else if attr && c == quote {
@@ -143585,9 +143585,9 @@ fun escape_value(s: &string, attr: bool, quote: u8, out: *string) {
     out.push(s[a..s.len])
 }
 
-// --- читать и менять дерево -------------------------------------------------------------------
+// Reading and editing the tree
 
-// Значение атрибута (или fallback).
+// Return the attribute value or fallback.
 pub fun attr(d: &Doc, n: int, name: &string, fallback: &string = "") -> &string {
     if n < 0 {
         return fallback
@@ -143633,7 +143633,7 @@ pub fun attr_i(d: &Doc, n: int, name: &string, fallback: int = 0) -> int {
     }
 }
 
-// Задать атрибут (на своём месте, если был; иначе в конце).
+// Update an attribute in place or append it if missing.
 pub fun set_attr(d: *Doc, n: int, name: &string, value: &string) {
     for i in 0..d.nodes[n].attrs.len {
         if text(d, d.nodes[n].attrs[i].name) == name {
@@ -143654,7 +143654,7 @@ pub fun set_attr(d: *Doc, n: int, name: &string, value: &string) {
     d.nodes[n].attrs.push({name: an, value: av})
 }
 
-// Первый дочерний элемент с этим тегом (-1 — нет).
+// Find the first child element with this tag or return -1.
 pub fun remove_attr(d: *Doc, n: int, key: &string) {
     for i in 0..d.nodes[n].attrs.len {
         if text(d, d.nodes[n].attrs[i].name) == key {
@@ -143678,7 +143678,7 @@ pub fun child(d: &Doc, n: int, name: &string) -> int {
     return -1
 }
 
-// Имя элемента.
+// Element name.
 pub fun name(d: &Doc, n: int) -> &string {
     if n < 0 || n >= d.nodes.len {
         return ""
@@ -143686,7 +143686,7 @@ pub fun name(d: &Doc, n: int) -> &string {
     return text(d, d.nodes[n].name)
 }
 
-// Текст элемента: его Text и CData подряд.
+// Concatenate the element's Text and CData content.
 pub fun node_text(d: &Doc, n: int) -> string {
     if n < 0 {
         return ""
@@ -143701,7 +143701,7 @@ pub fun node_text(d: &Doc, n: int) -> string {
     return out
 }
 
-// Без автоматических отступов: для точного восстановления смешанного XML.
+// Preserve mixed XML content exactly by skipping automatic indentation.
 pub fun append_text(d: *Doc, parent: int, value: &string) -> int {
     t := new_node(*d, Kind.Text, {}, parent)
     d.nodes[t].text = keep(*d, value.clone())
@@ -143729,12 +143729,12 @@ pub fun set_text(d: *Doc, n: int, value: &string) {
     d.nodes[n].children.push(t)
 }
 
-// Новый элемент в конце детей parent — с переводом строки и отступом, как поставил бы
-// QElectroTech (по соседу).
+// Append a child to parent with a newline and indentation
+// matching its neighbor, as QElectroTech would.
 pub fun add_element(d: *Doc, parent: int, tag: &string) -> int {
     kids := d.nodes[parent].children.len
-    // В смешанном содержимом пробелы тоже значимы. Не копируем текст как
-    // образец отступа и не переносим последний текстовый узел за новый тег.
+    // Whitespace in mixed content is significant. Avoid inferring indentation
+    // from text or moving the final text node past the new tag.
     for i in 0..kids {
         child := d.nodes[parent].children[i]
         kind := d.nodes[child].kind
@@ -143778,7 +143778,7 @@ pub fun add_element(d: *Doc, parent: int, tag: &string) -> int {
     return n
 }
 
-// Элементы под n (на любой глубине) с этим тегом, по порядку документа.
+// Return matching descendants of n at any depth in document order.
 pub fun find_all(d: &Doc, n: int, tag: &string, out: *list[int]) {
     for c in &d.nodes[n].children {
         if d.nodes[c].kind != Kind.Element {
@@ -143791,9 +143791,9 @@ pub fun find_all(d: &Doc, n: int, tag: &string, out: *list[int]) {
     }
 }
 
-// Перенести поддерево из другого документа. Span нельзя копировать между Doc:
-// каждый текст получает место в новом документе. Возвращённый узел ещё не
-// добавлен в children родителя (вызывающий выбирает его место).
+// Import a subtree from another document. Each Span belongs to its own Doc,
+// so move the text into the destination document's storage. The caller
+// chooses where to insert the returned node in its parent's children.
 pub fun copy_node(d: *Doc, src: &Doc, n: int, parent: int) -> int {
     tag := keep(*d, name(src, n).clone())
     out := new_node(*d, src.nodes[n].kind, tag, parent)
@@ -143819,8 +143819,8 @@ pub fun copy_node(d: *Doc, src: &Doc, n: int, parent: int) -> int {
     return out
 }
 
-// Убрать узел и только пробельный Text перед ним; содержательный текст не трогать.
-// Узел остаётся в Doc: номера остальных узлов не меняются, Отменить может вернуть его.
+// Remove the node and a preceding whitespace-only Text node. Preserve meaningful text.
+// Keep the node in Doc so other node IDs remain stable and undo can restore it.
 pub struct Detached {
     pub node: int
     pub parent: int
@@ -143858,7 +143858,7 @@ pub fun detach(d: *Doc, n: int) -> Detached {
     return result
 }
 
-// Вставка ссылки, без копии поддерева.
+// Insert a reference without copying the subtree.
 pub fun insert_child(d: *Doc, parent: int, at: int, n: int) {
     d.nodes[parent].children.push(n)
     i := d.nodes[parent].children.len - 1
@@ -144149,38 +144149,38 @@ pub fun decode(data: &string, limit: int = 67108864, dictionary_limit: int = 671
 //@end
 
 //@file std/zip.k
-// std:zip — сжатие deflate, то же, что в .zip, .gz и .png: сжать, распаковать, архивы .zip.
-//   z := zip.gzip(text)                          // как файл .gz (gunzip, 7-Zip его откроют)
-//   back := zip.gunzip(z)?
+// std:zip supports DEFLATE streams, gzip, zlib and ZIP archives.
+//   z := zip.gzip(&text)  // Compatible with gunzip and 7-Zip.
+//   back := zip.gunzip(&z)?
 //   files := zip.read(os.read_file("assets.zip")?)?
-//   for f in files { fmt.println("{f.name}: {f.data.len} байт") }
-//   os.write_file("out.zip", zip.write(files))?
-// deflate / inflate — сам поток deflate; zlib / unzlib — с заголовком zlib (внутри png).
-// В архивах .zip — сжатые (deflate) и несжатые файлы; zip64 (файлы больше 4 ГБ) — нет.
+//   for f in &files { fmt.println("{f.name} ({f.data.len} bytes)") }
+//   os.write_file("out.zip", zip.write(&files))?
+// deflate and inflate use raw streams. zlib and unzlib handle the wrapper used in PNG.
+// ZIP archives support stored and deflated files. ZIP64 is unsupported.
 package zip
 
 pub struct File {
-    pub name: string                           // путь внутри архива: "levels/1.json"
+    pub name: string                           // path inside the archive, e.g. "levels/1.json"
     pub data: string
 }
 
-// Размеры и смещения архивов заданы в байтах. Граница блока может
-// оказаться внутри случайной последовательности UTF-8. Проверка границ
-// строки сохраняется, а проверка целой буквы для двоичных данных не нужна.
+// Archive sizes and offsets count bytes. A block boundary can fall inside
+// a sequence that happens to look like UTF-8. Keep the byte bounds checks
+// and allow splits at any byte boundary in binary data.
 fun byte_range(data: &string, first, last: int) -> &string {
     unsafe {
         return data[first..last]
     }
 }
 
-// Сжать (deflate, RFC 1951).
+// Compress with DEFLATE (RFC 1951).
 pub fun deflate(data: &string) -> string {
     w: Writer
     compress(*w, data)
     return w.out.take()
 }
 
-// Распаковать поток deflate.
+// Decompress a raw DEFLATE stream.
 pub fun inflate(data: &string, limit: int = 0) -> string or string {
     consumed: int
     return inflate_one(data, limit, *consumed)
@@ -144216,7 +144216,7 @@ fun inflate_one(data: &string, limit: int, consumed: *int) -> string or string {
     return ok out
 }
 
-// Как gzip: заголовок, deflate, контрольная сумма (RFC 1952).
+// Wrap DEFLATE in a gzip header and checksum (RFC 1952).
 pub fun gzip(data: &string) -> string {
     w: Writer
     put_bytes(*w.out, {0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255})
@@ -144299,7 +144299,7 @@ fun gzip_member(data: &string, limit: int, size: *int) -> string or string {
     return ok out
 }
 
-// С заголовком zlib (RFC 1950): так сжато внутри png.
+// Use a zlib wrapper (RFC 1950), as in PNG.
 pub fun zlib(data: &string) -> string {
     w: Writer
     put_bytes(*w.out, {0x78, 0x9c})
@@ -144332,11 +144332,11 @@ pub fun unzlib(data: &string, limit: int = 0) -> string or string {
     return ok out
 }
 
-// Файлы архива .zip (папки — без файлов в них — пропускаются).
+// Read files from a ZIP archive, skipping directory entries.
 pub fun read(archive: &string, limit: int = 0) -> list[File] or string = entries(archive, limit, false)
 
-// При извлечении на диск сохраняем пустые каталоги и отклоняем ссылки,
-// специальные файлы и противоречивые заголовки. Имена проверяет получатель.
+// For disk extraction, keep empty directories and reject links,
+// special files and inconsistent headers. The caller validates paths.
 pub fun read_tree(archive: &string, limit: int = 67108864) -> list[File] or string = entries(archive, limit, true)
 
 fun entries(archive: &string, limit: int, tree: bool) -> list[File] or string {
@@ -144345,7 +144345,7 @@ fun entries(archive: &string, limit: int, tree: bool) -> list[File] or string {
     }
     total := 0
     files: list[File]
-    // конец архива: его оглавление (с конца, перед ним может быть комментарий)
+    // Find the end of the central directory by scanning back past any archive comment.
     e := archive.len - 22
     for e >= 0 && (get32(archive, e) != 0x06054b50 || (tree && e + 22 + get16(archive, e + 20) != archive.len)) {
         if archive.len - e > 65557 {
@@ -144454,9 +144454,9 @@ fun entries(archive: &string, limit: int, tree: bool) -> list[File] or string {
     return ok files
 }
 
-// Архив .zip из файлов (каждый сжат, если от этого меньше; имена — UTF-8).
-// stored — имена, которые обязаны остаться несжатыми (например resources.arsc
-// в APK, уже сжатые ресурсы или данные для прямого mmap).
+// Build a ZIP archive with UTF-8 names, compressing each file only if that saves space.
+// The stored list names files to keep uncompressed, such as resources.arsc
+// in an APK, precompressed assets or data intended for direct memory mapping.
 pub fun write(files: &list[File], stored: &list[string] = {}) -> string {
     out, dir: string
     for f in &files {
@@ -144480,10 +144480,10 @@ pub fun write(files: &list[File], stored: &list[string] = {}) -> string {
         offset := out.len
         put32(*out, 0x04034b50)
         put16(*out, 20)
-        put16(*out, 0x0800)                                           // имя — UTF-8
+        put16(*out, 0x0800)                                           // UTF-8 filename
         put16(*out, method)
-        put16(*out, 0)                                                // время: 00:00
-        put16(*out, 0x21)                                             // дата: 1980-01-01
+        put16(*out, 0)                                                // time 00:00
+        put16(*out, 0x21)                                             // date 1980-01-01
         put32(*out, crc)
         put32(*out, size)
         put32(*out, f.data.len)
@@ -144527,7 +144527,7 @@ pub fun write(files: &list[File], stored: &list[string] = {}) -> string {
     return out
 }
 
-// CRC-32 (та, что в zip, gzip и png).
+// CRC-32 used by ZIP, gzip and PNG.
 fun crc_table() -> u32[256] {
     table: u32[256]
     for n in 0..table.len {
@@ -144550,13 +144550,13 @@ pub fun crc32(data: &string) -> int {
     return c ^ 0xffffffff
 }
 
-// Adler-32 (та, что в zlib).
+// Adler-32 used by zlib.
 pub fun adler32(data: &string) -> int {
     a := 1
     b := 0
     i := 0
     for i < data.len {
-        // (по 5552 байта: столько сумм ещё не переполнят — и только потом остаток)
+        // Process up to 5552 bytes before taking the remainder to avoid overflowing the sums.
         end := i + 5552 < data.len ? i + 5552 : data.len
         for k in i..end {
             a += int(data[k])
@@ -144569,13 +144569,13 @@ pub fun adler32(data: &string) -> int {
     return b << 16 | a
 }
 
-// --- распаковка ---------------------------------------------------------------------------
+// Decompression
 
-// биты потока: с младшего
+// read bits least significant first
 struct Bits {
-    at: int                             // следующий байт
+    at: int                             // next byte
     buf: int
-    n: int                              // битов в buf
+    n: int                              // number of bits in buf
 }
 
 fun bits(b: *Bits, s: &string, k: int) -> int or string {
@@ -144593,7 +144593,7 @@ fun bits(b: *Bits, s: &string, k: int) -> int or string {
     return ok v
 }
 
-// коды Хаффмана: сколько кодов каждой длины, и знаки по порядку кодов
+// Huffman code counts by length and symbols in code order
 struct Huff {
     count: list[int]
     symbol: list[int]
@@ -144674,7 +144674,7 @@ fun tables() -> Tables {
     }
 }
 
-// блок без сжатия: с начала байта — длина, её дополнение, байты как есть
+// A stored block starts on a byte boundary with its length, one's complement and raw bytes.
 fun stored(b: *Bits, s: &string, out: *string, limit: int) -> void or string {
     b.buf = 0
     b.n = 0
@@ -144821,9 +144821,9 @@ fun codes(b: *Bits, s: &string, out: *string, lit: &Huff, dist: &Huff, t: &Table
     return ok
 }
 
-// --- сжатие -------------------------------------------------------------------------------
+// Compression
 
-// биты на выход: с младшего
+// write bits least significant first
 struct Writer {
     out: string
     buf: int
@@ -144848,8 +144848,8 @@ fun flush_bits(w: *Writer) {
     w.n = 0
 }
 
-// LZ77: повторы ищутся по трём первым байтам (цепочки в окне 32 КБ), остальное — буквы;
-// потом блоками по 16 тысяч — свои коды Хаффмана (или без сжатия, если так меньше)
+// LZ77 finds matches by their first three bytes using chains in a 32 KiB window. Emit other bytes as literals.
+// Build Huffman codes per block of about 16,000 entries, or store the block directly if smaller.
 fun compress(w: *Writer, data: &string) {
     n := data.len
     if n == 0 {
@@ -144876,8 +144876,8 @@ fun compress(w: *Writer, data: &string) {
     for i in 0..size {
         prev.push(-1)
     }
-    lens: list[int] // 0 — буква (в vals), иначе длина повтора
-    vals: list[int] // буква или расстояние
+    lens: list[int] // zero for a literal in vals, otherwise the match length
+    vals: list[int] // literal or distance
     count := n < 16384 ? n : 16384
     lens.reserve(count)
     vals.reserve(count)
@@ -144944,7 +144944,7 @@ fun hash3(s: &string, i: int) -> int {
     return (int(s[i]) << 10 ^ int(s[i + 1]) << 5 ^ int(s[i + 2])) & 32767
 }
 
-// длина повтора — её код (257..285) и сколько бит после; расстояние — так же
+// Match length code (257..285) and extra bit count. Distances use a similar mapping.
 fun len_code(t: &Tables, n: int) -> int {
     c := 28
     for c > 0 && t.lbase[c] > n {
@@ -144981,7 +144981,7 @@ fun block(w: *Writer, data: &string, lens: &list[int], vals: &list[int], a: int,
     lf[256] = 1
     ll := huff_lens(&lf, 15)
     dl := huff_lens(&df, 15)
-    if count_used(&dl) == 0 { // (хотя бы один код расстояния)
+    if count_used(&dl) == 0 { // Keep at least one distance code.
         dl[0] = 1
     }
     nlit := 286
@@ -144992,7 +144992,7 @@ fun block(w: *Writer, data: &string, lens: &list[int], vals: &list[int], a: int,
     for ndist > 1 && dl[ndist - 1] == 0 {
         ndist -= 1
     }
-    // длины обоих кодов подряд — повторы сжаты (16, 17, 18)
+    // Encode both sequences of code lengths together using repeat codes 16, 17 and 18.
     all: list[int]
     for i in 0..nlit {
         all.push(ll[i])
@@ -145000,8 +145000,8 @@ fun block(w: *Writer, data: &string, lens: &list[int], vals: &list[int], a: int,
     for i in 0..ndist {
         all.push(dl[i])
     }
-    rs: list[int] // знак 0..18
-    rx: list[int] // его биты после
+    rs: list[int] // symbol in [0, 18]
+    rx: list[int] // extra bits for this symbol
     i := 0
     for i < all.len {
         v := all[i]
@@ -145045,7 +145045,7 @@ fun block(w: *Writer, data: &string, lens: &list[int], vals: &list[int], a: int,
     for nclen > 4 && cl[order[nclen - 1]] == 0 {
         nclen -= 1
     }
-    // сколько выйдет бит — и не меньше ли без сжатия
+    // Compare the compressed bit count with the cost of storing the block directly.
     cost := 3 + 5 + 5 + 4 + 3 * nclen
     for k in 0..rs.len {
         cost += cl[rs[k]] + (rs[k] == 16 ? 2 : rs[k] == 17 ? 3 : rs[k] == 18 ? 7 : 0)
@@ -145122,7 +145122,7 @@ fun count_used(ls: &list[int]) -> int {
     return n
 }
 
-// длины кодов Хаффмана по частотам (не длиннее limit: иначе частоты сглаживаются и заново)
+// Derive bounded Huffman lengths from frequencies. Smooth the frequencies and retry if a code exceeds limit.
 fun huff_lens(freq: &list[int], limit: int) -> list[int] {
     f := freq.clone()
     for {
@@ -145145,7 +145145,7 @@ fun huff_lens(freq: &list[int], limit: int) -> list[int] {
     return f
 }
 
-// дерево Хаффмана: два самых редких — в один узел, пока не останется один; длина — глубина
+// Repeatedly combine the two least frequent nodes into one. A symbol's depth gives its code length.
 fun tree_lens(freq: &list[int]) -> list[int] {
     n := freq.len
     ls: list[int]
@@ -145213,7 +145213,7 @@ fun smallest(weight: &list[int], alive: &list[int]) -> int {
     return best
 }
 
-// коды по длинам (как велит RFC 1951), уже задом наперёд: пишутся с младшего бита
+// Assign canonical codes per RFC 1951 and reverse them for least-significant-bit-first output.
 fun codes_of(ls: &list[int]) -> list[int] {
     count: list[int]
     for k in 0..16 {
@@ -145248,7 +145248,7 @@ fun codes_of(ls: &list[int]) -> list[int] {
     return out
 }
 
-// --- байты ------------------------------------------------------------------------------
+// Byte operations
 
 fun get16(s: &string, at: int) -> int {
     if at < 0 || at + 2 > s.len {
@@ -165635,8 +165635,8 @@ struct Camera {
     sun2: vec4
     sun3: vec4
     shadow: vec4
-    point_pos: vec4[8] // точечные огни: xyz — где, w — радиус (0 — нет)
-    point_col: vec4[8] // rgb — цвет, a — сила
+    point_pos: vec4[8] // point lights with position in xyz and radius in w, zero disables the light
+    point_col: vec4[8] // RGB color and intensity in a
     grade: vec4
     opening: vec4[3]
     opening_inward: vec4[3]
@@ -165785,8 +165785,8 @@ fun project(v: Vertex, camera: uniform Camera) -> Pixel {
             result.rect = vec4{v.uv_rect.w < 0.0 ? v.uv_rect.x : v.pos.x, v.uv_rect.y, v.pos.z, v.uv_rect.w}
         }
     }
-    // normal.w: 1 — открытая вершина, меньше — углубление (cavity),
-    // посчитанное на CPU по соседям. Приглушает только цвет, не альфу.
+    // The CPU estimates cavity shading from neighboring vertices. normal.w is 1
+    // for exposed vertices and smaller in recesses. Only the color changes, preserving alpha.
     result.color = vec4{v.tint.rgb * v.normal.w, v.tint.a}
     result.world = vec4{world.xyz, v.n0.w}
     if result.material.y >= 448.0 && result.material.y < 480.0 {
@@ -166279,8 +166279,8 @@ fun surface_lighting(
             }
         }
     }
-    // Точечные огни (фары, костры, фонари): мягкое затухание к радиусу,
-    // свет и на обращённых в сторону гранях — чтобы кубики не чернели.
+    // Point lights such as headlights, fires and lamps fade smoothly to zero at the radius.
+    // Give oblique faces a little light to keep cube sides visible.
     // Lights occupy consecutive slots. Skip the loop entirely during the day.
     // Avoid an early loop break here: it produces black surfaces on older
     // Android SwiftShader drivers, including when no point lights are active.
@@ -170331,9 +170331,9 @@ public final class Device {
     public static void keepFullscreen(Window window) {
         View decor = window.getDecorView();
         WindowManager.LayoutParams attributes = window.getAttributes();
-        // ALWAYS (Android 11+): зона выреза остаётся у окна, даже когда
-        // клавиатура возвращает статус-бар. С SHORT_EDGES система в этот
-        // момент заливала зону у камеры своим светлым фоном поверх шапки.
+        // ALWAYS on Android 11+ keeps the cutout area in the window even when
+        // the keyboard restores the status bar. With SHORT_EDGES, the system
+        // could paint a light background over the header next to the camera.
         int cutoutMode = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS :
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         boolean normalBars = systemBarsWindows.containsKey(window);
@@ -199232,8 +199232,8 @@ pub fun font(family: &string) -> string {
     }
 }
 
-// Картинка из буфера обмена как PNG; пустая строка — картинки нет.
-// Windows: формат PNG или CF_DIB через мост; Linux: wl-paste (Wayland) или xclip (X11).
+// Read the clipboard image as PNG or return an empty string if none is available.
+// Windows accepts PNG or CF_DIB via the native bridge. Linux uses wl-paste on Wayland or xclip on X11.
 pub fun clipboard_image() -> string {
     when build.os == "windows" {
         unsafe {
@@ -199268,15 +199268,15 @@ pub struct Rect {
     pub x, y, w, h: int
 }
 
-// Показать окно после kd_show: до первого нового кадра оно скрыто через DWM (без старого кадра и рамки).
+// After kd_show, keep the window hidden via DWM until the first fresh frame is ready.
 pub fun reveal() {
     unsafe {
         native.kd_reveal()
     }
 }
 
-// Глобальные сочетания для оконного менеджера: event() вернёт 8192 + id.
-// mods: 1 Alt, 2 Shift, 4 Ctrl, 8 Win; vk — виртуальный код Windows.
+// Global window manager shortcuts. event() returns 8192 + id.
+// Modifier bits are 1 for Alt, 2 for Shift, 4 for Ctrl and 8 for Win. vk is a Windows virtual key code.
 pub fun bind_clear() {
     unsafe {
         native.kd_bind_clear()
@@ -199295,7 +199295,7 @@ fun stored_rect() -> Rect {
     }
 }
 
-// Рабочая область монитора под курсором (или основного); пустой Rect — недоступно.
+// Return the work area under the pointer or on the primary monitor. Return an empty Rect if unavailable.
 pub fun work_area(primary: bool = false) -> Rect {
     unsafe {
         if native.kd_work_area(primary ? 1 : 0) == 0 {
@@ -199305,7 +199305,7 @@ pub fun work_area(primary: bool = false) -> Rect {
     return stored_rect()
 }
 
-// Видимая рамка окна без теней DWM.
+// Visible window bounds excluding DWM shadows.
 pub fun window_rect(id: u64) -> Rect {
     unsafe {
         if native.kd_window_rect(id) == 0 {
@@ -199355,35 +199355,35 @@ pub fun thumbnails_clear() {
     }
 }
 
-// Живое превью окна id в своём окне (пиксели клиентской области, пропорции сохраняются).
+// Show a live preview of window id in client-area pixels, preserving its aspect ratio.
 pub fun thumbnail(slot: int, id: u64, r: &Rect) -> bool {
     unsafe {
         return native.kd_thumbnail(i32(slot), id, i32(r.x), i32(r.y), i32(r.w), i32(r.h)) != 0
     }
 }
 
-// Запущен ли уже экземпляр с таким именем (не захватывает его, в отличие от instance).
+// Check for a named instance without acquiring the instance lock.
 pub fun instance_exists(name: &string) -> bool {
     unsafe {
         return native.kd_instance_exists(temp.cstr(name)) != 0
     }
 }
 
-// Независимый процесс: переживает текущий (spawn держит детей в своём job).
+// Launch an independent process that outlives this one. spawn keeps children in the parent's job.
 pub fun start(path: &string, args: &string = "") -> bool {
     unsafe {
         return native.kd_start(temp.cstr(path), temp.cstr(args)) != 0
     }
 }
 
-// Полный путь к собственному исполняемому файлу.
+// Absolute path to this executable.
 pub fun self_path() -> string {
     unsafe {
         return string(native.kd_self()).clone()
     }
 }
 
-// Раскладка активного окна: "RU", "EN", "UA" или код языка; пусто вне Windows.
+// Active window keyboard layout, e.g. "RU", "EN" or "UA". Empty outside Windows.
 pub fun keyboard_language() -> string {
     code: int
     unsafe {
@@ -203980,7 +203980,7 @@ EM_JS(int,kp_next,(unsigned char *out,int capacity),{
 });
 //@end
 //@file engine/src/core/profile/overlay.k
-// Общая панель kengine; приложение не рисует и не считает её само.
+// The engine draws and measures the common panel for the application.
 package profile
 
 import "std:math"
@@ -204016,7 +204016,7 @@ fun inside(r: &viewport.Rect, p: &vec2) -> bool {
     return p.x >= r.x && p.y >= r.y && p.x < r.x + r.w && p.y < r.y + r.h
 }
 
-// true: этот жест принадлежит панели. Наведение не блокирует клавиатуру приложения.
+// Return true when the panel owns the gesture. Hovering leaves keyboard input available to the app.
 pub fun interact(s: &input.State, width, height: f32, badge_area: &viewport.Rect? = none, scale: f32 = 1,
     badge_origin: vec2? = none) -> bool {
     if !on() && badge_area == none {
@@ -204227,8 +204227,8 @@ pub fun memory() -> shape.Memory {
 }
 //@end
 //@file engine/src/core/profile/profile.k
-// Профайлер потока приложения: фиксированная история и стек секций.
-// Не измеряет и не ищет имена при выключенной записи. Имена регистрируются один раз.
+// Application thread profiler with a fixed frame history and a stack of sections.
+// Register names once and skip timing and name lookup while recording is off.
 package profile
 
 import "std:math"
@@ -204477,7 +204477,7 @@ pub fun start_frame() {
     }
 }
 
-// Для интеграции другого runtime: record принимает уже измеренный кадр.
+// Use record to submit a frame measured by another runtime.
 pub fun record(frame: &Frame) {
     if !recording() {
         return
@@ -204497,7 +204497,7 @@ pub fun finish_frame(frame: &Frame) {
     now := time.now()
     f.total_ms = f32(now - state.frame_start) / 1e6
     f.cpu_ms = math.max(f.total_ms - f.wait_ms, f32(0))
-    // Первый кадр не выдаётся за мгновенный FPS; простой входит в реальный интервал.
+    // Wait for a full interval before reporting FPS. Include idle time in that interval.
     f.interval_ms = f.submitted && state.last_start > 0 ? f32(state.frame_start - state.last_start) / 1e6 : 0
     if f.submitted {
         state.last_start = state.frame_start
@@ -204525,7 +204525,7 @@ pub fun finish_frame(frame: &Frame) {
     record(f)
 }
 
-// Асинхронный результат относится к GPU submission, а не к текущему CPU-кадру.
+// Associate each asynchronous result with its GPU submission, which may precede the current CPU frame.
 pub fun gpu_result(number: u64, ns: i64) {
     if !recording() || number == 0 || ns < 0 || number <= state.last_gpu_frame {
         return
@@ -206414,7 +206414,7 @@ fun frame_callback() {
             profile.start_frame()
             profile.begin_id(r[0].profile_ids[0])
             if handled {
-                // Ввод возвращается после callback: физические held/release не теряются.
+                // Restore input after the callback to preserve physical hold and release events.
                 pointer := r[0].state.pointer
                 mouse := r[0].state.mouse
                 pos := r[0].state.pos
@@ -227796,7 +227796,7 @@ pub struct Matrix {
 pub struct Camera {
     pub eye, target: vec3
     pub fov, size, near, far: f32
-    pub roll: f32 // крен вокруг взгляда, градусов (+ — вправо)
+    pub roll: f32 // camera roll in degrees around the viewing direction, positive to the right
 }
 
 pub struct Transform {
@@ -229540,8 +229540,8 @@ import "services"
 pub struct Vertex {
     pub pos, normal: vec3
     pub uv: vec2
-    // Затенение углубления 0..1 (0 — открыто). Едет в свободном четвёртом
-    // байте упакованной нормали; шейдер приглушает им цвет вершины.
+    // Cavity shading ranges from 0 (exposed) to 1. Store it in the unused fourth
+    // byte of the packed normal so the shader can attenuate vertex color.
     pub occlusion: f32
 }
 
@@ -229575,8 +229575,8 @@ struct ShaderLayout {
 
 struct CameraBlock {
     v0, v1, v2, v3, sun, light, ambient, shade, eye, fog_color, fog, grid, grid_origin, grid_x, grid_y, grid_z, grid_focus, sun0, sun1, sun2, sun3, shadow: vec4
-    point_pos: vec4[8] // точечные огни: xyz, радиус
-    point_col: vec4[8] // цвет, сила
+    point_pos: vec4[8] // point light position and radius
+    point_col: vec4[8] // color and intensity
     grade: vec4
     opening, opening_inward, opening_color: vec4[3]
     low_mist: vec4
@@ -229735,8 +229735,8 @@ pub struct Renderer {
     // a second shadow or appear through the lens in the main scene.
     pub mirror_only: bool
     shadows_on, glow_on, compact: bool
-    // Пока true, model.draw кладёт сетки только в тень, не в кадр
-    // (тело игрока от первого лица: тень есть, а камера внутри головы его не видит).
+    // While enabled, model.draw submits meshes only to the shadow pass.
+    // For example, a first-person player can cast a shadow without obscuring the camera.
     // Optional secondary atlas for opaque, offline-lit meshes. Owned by caller.
     pub lightmap: gfx.Texture
     pub shadow_only: bool
@@ -229787,7 +229787,7 @@ pub struct Renderer {
     pub hemisphere_light: bool
     // Wrap diffuse light around the terminator (0 = Lambert).
     pub light_wrap: f32
-    // x: обесцвечивание, y: затемнение; {0, 0} сохраняет исходные цвета.
+    // x controls desaturation and y controls dimming. {0, 0} preserves the original colors.
     pub color_grade: vec2
     // Radial perspective and corner falloff on the 3D image only, both 0..1.
     pub camera_lens: vec2
@@ -229802,7 +229802,7 @@ pub struct Renderer {
     pub render_scale: f32
     resolution: framebudget.Resolution
     pub offscreen: bool
-    point_pos: vec4[8] // точечные огни кадра (point_light; clear_lights — снять все)
+    point_pos: vec4[8] // point lights for this frame, reset by clear_lights
     point_col: vec4[8]
     point_count: int
     light_focus: LightFocus
@@ -230145,7 +230145,7 @@ fun packed_normal(v: f32) -> u8 {
     return u8(math.clamp(v, f32(-1), f32(1)) * 127 + 128.5)
 }
 
-// 255 — вершина открыта (как раньше), меньше — в углублении.
+// 255 for an exposed vertex, lower values for cavities.
 fun packed_occlusion(v: f32) -> u8 {
     return u8(255.5 - math.clamp(v, f32(0), f32(1)) * 255)
 }
@@ -230446,7 +230446,7 @@ pub fun grid(r: *Renderer, cell: f32, bold: f32 = 10, dark: f32 = 1, coordinate:
     r.grid_focus = coordinate ? focus : vec4{0, 0, 0, -1}
 }
 
-// Точечный огонь на этот кадр (до 8): фара, костёр, фонарь. Свет гаснет к radius.
+// Add up to eight point lights for this frame. Light fades to zero at radius.
 pub fun point_light(r: *Renderer, at: &vec3, color: &vec3, radius: f32, strength: f32 = 1) {
     if radius <= 0 {
         return
@@ -230487,7 +230487,7 @@ pub fun window_light(r: *Renderer, centre: vec3, inward: vec2, size: vec2, tint:
     r.opening_count += 1
 }
 
-// Снять все местные источники света в начале кадра.
+// Clear local lights at the start of the frame.
 pub fun clear_lights(r: *Renderer) {
     r.point_pos = {}
     r.point_col = {}
@@ -230679,7 +230679,7 @@ pub fun draw(r: *Renderer, mesh: &Mesh, transform: &Transform = identity(), colo
         }
         r.stats.queued += 1
         if !drawable(pose) {
-            // Пропускаем один объект с NaN или нулевым масштабом.
+            // Skip the individual object if its transform contains NaN or its scale is zero.
             r.stats.skipped += 1
             return ok
         }
@@ -239873,8 +239873,8 @@ pub fun rounded_rect_surface(c: *Canvas, area: &viewport.Rect, radius: f32,
 }
 //@end
 //@file engine/src/graphics/shape/shape.k
-// Очередь рисования на Kontur: соседние совместимые примитивы образуют пакет.
-// render дополнительно объединяет независимые пакеты, сохраняя порядок наложений.
+// The Kontur draw queue batches adjacent compatible primitives.
+// render also merges independent batches while preserving the order of overlapping primitives.
 package shape
 
 import "std:math"
@@ -240025,7 +240025,7 @@ pub fun fade_layer(c: *Canvas, first_vertex: int, opacity: f32) {
     }
 }
 
-// Независимая UI-плоскость без очистки уже построенной геометрии.
+// Start a separate UI layer without discarding geometry already submitted.
 pub fun screen_space(c: *Canvas) {
     for c.targets.len > 0 {
         _ = end_target(*c)
@@ -240080,7 +240080,7 @@ pub fun material(c: *Canvas, mode: &render.Material) {
     return c.state.material
 }
 
-// В координатах экрана: вложенные clips только сужают область.
+// Use screen coordinates. Nested clips can only reduce the visible area.
 pub fun clip(c: *Canvas, rect: &viewport.Rect) {
     c.state.clip = c.state.clipped ? viewport.intersect(c.state.clip, rect) : rect
     c.state.clipped = true
@@ -242952,7 +242952,7 @@ pub fun retry(s: *Service, id: &Texture) {
 }
 //@end
 //@file engine/src/graphics/viewport/viewport.k
-// Координаты приложения не зависят от разрешения окна или графической библиотеки.
+// Application coordinates are independent of window resolution and graphics API.
 package viewport
 
 import "std:math"
@@ -242963,7 +242963,7 @@ pub struct View {
     pub scale: f32
 }
 
-// Как в движке Odin: виртуальный экран не меньше базового по обеим осям.
+// Keep the virtual screen at least as large as the base size along both axes.
 pub fun fit(pixels_w: int, pixels_h: int, base_w: f32, base_h: f32, round_scale: bool = false) -> View {
     v: View = {pixels_w: pixels_w, pixels_h: pixels_h}
     if pixels_w <= 0 || pixels_h <= 0 || !(base_w > 0 && base_h > 0) {
@@ -243008,7 +243008,7 @@ pub fun intersect(a: &Rect, b: &Rect) -> Rect {
     }
 }
 
-// Границы наружу, затем ограничение framebuffer; сверху слева, для всех backend.
+// Round bounds outward and clamp to the framebuffer. Use a top-left origin on all backends.
 pub fun scissor(v: &View, rect: &Rect) -> int[4] {
     x := math.clamp(int(math.floor(rect.x * v.scale)), 0, v.pixels_w)
     y := math.clamp(int(math.floor(rect.y * v.scale)), 0, v.pixels_h)
@@ -244685,7 +244685,7 @@ package input
 
 import "viewport"
 
-// Числа совпадают с window.h; сама модель ввода не зависит от заголовков C.
+// The values match window.h so the input model can remain independent of C headers.
 pub enum Kind {
     Invalid
     KeyDown
@@ -244733,7 +244733,7 @@ pub struct Event {
 
 pub struct Button {
     pub down, pressed, released, canceled, repeated: bool
-    // Модификатор запоминается в момент KeyDown, до возможного KeyUp в том же кадре.
+    // Capture modifiers at KeyDown before a possible KeyUp in the same frame.
     pub control, shift: bool
     captured: bool
 }
@@ -244777,8 +244777,8 @@ pub struct State {
     pub drag_delta: vec2[3]
     pub pointer: Button
     pub pos, delta, wheel: vec2
-    pub press_pos: vec2 // начало primary-жеста, даже если release пришёл до кадра
-    pub release_pos: vec2? // конец жеста до последующих перемещений в том же кадре
+    pub press_pos: vec2 // start of the primary gesture, even if release arrived before this frame
+    pub release_pos: vec2? // end of the gesture before any later movement in this frame
     // Time between the primary press and release, if reported by the platform.
     pub held_ns: i64?
     // Largest squared displacement during that gesture, including historical samples.
@@ -245074,7 +245074,7 @@ pub fun apply(s: *State, e: &Event, view: &viewport.View) {
     }
 }
 
-// Вызывается ПОСЛЕ update/draw: события до кадра нельзя стереть в его начале.
+// Call after update and draw so events received before the frame remain visible to it.
 pub fun next_frame(s: *State) {
     for pad in *s.gamepads {
         for button in *pad.buttons {
@@ -245130,7 +245130,7 @@ pub fun next_frame(s: *State) {
 }
 //@end
 //@file engine/src/input/keys.k
-// Те же USB HID scancodes, что у engine:input в версии на Odin.
+// Use the same USB HID scan codes as the Odin version of engine:input.
 package input
 
 pub enum Key i32 {
@@ -260141,8 +260141,8 @@ pub fun region_effect(kind: &EffectKind) -> bool {
 }
 //@end
 //@file engine/src/internal/render/render.k
-// Общий контракт рендерера: треугольники, текстуры, blend и scissor.
-// Выше этого пакета нет типов конкретного графического API.
+// Common renderer interface for triangles, textures, blending and scissor rectangles.
+// Higher-level packages remain independent of the graphics API.
 package render
 
 import "std:math"
@@ -268570,7 +268570,7 @@ pub fun text_wrapped(c: *shape.Canvas, f: &Face, atlas: &render.Texture, at: &ve
 }
 //@end
 //@file engine/src/ui/font/font.k
-// Атлас и раскладка текста — Kontur; растеризация TTF — существующий stb_truetype.
+// Kontur handles the glyph atlas and layout. stb_truetype rasterizes TTF glyphs.
 package font
 
 import "std:os"
@@ -269338,8 +269338,8 @@ fun paint_layout(cache: *OutlineCache, c: *shape.Canvas, layout: &Layout,
     return drawn
 }
 
-// Другой порог SDF запекается один раз: тот же shader и размер вершин в кадре.
-// amount — сдвиг нормированного расстояния (0.03 semibold, 0.06 bold).
+// Bake the SDF threshold once. The per-frame shader and vertex size stay the same.
+// amount offsets the normalized distance (0.03 for semibold, 0.06 for bold).
 pub fun weighted(base: &Face, amount: f32) -> Face {
     out := base.clone()
     adjust_weight(*out, amount)
@@ -269356,8 +269356,8 @@ pub fun adjust_weight(f: *Face, amount: f32) {
     }
 }
 
-// Чертёжный текст: em из TTF, первая базовая линия, без кернинга Qt/GOST.
-// Служебные 1/2 переключают полужирные фрагменты. Всё идёт прямо в Canvas.
+// Drawing text uses the TTF em size and first baseline with Qt/GOST kerning disabled.
+// Control codes 1 and 2 toggle bold spans. Submit text directly to Canvas.
 pub fun measure_em(f: &Face, content: &string, em: f32) -> vec2 {
     if f.pixel_height <= 0 || !(em > 0) {
         return {}
@@ -269876,7 +269876,7 @@ import "textgrid"
 #include "../../../vendor/stb/stb_image.h"
 #endif
 
-// stb_truetype — та же библиотека, что у Odin-движка. Здесь только C ABI.
+// Expose the stb_truetype rasterizer through its C ABI.
 void *kfont_open(const void *data, int size) {
     if (size < 16)
         return NULL;
@@ -347972,7 +347972,7 @@ static K_UNUSED void k_text_error(k_Text *t, k_Error e) {
         k_text_put(t, "nil", 3);
 }
 
-// f() or return "читаю {path}": the error's text with what was being done before it
+// f() or return "reading {path}" adds context to an error.
 static K_UNUSED k_Error k_error_wrap(k_Error e, k_str what) {
     k_String m = {0};
     k_String_push(&m, what);
@@ -354525,7 +354525,7 @@ static K_UNUSED k_Error k_os_list_dir(k_str path, k_String *out) {
 static K_UNUSED k_Error k_os_run(k_str args, k_String *out, k_String *errout, k_int *code) {
     (void)out, (void)errout, (void)code;
     return k_os_error("не запускается", k_str_from_c((const u8 *)args.ptr), ENOSYS);
-    // (ENOSYS: told as «в браузере программы не запускаются»)
+    // ENOSYS tells the caller that the browser cannot start child processes.
 }
 #elif defined(_WIN32)
 // (one argument as Windows reads it back: in quotes, its \ before a " doubled)
@@ -357656,7 +357656,7 @@ static i64 k_net_bind(k_str addr, int kind, bool defer_accept) {
             if (fd >= 0) {
                 setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
                 if (kind == K_NET_UDP)
-                    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one); // (широковещательные — тоже)
+                    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one); // Allow broadcasts too.
 #ifdef __linux__
                 if (kind == K_NET_LISTEN) {
 #ifdef TCP_DEFER_ACCEPT

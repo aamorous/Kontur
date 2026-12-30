@@ -926,9 +926,9 @@ fun parse_response(raw: &string, closed, head: bool, limit: int) -> (Response or
 }
 
 when build.os != "web" && build.os != "windows" {
-    // --- сервер ---
+    // Server
 
-    // Принимать запросы на «:порт» или «адрес:порт».
+    // Listen on ":port" or "address:port".
     pub fun listen(addr: &string, defer_accept: bool = false) -> Server or string {
         listener := net.listen(addr, defer_accept)?
         return ok Server{lis: listener}
@@ -938,7 +938,7 @@ when build.os != "web" && build.os != "windows" {
         return net.port(s.lis)
     }
 
-    // Запросы, пришедшие целиком с прошлого раза (не ждёт). Ответ на каждый — respond.
+    // Return complete requests received since the last poll. Call respond for each one.
     pub fun poll(s: *Server) -> list[Incoming] {
         out: list[Incoming]
         for {

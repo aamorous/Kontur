@@ -1,23 +1,23 @@
-// std:time — замерить время, подождать, узнать дату.
-//   t := time.now() ... fmt.println("{time.since(t):.3} с")
+// std:time measures elapsed time, suspends execution and reads the clock.
+//   t := time.now()  // Later, fmt.println("{time.since(t):.3} s")
 package time
 
-// Момент для замеров: наносекунды от какого-то начала (не дата; назад не идёт).
+// Monotonic time in nanoseconds from an unspecified origin. Use for measuring durations.
 pub fun now() -> i64 {
     return k_time_ns()
 }
 
-// Сколько секунд прошло с момента t (t := time.now()).
+// Seconds elapsed since a call to time.now().
 pub fun since(t: i64) -> f64 {
     return f64(k_time_ns() - t) / 1e9
 }
 
-// Подождать столько секунд (0.5 — полсекунды).
+// Sleep for the given number of seconds, e.g. 0.5 for half a second.
 pub fun sleep(seconds: f64) {
     k_time_sleep_ns(i64(seconds * 1e9))
 }
 
-// Секунды с 1 января 1970 года (UTC): для даты и для начального зерна rand.
+// Seconds since January 1, 1970 UTC. Useful for dates and initial random seeds.
 pub fun unix() -> i64 {
     return k_time_unix()
 }

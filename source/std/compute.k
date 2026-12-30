@@ -1,3 +1,3 @@
-// Явное разрешение на пробу GPU в подходящих parallel for этого файла.
-// Остальные файлы и обычные циклы используют только CPU.
+// Importing this package lets eligible parallel for loops in this file try the GPU.
+// Ordinary loops and files without this import stay on the CPU.
 package compute

@@ -1,11 +1,11 @@
-// std:net — TCP (с TLS и без), UDP. Сокеты работают в фоне: программа спрашивает,
-// что пришло, — ничего не ждёт (для игрового цикла: каждый кадр), — или ждёт
-// (wait: в задаче откладывается только она, её поток берёт другие).
+// std:net supports TCP with optional TLS and UDP. Sockets run in the background.
+// Poll without blocking each frame, or call wait to suspend the current task.
+// Other tasks can use the worker thread while this one waits.
 //   c := net.dial("example.com:443", tls: true)
-//   c.send("...")
-//   каждый кадр: data := c.recv()      // что пришло с прошлого раза ("" — ничего)
+//   sent := net.send(&c, "...")
+//   data := net.recv(&c)  // Poll once per frame. An empty string means no new bytes.
 //   srv := net.listen(":7000")?
-//   каждый кадр: for { c := srv.accept() or break ... }
+//   conn := net.accept(&srv) or break  // Inside the server's polling loop.
 package net
 
 import "std:binary"
@@ -22,25 +22,25 @@ pub enum State {
     Failed
 }
 
-// Соединение TCP.
+// TCP connection.
 pub struct Conn {
     id: i64
 }
 
-// Блокирующий TCP-поток владеет сокетом и закрывает его при освобождении.
+// A blocking TCP stream owns the socket and closes it when dropped.
 pub struct Stream {
     handle: i64
     pending: string
     pending_at: int
 }
 
-// Кто принимает соединения (сервер).
+// Server socket for accepting connections.
 pub struct Listener {
     id: i64
 }
 
-// Закрытые пустые значения для явно отложенного подключения/приёма.
-// Внутренний id остаётся закрытым; ресурсы ОС не создаются.
+// Closed values let callers defer connecting or listening.
+// The internal ID stays private. No OS resources are allocated.
 pub fun empty_conn() -> Conn {
     return Conn{
         id: 0
@@ -53,26 +53,26 @@ pub fun empty_listener() -> Listener {
     }
 }
 
-// Сокет UDP: пакеты кому угодно и от кого угодно.
+// UDP socket for sending to and receiving from multiple peers.
 pub struct Udp {
     id: i64
 }
 
-// Пакет UDP: от кого и что.
+// UDP datagram with the sender's address and payload.
 pub struct Packet {
     pub from: string
     pub data: string
 }
 
-// Подключиться к «хост:порт» — в фоне: сразу Connecting, потом Open или Failed.
-// tls: true — зашифрованное (https, wss), сертификат сервера проверяется.
+// Connect to "host:port" in the background. Connecting transitions to Open or Failed.
+// Set tls: true for encryption and server certificate verification, as in HTTPS and WSS.
 pub fun dial(addr: &string, tls: bool = false) -> Conn {
     return Conn{
         id: k_net_dial(addr, tls)
     }
 }
 
-// Передать открытый TCP-сокет блокирующему потоку и закрыть прежний Conn.
+// Move an open TCP socket into a blocking stream and close the old Conn.
 pub fun stream(c: *Conn) -> Stream or string {
     failure: string
     pending: string
@@ -96,7 +96,7 @@ pub fun close(s: *Stream) {
     }
 }
 
-// Передать все байты. При заполнении сокета ждёт текущий поток ОС.
+// Send all bytes. A full socket buffer blocks the current OS thread.
 pub fun send(s: *Stream, data: &string) -> void or string {
     if s.handle == 0 {
         return fail "net.send: stream is closed"
@@ -120,7 +120,7 @@ pub fun send_file(s: *Stream, path: &string) -> void or string {
     return ok
 }
 
-// Дописать count байт. При ошибке уже полученные байты остаются в out.
+// Append count bytes. Keep any bytes already read in out if an error occurs.
 pub fun read_exact(s: *Stream, out: *string, count: int) -> void or string {
     if s.handle == 0 {
         return fail "net.read_exact: stream is closed"
@@ -132,9 +132,9 @@ pub fun read_exact(s: *Stream, out: *string, count: int) -> void or string {
     return ok
 }
 
-// Принимать соединения на «:порт» (все адреса машины) или «адрес:порт».
-// Для протоколов, где первым пишет клиент, defer_accept просит Linux
-// отложить пробуждение до первых данных. На других системах это подсказка.
+// Listen on ":port" for all local interfaces or bind to "address:port".
+// For protocols where the client writes first, defer_accept asks Linux
+// to wake the server when data arrives. Other systems may ignore this hint.
 pub fun listen(addr: &string, defer_accept: bool = false) -> Listener or string {
     l: Listener = {id: k_net_listen(addr, defer_accept)}
     if k_net_state(l.id) == 3 {
@@ -149,7 +149,7 @@ pub fun listen(addr: &string, defer_accept: bool = false) -> Listener or string 
     return ok l
 }
 
-// Сокет UDP на «:порт» («:0» — любой свободный).
+// Bind a UDP socket to ":port". Use ":0" to let the OS select a free port.
 pub fun udp(addr: &string) -> Udp or string {
     u: Udp = {id: k_net_udp(addr)}
     if k_net_state(u.id) == 3 {
@@ -172,7 +172,7 @@ pub fun state(l: &Listener) -> State {
     return State(k_net_state(l.id))
 }
 
-// Причина Failed; none — соединение не завершилось ошибкой.
+// Failure reason, or none if the connection has not failed.
 pub fun error(c: &Conn) -> string? {
     failure: string
     if !k_net_error_result(c.id, *failure) {
@@ -181,7 +181,7 @@ pub fun error(c: &Conn) -> string? {
     return none
 }
 
-// Строка отправляется байтами, остальные типы — типизированным кадром.
+// Send strings as raw bytes and other values as typed frames.
 @discardable
 pub fun send[T](c: &Conn, data: &T) -> bool {
     return send_data(data, c)
@@ -204,7 +204,7 @@ pub fun write_all(c: &Conn, data: &string) -> void or string {
     return ok
 }
 
-// Как send для структуры. Строку также записывает как сообщение с длиной.
+// Like send for structs. Strings also get a length prefix here.
 @discardable
 pub fun send_value[T](c: &Conn, data: &T, prefix: u8? = none) -> bool {
     tag := -1
@@ -229,7 +229,7 @@ pub fun send_frame(c: &Conn, body: &string, prefix: u8? = none) -> bool {
     return k_net_send_prefixed(c.id, header, header_size + extra, body)
 }
 
-// Всё, что пришло с прошлого раза; "" — ничего (не ждёт).
+// Poll for bytes received since the last call. An empty string means no new data.
 pub fun recv(c: &Conn) -> string {
     s: string
     k_net_recv(c.id, *s)
@@ -243,8 +243,8 @@ pub fun recv_into(c: &Conn, out: *string, max_bytes: int = 0) -> int {
     return k_net_recv_into(c.id, max_bytes, *out)
 }
 
-// Дописать ровно count байт. Ожидание освобождает задачу, а при ошибке
-// уже прочитанные байты остаются в out.
+// Append exactly count bytes. Waiting suspends only the current task.
+// If a read fails, leave previously received bytes in out.
 pub fun read_exact(c: &Conn, out: *string, count: int) -> void or string {
     failure: string
     if !k_net_read_exact(c.id, count, *out, *failure, false, false) {
@@ -522,7 +522,7 @@ fun read_value_body[T](c: &Conn, value: *T, count, max_alloc: int) -> void or st
     return binary.decode_compact(body, *value, max_alloc)
 }
 
-// Ждать целое сообщение и прочитать его в значение указанного типа.
+// Wait for a complete message and decode it into the requested type.
 pub fun receive[T](c: &Conn, value: *T, max_bytes: int = default_max_message, max_alloc: int = 512 * 1024 * 1024) -> void or string {
     if max_alloc < 0 {
         return fail "net.receive: invalid size or allocation limit"
@@ -533,13 +533,13 @@ pub fun receive[T](c: &Conn, value: *T, max_bytes: int = default_max_message, ma
     return read_value_body(c, *value, count, max_alloc)
 }
 
-// Ждать, пока что-то изменится: придёт, подключится, закроется (в задаче — ждёт только она).
+// Wait for data, connection or closure. Only the calling task waits.
 pub fun wait(c: &Conn) {
     k_net_wait(c.id)
 }
 
-// Как wait, но вернуться также по истечении seconds, максимум через сутки.
-// После пробуждения снова проверить состояние и оставшееся время.
+// Like wait, with a timeout in seconds capped at one day.
+// After waking, check the state and remaining time again.
 pub fun wait_for(c: &Conn, seconds: f64) {
     k_net_wait_for(c.id, seconds)
 }
@@ -552,7 +552,7 @@ pub fun wait(u: &Udp) {
     k_net_wait(u.id)
 }
 
-// Новое соединение, если пришло (none — нет сейчас).
+// Accept a pending connection or return none immediately.
 pub fun accept(l: &Listener) -> Conn? {
     id := k_net_accept(l.id)
     if id == 0 {
@@ -561,7 +561,7 @@ pub fun accept(l: &Listener) -> Conn? {
     return Conn{id: id}
 }
 
-// Порт, на котором принимает (listen(":0") — какой дала система).
+// The listening port, including the port assigned by the OS for listen(":0").
 pub fun port(l: &Listener) -> int {
     return k_net_port(l.id)
 }
@@ -575,7 +575,7 @@ pub fun send_to(u: &Udp, addr: &string, data: &string) -> bool {
     return k_net_send_to(u.id, addr, data)
 }
 
-// Пакет, если пришёл (none — нет сейчас).
+// Receive a pending datagram or return none immediately.
 pub fun recv_from(u: &Udp) -> Packet? {
     from: string
     data: string
@@ -599,7 +599,7 @@ pub fun abort(c: Conn) {
     k_net_abort(c.id)
 }
 
-// Закрыть (что отправлено — уйдёт).
+// Close after sending the queued data.
 pub fun close(c: &Conn) {
     k_net_close(c.id)
 }

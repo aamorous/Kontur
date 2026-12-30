@@ -1,14 +1,14 @@
-// std:strings — искать, резать, склеивать, менять регистр, читать числа.
-// Что смотрит в строку (trim, index) — даёт string (вид на неё же, без копии);
-// что делает новую (split, replace, to_upper) — string.
-//   for w in strings.fields(line) { ... }
-//   n := strings.parse_int(strings.trim(text))?
-// for x in strings.lines(s) (fields, split) списка не делает: куски смотрят прямо в s — если
-// цикл s не трогает (трогает — список, как у xs := strings.lines(s)).
+// std:strings searches, splits, joins, changes case and parses numbers.
+// trim borrows a slice of its input. index returns an optional byte offset.
+// split, replace and to_upper can allocate owned results.
+//   for word in strings.fields(&line) { ... }
+//   n := strings.parse_int(strings.trim(&text))?
+// When the loop leaves s unchanged, for x in strings.lines(&s) can borrow each piece directly.
+// The same optimization applies to fields and split. Assigning the result to a variable builds a list.
 package strings
 
-// Корректная последовательность Unicode UTF-8. Нулевой байт допустим;
-// обрезанные символы, overlong, суррогаты и значения выше U+10FFFF — нет.
+// Check UTF-8 and allow embedded NUL bytes. Reject truncated characters,
+// overlong sequences, surrogates and code points above U+10FFFF.
 pub fun valid_utf8(text: &string) -> bool {
     at := 0
     for at < text.len {
@@ -38,9 +38,9 @@ pub fun valid_utf8(text: &string) -> bool {
 
 @safe extern fun k_strings_ascii_end(text: &string, at: int) -> int
 
-// --- искать ---
+// Searching
 
-// Где sub в s впервые: индекс байта, none — нет.
+// Byte index of the first occurrence of sub in s, or none.
 pub fun index(s: &string, sub: &string) -> int? {
     found := k_str_find(s, 0, sub)
     if found >= 0 {
@@ -49,7 +49,7 @@ pub fun index(s: &string, sub: &string) -> int? {
     return none
 }
 
-// Где sub в s в последний раз.
+// Byte index of the last occurrence of sub in s.
 pub fun last_index(s: &string, sub: &string) -> int? {
     found := k_str_rfind(s, sub)
     if found >= 0 {
@@ -73,7 +73,7 @@ pub fun ends(s: &string, suffix: &string) -> bool {
     return s.len >= suffix.len && s[s.len - suffix.len..s.len] == suffix
 }
 
-// Сколько раз sub в s (не перекрываясь).
+// Count nonoverlapping occurrences of sub in s.
 pub fun count(s: &string, sub: &string) -> int {
     if sub.len == 0 {
         return 0
@@ -90,13 +90,13 @@ pub fun count(s: &string, sub: &string) -> int {
     }
 }
 
-// --- резать ---
+// Splitting and trimming
 
 pub fun is_space(b: u8) -> bool {
     return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
-// Без пробелов (и табуляций, концов строк) по краям.
+// Remove surrounding whitespace, including tabs and line breaks.
 pub fun trim(s: &string) -> &string {
     return trim_right(trim_left(s))
 }
@@ -117,7 +117,7 @@ pub fun trim_right(s: &string) -> &string {
     return s[0..b]
 }
 
-// Без prefix в начале (если он там есть).
+// Remove a matching prefix.
 pub fun trim_prefix(s: &string, prefix: &string) -> &string {
     if starts(s, prefix) {
         return s[prefix.len..s.len]
@@ -132,7 +132,7 @@ pub fun trim_suffix(s: &string, suffix: &string) -> &string {
     return s
 }
 
-// Части между sep: split("a,b,,c", ",") — "a", "b", "", "c".
+// Split at each separator. split("a,b,,c", ",") produces "a", "b", "" and "c".
 pub fun split(s: &string, sep: &string) -> list[string] {
     parts: list[string]
     for part in &each_split(s, sep) {
@@ -141,7 +141,7 @@ pub fun split(s: &string, sep: &string) -> list[string] {
     return parts
 }
 
-// Слова: части между пробелами (сколько бы их ни было), пустых нет.
+// Split on runs of whitespace and skip empty fields.
 pub fun fields(s: &string) -> list[string] {
     words: list[string]
     for word in &each_field(s) {
@@ -150,7 +150,7 @@ pub fun fields(s: &string) -> list[string] {
     return words
 }
 
-// Строки текста (без "\n" и "\r" в конце каждой).
+// Return lines without trailing "\n" or "\r".
 pub fun lines(s: &string) -> list[string] {
     out: list[string]
     for row in &each_line(s) {
@@ -159,18 +159,18 @@ pub fun lines(s: &string) -> list[string] {
     return out
 }
 
-// --- по кусочку, без списка ---
-// for l in strings.each_line(s) — строки текста по одной, прямо в s, без списка и копий (пока идёт
-// цикл, s не меняют — скажет компилятор). Где остановились — в Lines: for заводит его сам; свой
-// (it := strings.empty_lines(), strings.each_line(&s, *it)) — чтобы продолжить с того же места. То же each_field,
+// Iterating without a list
+// for line in strings.each_line(&s) borrows one line at a time. The compiler prevents
+// changes to s during iteration. The loop manages its own Lines cursor. To resume,
+// use it := strings.empty_lines() and strings.each_line(&s, *it). This also applies to each_field and
 // each_split.
 
-// Строки s по одной (без "\n" и "\r" в конце), как lines — но без списка.
+// Borrow each line without trailing "\n" or "\r", as in lines.
 pub struct Lines {
     at: int
 }
 
-// Начальное состояние для явного продолжения обхода строк.
+// Create a cursor for explicit line iteration.
 pub fun empty_lines() -> Lines {
     return Lines{}
 }
@@ -189,12 +189,12 @@ pub fun each_line(s: &string, it: *Lines) -> &string? {
     return s[a..end]
 }
 
-// Слова s по одному (между пробелами, табуляциями, переводами строк), как fields — но без списка.
+// Borrow each field between spaces, tabs and line breaks, as in fields.
 pub struct Fields {
     at: int
 }
 
-// Начальное состояние для явного продолжения обхода слов.
+// Create a cursor for explicit field iteration.
 pub fun empty_fields() -> Fields {
     return Fields{}
 }
@@ -216,13 +216,13 @@ pub fun each_field(s: &string, it: *Fields) -> &string? {
     return s[a..i]
 }
 
-// Части s между sep по одной, как split — но без списка.
+// Borrow each piece between separators, as in split.
 pub struct Splits {
     at: int
     done: bool
 }
 
-// Начальное состояние для явного продолжения обхода частей.
+// Create a cursor for explicit iteration over split pieces.
 pub fun empty_splits() -> Splits {
     return Splits{}
 }
@@ -249,9 +249,9 @@ pub fun each_split(s: &string, sep: &string, it: *Splits) -> &string? {
 
 @safe extern fun k_str_rfind(s: &string, sub: &string) -> int
 
-// --- новые строки ---
+// Building strings
 
-// Части через sep: join(["a", "b"], ", ") — "a, b".
+// Join the pieces with sep. Joining "a" and "b" with ", " yields "a, b".
 pub fun join(parts: &list[string], sep: &string) -> string {
     out: string
     for i, p in &parts {
@@ -263,7 +263,7 @@ pub fun join(parts: &list[string], sep: &string) -> string {
     return out
 }
 
-// Каждое old — на with.
+// Replace each occurrence of old with the replacement string.
 pub fun replace(s: &string, old: &string, with: &string) -> string {
     out: string
     if old.len == 0 {
@@ -292,28 +292,28 @@ pub fun repeat(s: &string, n: int) -> string {
     return out
 }
 
-// Верхний регистр. Обе функции меняют ASCII, пары латиницы U+00C0..U+017E
-// и кириллицы U+0400..U+052F с одинаковой длиной UTF-8. Без локали,
-// замены нескольких букв и нормализации. Например, ß и İ остаются как есть.
+// Convert to uppercase. Both case conversions handle ASCII and Latin pairs in U+00C0..U+017E
+// and Cyrillic pairs in U+0400..U+052F with equal UTF-8 lengths. They use no locale,
+// multi-character substitutions or normalization. For example, ß and İ stay unchanged.
 pub fun to_upper(s: &string) -> string {
     return k_strings_case(s, true)
 }
 
-// Нижний регистр для тех же пар, что и to_upper.
+// Convert to lowercase using the same pairs as to_upper.
 pub fun to_lower(s: &string) -> string {
     return k_strings_case(s, false)
 }
 
 @safe extern fun k_strings_case(s: &string, upper: bool) -> string
 
-// Те же пары символов без выделения строки. Границы диапазонов остаются исходными.
+// Compare the same pairs without allocating a string. Preserve the original range boundaries.
 pub fun lower_rune(c: rune) -> rune = rune(k_case_pair(u32(c), false))
 
 pub fun upper_rune(c: rune) -> rune = rune(k_case_pair(u32(c), true))
 
 @safe extern fun k_case_pair(c: u32, upper: bool) -> u32
 
-// --- числа из текста ---
+// Parsing numbers
 
 enum IntParseError {
     Empty
@@ -367,7 +367,7 @@ fun int_parse_message(s: &string, error_kind: IntParseError) -> string {
     return "«{s}» — не число"
 }
 
-// Целое: "42", "-7", "+3". Пробелы по краям — ошибка (уберите trim).
+// Parse "42", "-7" or "+3". Use trim first to allow surrounding whitespace.
 pub fun parse_int(s: &string) -> int or string {
     // A plain field of up to 18 digits always fits. Preserve the full parser
     // and its exact diagnostics for signs, long inputs and malformed bytes.
@@ -383,14 +383,14 @@ pub fun parse_int(s: &string) -> int or string {
     }
 }
 
-// Русский алфавит: ё после е, без учёта регистра. Обычные операторы — по байтам.
+// Compare in Russian alphabetical order, ignoring case and placing ё after е. Ordinary operators compare bytes.
 pub fun compare_ru(a, b: &string) -> int {
     return k_strings_compare_ru(a, b)
 }
 
 @safe extern fun k_strings_compare_ru(a, b: &string) -> int
 
-// Дробное: "3.14", "-2", "1e-3".
+// Parse floating-point input such as "3.14", "-2" or "1e-3".
 pub fun parse_float(s: &string) -> f64 or string {
     x := 0.0
     result := k_strings_parse_float(s, *x)

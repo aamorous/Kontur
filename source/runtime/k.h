@@ -2270,7 +2270,7 @@ static K_UNUSED void k_text_error(k_Text *t, k_Error e) {
         k_text_put(t, "nil", 3);
 }
 
-// f() or return "читаю {path}": the error's text with what was being done before it
+// f() or return "reading {path}" adds context to an error.
 static K_UNUSED k_Error k_error_wrap(k_Error e, k_str what) {
     k_String m = {0};
     k_String_push(&m, what);
@@ -8823,7 +8823,7 @@ static K_UNUSED k_Error k_os_list_dir(k_str path, k_String *out) {
 static K_UNUSED k_Error k_os_run(k_str args, k_String *out, k_String *errout, k_int *code) {
     (void)out, (void)errout, (void)code;
     return k_os_error("не запускается", k_str_from_c((const u8 *)args.ptr), ENOSYS);
-    // (ENOSYS: told as «в браузере программы не запускаются»)
+    // ENOSYS tells the caller that the browser cannot start child processes.
 }
 #elif defined(_WIN32)
 // (one argument as Windows reads it back: in quotes, its \ before a " doubled)
@@ -11954,7 +11954,7 @@ static i64 k_net_bind(k_str addr, int kind, bool defer_accept) {
             if (fd >= 0) {
                 setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
                 if (kind == K_NET_UDP)
-                    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one); // (широковещательные — тоже)
+                    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one); // Allow broadcasts too.
 #ifdef __linux__
                 if (kind == K_NET_LISTEN) {
 #ifdef TCP_DEFER_ACCEPT

@@ -111,7 +111,7 @@ when build.os != "web" && build.os != "windows" {
         return ok value
     }
 
-    // Q's package supplies rpc_code(view Q) -> u8. The assignment supplies R.
+    // Q's package supplies rpc_code(&Q) -> u8. The assignment supplies R.
     pub fun request[Q: has rpc_code, R](conn: &net.Conn, query: &Q, max_bytes: int = net.default_max_message, max_alloc: int = default_max_alloc) -> R or string {
         code: u8 = rpc_code(query)
         if code == 0 || max_alloc < 0 {

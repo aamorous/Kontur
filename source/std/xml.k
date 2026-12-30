@@ -22,13 +22,13 @@ struct Counts {
 
 pub enum Kind u8 {
     Element
-    Text        // текст между элементами (раскодированный)
-    CData       // <![CDATA[...]]> (как есть)
-    Comment     // <!--...--> (как есть)
+    Text        // decoded text between elements
+    CData       // <![CDATA[...]]> preserved verbatim
+    Comment     // <!--...--> preserved verbatim
     Pi          // Processing instruction, including an XML declaration.
 }
 
-// Кусок текста документа: from..to в его исходном тексте; from < 0 — своя строка документа
+// Range from..to in the original text. A negative start refers to a string owned by the document.
 // (extra[-from - 1]).
 pub struct Span {
     from: int
@@ -42,8 +42,8 @@ pub fun empty_span() -> Span {
 
 pub struct Attr {
     pub name: Span
-    pub value: Span   // раскодированное значение
-    raw: Span         // как было в файле (пишется так же, пока его не меняли)
+    pub value: Span   // decoded value
+    raw: Span         // original spelling, preserved on write until the value changes
     raw_ok: bool
     lead: Span
     quote: u8
@@ -51,26 +51,26 @@ pub struct Attr {
 
 pub struct Node {
     pub kind: Kind
-    pub name: Span    // у элемента — тег
-    pub text: Span    // Text (раскодированный), CData, Comment, Pi
-    raw: Span         // Text: как было в файле
+    pub name: Span    // tag name for an element
+    pub text: Span    // decoded Text, CData, Comment or Pi
+    raw: Span         // original spelling of a Text node
     raw_ok: bool
     pub attrs: list[Attr]
     pub children: list[int]
-    pub parent: int   // -1 — нет
+    pub parent: int   // -1 means absent
     close_raw, tail: Span
-    paired: bool      // записан <a></a>, а не <a/> (так и остаётся, пусть и пустой)
+    paired: bool      // preserve the explicit closing tag in <a></a> even for an empty element
 }
 
-// Документ целиком: и то, что до корня и после него.
+// The whole document, including content before and after the root.
 pub struct Doc {
     src: string
     bom: bool
     extra: list[string]
     pub nodes: list[Node]
-    pub top: list[int]    // корень среди инструкций, комментариев и пробелов вокруг
+    pub top: list[int]    // root among surrounding processing instructions, comments and whitespace
     pub root: int
-    pub changes: int      // сколько раз меняли (Отменить: было ли что, с тех пор как смотрели)
+    pub changes: int      // revision counter for detecting changes since the last undo snapshot
 }
 
 // An explicit empty value; package internals remain private.
@@ -78,7 +78,7 @@ pub fun empty_doc() -> Doc {
     return Doc{}
 }
 
-// Текст куска документа (вид, без копии).
+// Borrow the text covered by a span.
 pub fun text(d: &Doc, s: &Span) -> &string {
     if s.from < 0 {
         return d.extra[-s.from - 1]
@@ -86,7 +86,7 @@ pub fun text(d: &Doc, s: &Span) -> &string {
     return d.src[s.from..s.to]
 }
 
-// Своя строка в документе — её кусок.
+// Store a string in the document and return its span.
 fun keep(d: *Doc, s: &string) -> Span {
     d.extra.push((s).clone())
     return Span{
@@ -114,7 +114,7 @@ fun is_space(c: u8) -> bool {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
-// Где в s с позиции from байт b (-1 — нет).
+// Find byte b in s starting at from. Return -1 if absent.
 fun find_byte(s: &string, from: int, b: u8) -> int {
     for i in from..s.len {
         if s[i] == b {
@@ -124,7 +124,7 @@ fun find_byte(s: &string, from: int, b: u8) -> int {
     return -1
 }
 
-// Где в s с позиции from строка sub (-1 — нет).
+// Find sub in s starting at from. Return -1 if absent.
 fun find(s: &string, from: int, sub: &string) -> int {
     i := strings.index(s[from..s.len], sub) or return -1
     return from + i
@@ -594,7 +594,7 @@ pub fun parse(src: &string, limits: Limits = default_limits()) -> Doc or string 
     return ok d
 }
 
-// Документ снова текстом.
+// Serialize the whole document.
 pub fun write(d: &Doc) -> string {
     out: string
     if d.bom {
@@ -608,7 +608,7 @@ pub fun write(d: &Doc) -> string {
     return out
 }
 
-// Один узел со всем, что в нём, — как XML (определение элемента отдельным .elmt).
+// Serialize a node and its descendants as XML, e.g. a separate .elmt definition.
 pub fun node_xml(d: &Doc, n: int) -> string {
     out: string
     skip: map[int, bool]
@@ -736,7 +736,7 @@ fun write_node(d: &Doc, i: int, out: *string, skip: &map[int, bool], marked: *bo
     }
 }
 
-// Как пишет Qt: в атрибуте ещё кавычка и переводы строк.
+// Follow Qt when escaping quotation marks and line breaks in attributes.
 fun escape(s: &string, attr: bool, out: *string) {
     escape_value(s, attr, '"', *out)
 }
@@ -753,7 +753,7 @@ fun escape_value(s: &string, attr: bool, quote: u8, out: *string) {
         if c == '<' {
             rep = "&lt;"
         } else if c == '>' && !attr {
-            rep = "&gt;"           // (Qt оставляет > в атрибуте как есть)
+            rep = "&gt;"           // Qt leaves > unescaped in attributes.
         } else if c == '&' {
             rep = "&amp;"
         } else if attr && c == quote {
@@ -774,9 +774,9 @@ fun escape_value(s: &string, attr: bool, quote: u8, out: *string) {
     out.push(s[a..s.len])
 }
 
-// --- читать и менять дерево -------------------------------------------------------------------
+// Reading and editing the tree
 
-// Значение атрибута (или fallback).
+// Return the attribute value or fallback.
 pub fun attr(d: &Doc, n: int, name: &string, fallback: &string = "") -> &string {
     if n < 0 {
         return fallback
@@ -822,7 +822,7 @@ pub fun attr_i(d: &Doc, n: int, name: &string, fallback: int = 0) -> int {
     }
 }
 
-// Задать атрибут (на своём месте, если был; иначе в конце).
+// Update an attribute in place or append it if missing.
 pub fun set_attr(d: *Doc, n: int, name: &string, value: &string) {
     for i in 0..d.nodes[n].attrs.len {
         if text(d, d.nodes[n].attrs[i].name) == name {
@@ -843,7 +843,7 @@ pub fun set_attr(d: *Doc, n: int, name: &string, value: &string) {
     d.nodes[n].attrs.push({name: an, value: av})
 }
 
-// Первый дочерний элемент с этим тегом (-1 — нет).
+// Find the first child element with this tag or return -1.
 pub fun remove_attr(d: *Doc, n: int, key: &string) {
     for i in 0..d.nodes[n].attrs.len {
         if text(d, d.nodes[n].attrs[i].name) == key {
@@ -867,7 +867,7 @@ pub fun child(d: &Doc, n: int, name: &string) -> int {
     return -1
 }
 
-// Имя элемента.
+// Element name.
 pub fun name(d: &Doc, n: int) -> &string {
     if n < 0 || n >= d.nodes.len {
         return ""
@@ -875,7 +875,7 @@ pub fun name(d: &Doc, n: int) -> &string {
     return text(d, d.nodes[n].name)
 }
 
-// Текст элемента: его Text и CData подряд.
+// Concatenate the element's Text and CData content.
 pub fun node_text(d: &Doc, n: int) -> string {
     if n < 0 {
         return ""
@@ -890,7 +890,7 @@ pub fun node_text(d: &Doc, n: int) -> string {
     return out
 }
 
-// Без автоматических отступов: для точного восстановления смешанного XML.
+// Preserve mixed XML content exactly by skipping automatic indentation.
 pub fun append_text(d: *Doc, parent: int, value: &string) -> int {
     t := new_node(*d, Kind.Text, {}, parent)
     d.nodes[t].text = keep(*d, value.clone())
@@ -918,12 +918,12 @@ pub fun set_text(d: *Doc, n: int, value: &string) {
     d.nodes[n].children.push(t)
 }
 
-// Новый элемент в конце детей parent — с переводом строки и отступом, как поставил бы
-// QElectroTech (по соседу).
+// Append a child to parent with a newline and indentation
+// matching its neighbor, as QElectroTech would.
 pub fun add_element(d: *Doc, parent: int, tag: &string) -> int {
     kids := d.nodes[parent].children.len
-    // В смешанном содержимом пробелы тоже значимы. Не копируем текст как
-    // образец отступа и не переносим последний текстовый узел за новый тег.
+    // Whitespace in mixed content is significant. Avoid inferring indentation
+    // from text or moving the final text node past the new tag.
     for i in 0..kids {
         child := d.nodes[parent].children[i]
         kind := d.nodes[child].kind
@@ -967,7 +967,7 @@ pub fun add_element(d: *Doc, parent: int, tag: &string) -> int {
     return n
 }
 
-// Элементы под n (на любой глубине) с этим тегом, по порядку документа.
+// Return matching descendants of n at any depth in document order.
 pub fun find_all(d: &Doc, n: int, tag: &string, out: *list[int]) {
     for c in &d.nodes[n].children {
         if d.nodes[c].kind != Kind.Element {
@@ -980,9 +980,9 @@ pub fun find_all(d: &Doc, n: int, tag: &string, out: *list[int]) {
     }
 }
 
-// Перенести поддерево из другого документа. Span нельзя копировать между Doc:
-// каждый текст получает место в новом документе. Возвращённый узел ещё не
-// добавлен в children родителя (вызывающий выбирает его место).
+// Import a subtree from another document. Each Span belongs to its own Doc,
+// so move the text into the destination document's storage. The caller
+// chooses where to insert the returned node in its parent's children.
 pub fun copy_node(d: *Doc, src: &Doc, n: int, parent: int) -> int {
     tag := keep(*d, name(src, n).clone())
     out := new_node(*d, src.nodes[n].kind, tag, parent)
@@ -1008,8 +1008,8 @@ pub fun copy_node(d: *Doc, src: &Doc, n: int, parent: int) -> int {
     return out
 }
 
-// Убрать узел и только пробельный Text перед ним; содержательный текст не трогать.
-// Узел остаётся в Doc: номера остальных узлов не меняются, Отменить может вернуть его.
+// Remove the node and a preceding whitespace-only Text node. Preserve meaningful text.
+// Keep the node in Doc so other node IDs remain stable and undo can restore it.
 pub struct Detached {
     pub node: int
     pub parent: int
@@ -1047,7 +1047,7 @@ pub fun detach(d: *Doc, n: int) -> Detached {
     return result
 }
 
-// Вставка ссылки, без копии поддерева.
+// Insert a reference without copying the subtree.
 pub fun insert_child(d: *Doc, parent: int, at: int, n: int) {
     d.nodes[parent].children.push(n)
     i := d.nodes[parent].children.len - 1
