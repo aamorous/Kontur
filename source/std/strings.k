@@ -246,6 +246,7 @@ pub fun each_split(s: &string, sep: &string, it: *Splits) -> &string? {
 @safe extern fun k_str_find_byte(s: &string, from: int, b: int) -> int
 
 @safe extern fun k_str_find(s: &string, from: int, sub: &string) -> int
+
 @safe extern fun k_str_rfind(s: &string, sub: &string) -> int
 
 // --- новые строки ---
@@ -304,6 +305,13 @@ pub fun to_lower(s: &string) -> string {
 }
 
 @safe extern fun k_strings_case(s: &string, upper: bool) -> string
+
+// Те же пары символов без выделения строки. Границы диапазонов остаются исходными.
+pub fun lower_rune(c: rune) -> rune = rune(k_case_pair(u32(c), false))
+
+pub fun upper_rune(c: rune) -> rune = rune(k_case_pair(u32(c), true))
+
+@safe extern fun k_case_pair(c: u32, upper: bool) -> u32
 
 // --- числа из текста ---
 

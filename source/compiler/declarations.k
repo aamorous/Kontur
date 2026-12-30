@@ -29,6 +29,9 @@ fun gd_type(d: GlobalDeclaration, symbol: int, kind: TcTypeKind, base: int = 0, 
         t = kc_gd_inherit(base, name)
     } else {
         code := base == 0 ? ci_decl(d.owner, d.name, file) : kc_bnd_type_c(base)
+        if base == 0 {
+            ci_reserve(code)
+        }
         t = kc_ti_primitive(int(kind), name, code, kc_tc_type(base, 14), 0, kc_tc_type(base, 7) != 0, false, base != 0)
     }
     kc_gd_attach(d.node, symbol, t, base, file + 1)
@@ -45,6 +48,7 @@ fun gd_global(d: GlobalDeclaration, symbol: int, constant, binding: bool) {
     if constant {
         code = tc_native_text("k_c_{tr_text(code)}")
     }
+    ci_reserve(code)
     kc_gd_global(d.node, symbol, code, mutable)
 }
 
@@ -142,6 +146,8 @@ fun gd_function(d: GlobalDeclaration) {
     }
     kc_sp_append(2, symbol, procedure)
     if kc_tc_proc(procedure, 0) == 0 {
+        native := kc_tc_proc(procedure, 5) != 0 || kc_ts_proc(procedure, 5, 0) != 0
+        ci_reserve(ci_procedure(procedure, d.owner, tr_text(d.name), native, kc_tc_binding_package(d.owner)))
         kc_gd_publish(int(DeclKind.Function), procedure)
     }
 }

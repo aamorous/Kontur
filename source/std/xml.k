@@ -922,6 +922,15 @@ pub fun set_text(d: *Doc, n: int, value: &string) {
 // QElectroTech (по соседу).
 pub fun add_element(d: *Doc, parent: int, tag: &string) -> int {
     kids := d.nodes[parent].children.len
+    // В смешанном содержимом пробелы тоже значимы. Не копируем текст как
+    // образец отступа и не переносим последний текстовый узел за новый тег.
+    for i in 0..kids {
+        child := d.nodes[parent].children[i]
+        kind := d.nodes[child].kind
+        if kind == Kind.CData || (kind == Kind.Text && !only_space(text(d, d.nodes[child].text))) {
+            return append_element(*d, parent, tag)
+        }
+    }
     indent: string
     if kids >= 2 && d.nodes[d.nodes[parent].children[0]].kind == Kind.Text {
         indent.push(text(d, d.nodes[d.nodes[parent].children[0]].text))
@@ -950,9 +959,7 @@ pub fun add_element(d: *Doc, parent: int, tag: &string) -> int {
     wt := keep(*d, &indent)
     d.nodes[ws].text = wt
     d.nodes[parent].children.push(ws)
-    tg := keep(*d, tag.clone())
-    n := new_node(*d, Kind.Element, tg, parent)
-    d.nodes[parent].children.push(n)
+    n := append_element(*d, parent, tag)
     tail := new_node(*d, Kind.Text, {}, parent)
     tt := keep(*d, &closing)
     d.nodes[tail].text = tt

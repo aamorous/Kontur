@@ -185,6 +185,23 @@ fun ci_procedure_default(procedure, name: int) -> int {
     return ci_decl(kc_tc_proc(procedure, 4), name, file)
 }
 
+// C puts typedefs, globals and functions in the same namespace. Reserve the
+// source spellings first, then disambiguate generated names on demand.
+fun ci_reserve(code: int) {
+    _ = kc_gu_bindings(kc_gi_global_names(), 2, code, 1)
+}
+
+fun ci_unique(base: &string) -> int {
+    code := tc_native_text(base)
+    counter := 2
+    for kc_la_name_taken(code) {
+        code = tc_native_text("{base}_{counter}")
+        counter += 1
+    }
+    ci_reserve(code)
+    return code
+}
+
 fun ci_procedure(procedure, owner: int, name: &string, native, binding: bool) -> int {
     raw := kc_call_proc(procedure, 3, 0)
     if binding {

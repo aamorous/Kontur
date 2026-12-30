@@ -4,28 +4,31 @@ package glob
 
 import "std:strings"
 
+// Case conversion does not preserve code point order (for example, І..Я).
+// Check the candidate and its case partner against the original endpoints.
+fun in_range(c, lo, hi: rune, sensitive: bool) -> bool {
+    if c >= lo && c <= hi {
+        return true
+    }
+    if sensitive {
+        return false
+    }
+    lower := strings.lower_rune(c)
+    other := lower == c ? strings.upper_rune(c) : lower
+    return other >= lo && other <= hi
+}
+
 pub fun match_segment(pattern, name: &string, case_sensitive: bool = true, char_classes: bool = true) -> bool {
     p, n: list[rune]
-    if case_sensitive {
-        for value in &pattern {
-            p.push(value)
-        }
-        for value in &name {
-            n.push(value)
-        }
-    } else {
-        lower_pattern := strings.to_lower(pattern)
-        lower_name := strings.to_lower(name)
-        for value in &lower_pattern {
-            p.push(value)
-        }
-        for value in &lower_name {
-            n.push(value)
-        }
+    for value in &pattern {
+        p.push(value)
+    }
+    for value in &name {
+        n.push(value)
     }
     a, b, star, resume := 0, 0, -1, 0
     for b < n.len {
-        matched := a < p.len && (p[a] == '?' || p[a] == n[b])
+        matched := a < p.len && (p[a] == '?' || in_range(n[b], p[a], p[a], case_sensitive))
         next := a + 1
         if char_classes && a < p.len && p[a] == '[' {
             end := a + 1
@@ -48,12 +51,12 @@ pub fun match_segment(pattern, name: &string, case_sensitive: bool = true, char_
                 }
                 for at < end {
                     if at + 2 < end && p[at + 1] == '-' {
-                        if n[b] >= p[at] && n[b] <= p[at + 2] {
+                        if in_range(n[b], p[at], p[at + 2], case_sensitive) {
                             found = true
                         }
                         at += 3
                     } else {
-                        if n[b] == p[at] {
+                        if in_range(n[b], p[at], p[at], case_sensitive) {
                             found = true
                         }
                         at += 1

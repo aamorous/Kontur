@@ -192,15 +192,7 @@ export fun kc_typecheck_instantiate_proc(procedure, bindings, origin: int) -> in
     tc_generic_restore(saved)
     kc_gi_note_restore(note)
     base_name := tr_text(kc_gi_c_name(instance))
-    unique_name := "{base_name}__{key}"
-    names := kc_gi_global_names()
-    counter := 2
-    for kc_gu_bindings(names, 1, tc_native_text(&unique_name), 0) != 0 {
-        unique_name = "{base_name}__{key}_{counter}"
-        counter += 1
-    }
-    _ = kc_gu_bindings(names, 2, tc_native_text(&unique_name), 1)
-    kc_sp_proc_cname(instance, tc_native_text(&unique_name))
+    kc_sp_proc_cname(instance, ci_unique("{base_name}__{key}"))
     list_owner := tc_context(25)
     name := tc_text(6, procedure)
     if list_owner != 0 && owner == list_owner && tc_instance_starts(&name, "retain") {

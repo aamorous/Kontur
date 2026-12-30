@@ -1295,13 +1295,27 @@ fun ce_bind(context, bindings, symbol: int, value: CeValue, position: int) {
 
 @safe extern fun kc_cv_expression_position(expression: int) -> int
 
-fun ce_round(type: int, value: f64) -> f64 = type != 0 && tc_kind(type) == TcTypeKind.Float && kc_tc_type(type, 14) == 32 ? f64(f32(value)) : value
+fun ce_round(type: int, value: f64) -> f64 {
+    if type != 0 && tc_kind(type) == TcTypeKind.Float {
+        width := kc_tc_type(type, 14)
+        if width == 16 {
+            // Match the generated conversion, including subnormals and ties to even.
+            return f64(f32(f16(f32(value))))
+        }
+        if width == 32 {
+            return f64(f32(value))
+        }
+    }
+    return value
+}
 
 // Convert to the destination precision first. An intermediate f64 can round
 // a 64-bit integer onto the midpoint between two different f32 values.
 fun ce_integer_float(type, bits: int, unsigned: bool) -> f64 {
-    if kc_tc_type(type, 14) == 32 {
-        return unsigned ? f64(f32(bits as u64)) : f64(f32(bits))
+    width := kc_tc_type(type, 14)
+    if width == 16 || width == 32 {
+        value := unsigned ? f32(bits as u64) : f32(bits)
+        return width == 16 ? f64(f32(f16(value))) : f64(value)
     }
     return unsigned ? f64(bits as u64) : f64(bits)
 }

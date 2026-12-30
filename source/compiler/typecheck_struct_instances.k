@@ -85,7 +85,8 @@ export fun kc_typecheck_instantiate_struct(type_id, arguments, origin: int) -> i
     if instance != 0 {
         return instance
     }
-    instance = ti_create(TcTypeKind.Struct, "{name}[{names}]", "{cp_type(type_id)}__{key}", false)
+    code := ci_unique("{cp_type(type_id)}__{key}")
+    instance = ti_create(TcTypeKind.Struct, "{name}[{names}]", tr_text(code), false)
     kc_gs_init(instance, type_id, arguments)
     kc_gs_store(type_id, native_key, instance)
     kc_typecheck_resolve_struct(instance)

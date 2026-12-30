@@ -225,7 +225,7 @@ export fun kc_check_program() {
                 }
                 base := tr_text(ci_procedure_default(procedure, kc_tc_symbol(symbol, 37)))
                 part := ti_part(first_type)
-                kc_sp_proc_cname(procedure, tc_native_text("{base}__{part}"))
+                kc_sp_proc_cname(procedure, ci_unique("{base}__{part}"))
                 procedure_index += 1
             }
         }

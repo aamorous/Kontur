@@ -12,6 +12,7 @@
 // \w — латиница, цифры, _ и русские буквы.
 package regex
 
+import "std:strings"
 import "std:temp"
 
 pub struct Regex {
@@ -98,7 +99,7 @@ pub fun find_all(r: &Regex, s: &string) -> list[Match] {
 }
 
 // Совпадения по одному, слева направо, без списка: for m in r.each(text) { ... }. Где
-// остановились — в Matches: for его заводит сам; свой (it: regex.Matches, r.each(text, &it)) —
+// остановились — в Matches: for его заводит сам; свой (it: regex.Matches, r.each(text, *it)) —
 // чтобы продолжить с того же места.
 pub struct Matches {
     from: int
@@ -445,7 +446,7 @@ fun atom(p: *Parser) -> Node or string {
         p.at += 1
         return ok Grp{x: box(n), idx: idx}
     }
-    return ok Lit{c: p.icase ? lower(c) : c}
+    return ok Lit{c: p.icase ? strings.lower_rune(c) : c}
 }
 
 fun escaped(p: *Parser) -> Node or string {
@@ -466,7 +467,7 @@ fun escaped(p: *Parser) -> Node or string {
         return ok Cls{id: p.classes.len - 1}
     }
     c := plain(e)
-    return ok Lit{c: p.icase ? lower(c) : c}
+    return ok Lit{c: p.icase ? strings.lower_rune(c) : c}
 }
 
 // [abc] [^a-z] [\d_]
@@ -837,19 +838,22 @@ fun step_ok(r: &Regex, inst: &Inst, c: &rune) -> bool {
     case Any:
         return c != '\n'
     case Char:
-        return inst.c == c || (r.icase && inst.c == lower(c))
+        return inst.c == c || (r.icase && inst.c == strings.lower_rune(c))
     case Set:
-        if in_class(r.classes[inst.x], c) {
-            return true
-        }
-        return r.icase && (in_class(r.classes[inst.x], lower(c)) || in_class(r.classes[inst.x], upper(c)))
+        return in_class(r.classes[inst.x], c, r.icase)
     }
     return false
 }
 
-fun in_class(cl: &Class, c: &rune) -> bool {
+fun in_class(cl: &Class, c: rune, icase: bool) -> bool {
+    // Negate the union of both cases, never each spelling separately.
+    other := c
+    if icase {
+        lower := strings.lower_rune(c)
+        other = lower == c ? strings.upper_rune(c) : lower
+    }
     for sp in &cl.spans {
-        if c >= sp.lo && c <= sp.hi {
+        if (c >= sp.lo && c <= sp.hi) || (icase && other >= sp.lo && other <= sp.hi) {
             return !cl.neg
         }
     }
@@ -858,32 +862,6 @@ fun in_class(cl: &Class, c: &rune) -> bool {
 
 fun is_word(c: &rune) -> bool {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c >= 'А' && c <= 'я') || c == 'Ё' || c == 'ё'
-}
-
-fun lower(c: &rune) -> rune {
-    if c >= 'A' && c <= 'Z' {
-        return c + 32
-    }
-    if c >= 'А' && c <= 'Я' {
-        return c + 32
-    }
-    if c == 'Ё' {
-        return 'ё'
-    }
-    return c
-}
-
-fun upper(c: &rune) -> rune {
-    if c >= 'a' && c <= 'z' {
-        return c - 32
-    }
-    if c >= 'а' && c <= 'я' {
-        return c - 32
-    }
-    if c == 'ё' {
-        return 'Ё'
-    }
-    return c
 }
 
 fun match_of(r: &Regex, caps: &list[int], s: &string) -> Match {

@@ -167,19 +167,19 @@ pub fun tanh(x: f32) -> f32 {
 }
 
 pub fun radians(degrees: f64) -> f64 {
-    return degrees * PI / 180
+    return degrees * (PI / 180)
 }
 
 pub fun radians(degrees: f32) -> f32 {
-    return degrees * f32(PI) / 180
+    return degrees * f32(PI / 180)
 }
 
 pub fun degrees(radians: f64) -> f64 {
-    return radians * 180 / PI
+    return radians * (180 / PI)
 }
 
 pub fun degrees(radians: f32) -> f32 {
-    return radians * 180 / f32(PI)
+    return radians * f32(180 / PI)
 }
 
 // --- округление ---
@@ -257,34 +257,88 @@ pub fun clamp[T](x: &T, lo: &T, hi: &T) -> T {
 }
 
 // От a к b: t = 0 — a, t = 1 — b, 0.5 — посередине.
-pub fun lerp[T](a: &T, b: &T, t: &T) -> T {
+pub fun lerp[T](a: &T, b: &T, t: &T) -> T = interpolate(a, b, t)
+
+// Отдельная диспетчеризация сохраняет и явные вызовы lerp[T].
+fun interpolate[T](a, b, t: &T) -> T {
     if t == 0 {
         return a
     }
     if t == 1 {
         return b
     }
+    // При разных знаках b - a может выйти за диапазон даже для середины.
+    if t > 0 && t < 1 && (a < 0) != (b < 0) {
+        return a * (1 - t) + b * t
+    }
     return a + (b - a) * t
 }
+
+// У SIMD сравнение даёт маску. У матриц вес участвует в матричном умножении.
+fun interpolate(a, b, t: simd f32[4]) -> simd f32[4] {
+    weight := splat(f32(1))
+    value := a * (weight - t) + b * t
+    return k_simd_f32x4_select(t == splat(f32(0)), a, k_simd_f32x4_select(t == weight, b, value))
+}
+
+fun interpolate(a, b, t: simd f64[2]) -> simd f64[2] {
+    weight := splat(f64(1))
+    value := a * (weight - t) + b * t
+    return k_simd_f64x2_select(t == splat(f64(0)), a, k_simd_f64x2_select(t == weight, b, value))
+}
+
+fun interpolate(a, b, t: simd i32[4]) -> simd i32[4] = a + (b - a) * t
+
+fun interpolate(a, b, t: simd u32[4]) -> simd u32[4] = a + (b - a) * t
+
+fun interpolate(a, b, t: simd u64[2]) -> simd u64[2] = a + (b - a) * t
+
+fun interpolate(a, b, t: &mat2) -> mat2 = a + (b - a) * t
+
+fun interpolate(a, b, t: &mat3) -> mat3 = a + (b - a) * t
+
+fun interpolate(a, b, t: &mat4) -> mat4 = a + (b - a) * t
+
+fun interpolate(a, b, t: &quat) -> quat = a + (b - a) * t
+
+fun interpolate(a, b, t: &ivec2) -> ivec2 = a + (b - a) * t
+
+fun interpolate(a, b, t: &ivec3) -> ivec3 = a + (b - a) * t
+
+fun interpolate(a, b, t: &ivec4) -> ivec4 = a + (b - a) * t
+
+fun interpolate(a, b, t: &vec2) -> vec2 = a * (vec2{1, 1} - t) + b * t
+
+fun interpolate(a, b, t: &vec3) -> vec3 = a * (vec3{1, 1, 1} - t) + b * t
+
+fun interpolate(a, b, t: &vec4) -> vec4 = a * (vec4{1, 1, 1, 1} - t) + b * t
 
 // --- плавные переходы и углы ---
 
 // Обратно к lerp: где v между a и b (a — 0, b — 1).
 pub fun inverse_lerp(a: f64, b: f64, v: f64) -> f64 {
-    return a == b ? 0 : (v - a) / (b - a)
+    if a == b {
+        return 0
+    }
+    width := b - a
+    offset := v - a
+    if is_inf(width) || is_inf(offset) {
+        return (v * 0.5 - a * 0.5) / (b * 0.5 - a * 0.5)
+    }
+    return offset / width
 }
 
 pub fun inverse_lerp(a: f32, b: f32, v: f32) -> f32 {
-    return a == b ? 0 : (v - a) / (b - a)
+    return a == b ? 0 : f32((f64(v) - f64(a)) / (f64(b) - f64(a)))
 }
 
 // v из [a1, b1] в то же место [a2, b2]: remap(5, 0, 10, 100, 200) = 150.
 pub fun remap(v: f64, a1: f64, b1: f64, a2: f64, b2: f64) -> f64 {
-    return a2 + (b2 - a2) * inverse_lerp(a1, b1, v)
+    return lerp(a2, b2, inverse_lerp(a1, b1, v))
 }
 
 pub fun remap(v: f32, a1: f32, b1: f32, a2: f32, b2: f32) -> f32 {
-    return a2 + (b2 - a2) * inverse_lerp(a1, b1, v)
+    return lerp(a2, b2, inverse_lerp(a1, b1, v))
 }
 
 // В 0..1.
@@ -316,14 +370,20 @@ pub fun smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
     return t * t * (3 - 2 * t)
 }
 
+// Вычисляем полином в ближайшей к нулю половине. На втором участке
+// P(t) = 1 - P(1 - t), без вычитания почти равных больших членов.
+fun smoother_weight(t: f64) -> f64 {
+    u := t > 0.5 ? 1 - t : t
+    value := u * u * u * (u * (u * 6 - 15) + 10)
+    return t > 0.5 ? 1 - value : value
+}
+
 pub fun smootherstep(e0: f64, e1: f64, x: f64) -> f64 {
-    t := saturate(inverse_lerp(e0, e1, x))
-    return t * t * t * (t * (t * 6 - 15) + 10)
+    return smoother_weight(saturate(inverse_lerp(e0, e1, x)))
 }
 
 pub fun smootherstep(e0: f32, e1: f32, x: f32) -> f32 {
-    t := saturate(inverse_lerp(e0, e1, x))
-    return t * t * t * (t * (t * 6 - 15) + 10)
+    return f32(smoother_weight(f64(saturate(inverse_lerp(e0, e1, x)))))
 }
 
 // К цели, но не дальше чем на step за раз (скорость без перелёта).
@@ -343,29 +403,47 @@ pub fun move_toward(from: f32, to: f32, step: f32) -> f32 {
 
 // В [lo, hi), по кругу: wrap(370, 0, 360) = 10, wrap(-1, 0, 360) = 359.
 pub fun wrap(x: f64, lo: f64, hi: f64) -> f64 {
-    r := hi - lo
-    if r == 0 || x == hi {
-        return lo
-    }
-    if x >= lo && x < hi {
-        return x
-    }
-    value := x - r * c_floor((x - lo) / r)
-    // Округление может дать ровно hi. Эта граница принадлежит следующему периоду.
-    return r > 0 && (value >= hi || value < lo) ? lo : value
+    return lo > hi ? -wrap_forward(-x, -lo, -hi) : wrap_forward(x, lo, hi)
 }
 
 pub fun wrap(x: f32, lo: f32, hi: f32) -> f32 {
-    r := hi - lo
-    if r == 0 || x == hi {
+    return lo > hi ? -wrap_forward(-x, -lo, -hi) : wrap_forward(x, lo, hi)
+}
+
+fun wrap_forward[T](x, lo, hi: T) -> T {
+    if lo == hi || x == hi {
         return lo
     }
     if x >= lo && x < hi {
         return x
     }
-    value := x - r * floorf((x - lo) / r)
+    period := hi - lo
+    if is_inf(f64(period)) {
+        // Такой интервал шире любого конечного |x|. Достаточно одного переноса.
+        value := x < lo ? hi - (lo - x) : lo + (x - hi)
+        return value >= hi || value < lo ? lo : value
+    }
+    // Обычно выходим за границу всего на один период.
+    once := x < lo ? x + period : x - period
+    if once >= lo && once < hi {
+        return once
+    }
+    // Сначала берём остатки. У x - lo могут потеряться младшие разряды
+    // или переполниться разность, даже когда сам период конечен.
+    rest := mod(x, period)
+    if rest >= lo && rest < hi {
+        return rest
+    }
+    origin := mod(lo, period)
+    if rest < 0 && origin > 0 {
+        rest += period
+    } else if rest > 0 && origin < 0 {
+        rest -= period
+    }
+    shift := rest - origin
+    value := shift < 0 ? hi + shift : lo + shift
     // Округление может дать ровно hi. Эта граница принадлежит следующему периоду.
-    return r > 0 && (value >= hi || value < lo) ? lo : value
+    return value >= hi || value < lo ? lo : value
 }
 
 // Кратчайший поворот от угла a к b (радианы, -PI..PI): angle_diff(0.1, 6.2) < 0.
@@ -468,7 +546,11 @@ pub fun is_pow2(x: int) -> bool {
     return x > 0 && (x & (x - 1)) == 0
 }
 
+// Для x > 2^62 положительный результат не помещается в int в любом режиме.
 pub fun next_pow2(x: int) -> int {
+    if x > 4611686018427387904 {
+        panic("math.next_pow2: результат не помещается в int")
+    }
     p := 1
     for p < x {
         p *= 2
@@ -490,18 +572,36 @@ pub fun dot(a: &vec4, b: &vec4) -> f32 {
     return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
 }
 
+fun largest_axis(v: &vec2) -> f32 = max(abs(v.x), abs(v.y))
+
+fun largest_axis(v: &vec3) -> f32 = max(max(abs(v.x), abs(v.y)), abs(v.z))
+
+fun largest_axis(v: &vec4) -> f32 = max(max(abs(v.x), abs(v.y)), max(abs(v.z), abs(v.w)))
+
+fun largest_axis(v: &quat) -> f32 = max(max(abs(v.x), abs(v.y)), max(abs(v.z), abs(v.w)))
+
+// Вне диапазона нормальных f32 приводим наибольшую компоненту к 1.
+fun rescale_square(square: f32) -> bool = square < 1.17549435e-38 || square > 3.4028234663852886e38
+
+fun vector_length[T](v: &T) -> f32 {
+    square := dot(v, v)
+    if !rescale_square(square) {
+        return sqrtf(square)
+    }
+    size := largest_axis(v)
+    if size == 0 || is_inf(f64(size)) {
+        return size
+    }
+    u := v / size
+    return size * sqrtf(dot(u, u))
+}
+
 // Длина; length_squared — без корня (сравнивать расстояния — быстрее).
-pub fun length(v: &vec2) -> f32 {
-    return sqrtf(dot(v, v))
-}
+pub fun length(v: &vec2) -> f32 = vector_length(v)
 
-pub fun length(v: &vec3) -> f32 {
-    return sqrtf(dot(v, v))
-}
+pub fun length(v: &vec3) -> f32 = vector_length(v)
 
-pub fun length(v: &vec4) -> f32 {
-    return sqrtf(dot(v, v))
-}
+pub fun length(v: &vec4) -> f32 = vector_length(v)
 
 pub fun length_squared(v: &vec2) -> f32 {
     return dot(v, v)
@@ -531,30 +631,26 @@ pub fun distance_squared(a: &vec3, b: &vec3) -> f32 {
     return length_squared(a - b)
 }
 
+fun unit_vector[T](v, zero: &T) -> T {
+    square := dot(v, v)
+    if !rescale_square(square) {
+        return v / sqrtf(square)
+    }
+    size := largest_axis(v)
+    if size == 0 {
+        return zero
+    }
+    // Саму длину в исходном масштабе можно не представлять в f32.
+    u := v / size
+    return u / sqrtf(dot(u, u))
+}
+
 // Того же направления, длины 1 (нулевой — нулевой).
-pub fun normalize(v: &vec2) -> vec2 {
-    n := length(v)
-    if n == 0 {
-        return v
-    }
-    return v / n
-}
+pub fun normalize(v: &vec2) -> vec2 = unit_vector(v, v)
 
-pub fun normalize(v: &vec3) -> vec3 {
-    n := length(v)
-    if n == 0 {
-        return v
-    }
-    return v / n
-}
+pub fun normalize(v: &vec3) -> vec3 = unit_vector(v, v)
 
-pub fun normalize(v: &vec4) -> vec4 {
-    n := length(v)
-    if n == 0 {
-        return v
-    }
-    return v / n
-}
+pub fun normalize(v: &vec4) -> vec4 = unit_vector(v, v)
 
 // Перпендикуляр к обоим (правило правой руки). У vec2 — число: > 0, если b левее a.
 pub fun cross(a: &vec3, b: &vec3) -> vec3 {
@@ -728,35 +824,24 @@ pub fun clamp(v: &vec4, lo: &vec4, hi: &vec4) -> vec4 {
 }
 
 // От a к b: t = 0 — a, t = 1 — b.
-pub fun lerp(a: &vec2, b: &vec2, t: f32) -> vec2 {
+fun interpolate_vector[T](a, b: &T, t: f32) -> T {
     if t == 0 {
         return a
     }
     if t == 1 {
         return b
+    }
+    if t > 0 && t < 1 {
+        return a * (1 - t) + b * t
     }
     return a + (b - a) * t
 }
 
-pub fun lerp(a: &vec3, b: &vec3, t: f32) -> vec3 {
-    if t == 0 {
-        return a
-    }
-    if t == 1 {
-        return b
-    }
-    return a + (b - a) * t
-}
+pub fun lerp(a: &vec2, b: &vec2, t: f32) -> vec2 = interpolate_vector(a, b, t)
 
-pub fun lerp(a: &vec4, b: &vec4, t: f32) -> vec4 {
-    if t == 0 {
-        return a
-    }
-    if t == 1 {
-        return b
-    }
-    return a + (b - a) * t
-}
+pub fun lerp(a: &vec3, b: &vec3, t: f32) -> vec3 = interpolate_vector(a, b, t)
+
+pub fun lerp(a: &vec4, b: &vec4, t: f32) -> vec4 = interpolate_vector(a, b, t)
 
 // Угол вектора (радианы, от оси x) и вектор длины 1 под углом.
 pub fun angle(v: &vec2) -> f32 {
@@ -1283,17 +1368,9 @@ pub fun dot(a: &quat, b: &quat) -> f32 {
     return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
 }
 
-pub fun length(q: &quat) -> f32 {
-    return sqrtf(dot(q, q))
-}
+pub fun length(q: &quat) -> f32 = vector_length(q)
 
-pub fun normalize(q: &quat) -> quat {
-    n := length(q)
-    if n == 0 {
-        return identity_quat()
-    }
-    return q / n
-}
+pub fun normalize(q: &quat) -> quat = unit_vector(q, identity_quat())
 
 // Обратный поворот (у длины 1 — то же, что inverse, и дешевле).
 pub fun conjugate(q: &quat) -> quat {

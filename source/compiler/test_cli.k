@@ -280,8 +280,15 @@ when build.os != "web" {
             prefix.push("WINEDEBUG=-all ")
         } else if s.tsan {
             prefix.push("TSAN_OPTIONS=halt_on_error=1 ")
-        } else {
-            prefix.push("ASAN_OPTIONS=detect_leaks=1 ")
+        } else if !s.plain && !s.foreign && cli_env("ASAN_OPTIONS").len == 0 {
+            // Apple Clang ships ASan without LeakSanitizer on some macOS versions.
+            // Leave other targets at the runtime default and respect caller options.
+            os := tr_text(s.os)
+            if os == "macos" {
+                prefix.push("ASAN_OPTIONS=detect_leaks=0 ")
+            } else if os == "linux" {
+                prefix.push("ASAN_OPTIONS=detect_leaks=1 ")
+            }
         }
         environment := tc_native_text(&prefix)
         if expect.has_out || expect.has_err || expect.panic.len != 0 || names.len == 0 {

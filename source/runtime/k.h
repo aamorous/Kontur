@@ -9630,8 +9630,10 @@ static K_UNUSED k_int k_strings_ascii_end(k_str text, k_int at) {
     return at + i;
 }
 
-// One-to-one Latin and Cyrillic pairs encoded in two UTF-8 bytes.
+// One-to-one ASCII, Latin and Cyrillic pairs that keep the UTF-8 byte width.
 static inline K_UNUSED unsigned k_case_pair(unsigned r, bool upper) {
+    if (r < 128)
+        return r - (upper ? 'a' : 'A') < 26 ? r ^ 32u : r;
     if ((r >= 0xc0 && r <= 0xfe && (r & ~32u) != 0xd7 && r != 0xdf) ||
         (r >= 0x410 && r <= 0x44f)) {
         unsigned base = r >= 0x410 ? 0x410 : 0xc0;
@@ -9697,36 +9699,42 @@ static K_UNUSED k_int k_strings_compare_ru(k_str a, k_str b) {
 
 // (strtod: the program's locale is C's — the point is "." whatever the system's)
 static K_UNUSED int k_strings_parse_float(k_str s, f64 *out) {
-    char b[256];
-    if (s.len == 0 || s.len >= (k_int)sizeof b)
+    if (s.len <= 0 || (uint64_t)s.len >= (size_t)-1)
         return false;
-    memcpy(b, s.ptr, (size_t)s.len);
-    b[s.len] = 0;
     /* (only a decimal: [+-]digits[.digits][e[+-]digits] — not strtod's 0x10, nan, inf) */
-    int i = 0, digits = 0;
+    const u8 *b = s.ptr;
+    k_int i = 0, digits = 0;
     if (b[i] == '+' || b[i] == '-')
         i++;
-    while (b[i] >= '0' && b[i] <= '9')
+    while (i < s.len && b[i] >= '0' && b[i] <= '9')
         i++, digits++;
-    if (b[i] == '.') {
+    if (i < s.len && b[i] == '.') {
         i++;
-        while (b[i] >= '0' && b[i] <= '9')
+        while (i < s.len && b[i] >= '0' && b[i] <= '9')
             i++, digits++;
     }
     if (!digits)
         return false;
-    if (b[i] == 'e' || b[i] == 'E') {
+    if (i < s.len && (b[i] == 'e' || b[i] == 'E')) {
         i++;
-        if (b[i] == '+' || b[i] == '-')
+        if (i < s.len && (b[i] == '+' || b[i] == '-'))
             i++;
-        if (!(b[i] >= '0' && b[i] <= '9'))
+        if (i == s.len || !(b[i] >= '0' && b[i] <= '9'))
             return false;
-        while (b[i] >= '0' && b[i] <= '9')
+        while (i < s.len && b[i] >= '0' && b[i] <= '9')
             i++;
     }
     if (i != s.len)
         return false;
-    f64 v = strtod(b, NULL);
+    /* strtod needs a terminator, but s may be a slice. Keep short inputs on the stack. */
+    char local[256];
+    size_t n = (size_t)s.len;
+    char *text = n < sizeof local ? local : (char *)k_alloc(n + 1);
+    memcpy(text, b, n);
+    text[n] = 0;
+    f64 v = strtod(text, NULL);
+    if (text != local)
+        free(text);
     if (v - v != v - v)
         return 2; /* (1e309: past f64 — not ∞ said to be it) */
     *out = v;
