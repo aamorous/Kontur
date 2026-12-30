@@ -32,7 +32,7 @@ fun kc_borrow_call_argument(expression: int) -> int {
     if kc_vc_read(2, origin, 0) == 0 {
         return 0
     }
-    name := tc_native_text("аргумент {expression_source_text(expression)}")
+    name := tc_native_text((kc_english() ? "argument {expression_source_text(expression)}" : "аргумент {expression_source_text(expression)}"))
     held := ast_variable(name, ast_expression_at(expression))
     kc_sc_symbol_set(held, 0, type_id)
     kc_vs_symbol_set(held, 0, 1)
@@ -108,11 +108,11 @@ fun kc_view_stored_part(symbol, value, part: int) {
     name := tc_text(4, symbol)
     if kc_vc_read(2, origin, 1) != 0 {
         if tc_kind(type_id) == TcTypeKind.Struct {
-            tc_error(value, "{name} смотрел бы в строку, которая освободится в конце строки; {tc_text(11, kc_copy_hint(symbol))}")
+            tc_error(value, (kc_english() ? "{name} would borrow a string released at the end of this statement. {tc_text(11, kc_copy_hint(symbol))}" : "{name} смотрел бы в строку, которая освободится в конце строки; {tc_text(11, kc_copy_hint(symbol))}"))
         } else if type_id == builtins.text_view {
-            tc_error(value, "{name} смотрел бы на значение, которое освободится в конце строки; своя копия — {tc_text(11, kc_clone_source(value))}.clone()")
+            tc_error(value, (kc_english() ? "{name} would borrow a value released at the end of this statement. Copy it with {tc_text(11, kc_clone_source(value))}.clone()" : "{name} смотрел бы на значение, которое освободится в конце строки; своя копия — {tc_text(11, kc_clone_source(value))}.clone()"))
         } else {
-            tc_error(value, "{name} смотрел бы на значение, которое освободится в конце строки; оставьте его у себя: {tc_text(11, kc_copy_hint(symbol))} (своя копия)")
+            tc_error(value, (kc_english() ? "{name} would borrow a value released at the end of this statement. Keep an owned copy with {tc_text(11, kc_copy_hint(symbol))}" : "{name} смотрел бы на значение, которое освободится в конце строки; оставьте его у себя: {tc_text(11, kc_copy_hint(symbol))} (своя копия)"))
         }
         if kc_vc_origin_of(symbol) == 0 {
             vs_register(symbol, kc_vc_new_origin())
@@ -121,7 +121,7 @@ fun kc_view_stored_part(symbol, value, part: int) {
     }
     if TcSymbolKind(kc_tc_symbol(symbol, 0)) == TcSymbolKind.Global {
         if kc_vc_read(2, origin, 0) > 0 {
-            tc_error(value, "в глобальную {name} — только литерал: другая строка освободится раньше")
+            tc_error(value, (kc_english() ? "global {name} can only borrow a literal. Other strings would expire too soon" : "в глобальную {name} — только литерал: другая строка освободится раньше"))
         }
         return
     }
@@ -133,11 +133,11 @@ fun kc_view_stored_part(symbol, value, part: int) {
         }
         path_name := borrow_path_text(path)
         if tc_kind(type_id) == TcTypeKind.Struct {
-            tc_error(value, "{name} живёт дольше, чем {path_name}, в которую он смотрит (она освободится раньше); объявите {name} там же, где {path_name}")
+            tc_error(value, (kc_english() ? "{name} outlives the string {path_name} it borrows. Declare {name} in the same scope as {path_name}" : "{name} живёт дольше, чем {path_name}, в которую он смотрит (она освободится раньше); объявите {name} там же, где {path_name}"))
         } else if type_id == builtins.text_view {
-            tc_error(value, "{name} живёт дольше, чем {path_name}, на которую он смотрит (она освободится раньше); своя копия — {tc_text(11, kc_clone_source(value))}.clone()")
+            tc_error(value, (kc_english() ? "{name} outlives the value {path_name} it borrows. Copy it with {tc_text(11, kc_clone_source(value))}.clone()" : "{name} живёт дольше, чем {path_name}, на которую он смотрит (она освободится раньше); своя копия — {tc_text(11, kc_clone_source(value))}.clone()"))
         } else {
-            tc_error(value, "{name} живёт дольше, чем {path_name}, на которую он смотрит (она освободится раньше); оставьте копию: {tc_text(11, kc_copy_hint(symbol))}")
+            tc_error(value, (kc_english() ? "{name} outlives the value {path_name} it borrows. Keep a copy with {tc_text(11, kc_copy_hint(symbol))}" : "{name} живёт дольше, чем {path_name}, на которую он смотрит (она освободится раньше); оставьте копию: {tc_text(11, kc_copy_hint(symbol))}"))
         }
     }
     for index in 0..kc_vc_read(2, origin, 0) {
@@ -1174,7 +1174,7 @@ fun ce_step(context, position: int) -> bool {
     steps := kc_cv_context(context, 0) + 1
     kc_cv_context_write(context, 0, steps)
     if steps > (kc_cv_context(context, 4) != 0 ? 1000000 : 4096) {
-        ce_error(context, position, "превышен предел 1000000 шагов; проверьте условие цикла")
+        ce_error(context, position, (kc_english() ? "exceeded 1,000,000 evaluation steps. Check the loop condition" : "превышен предел 1000000 шагов; проверьте условие цикла"))
         return false
     }
     return true
@@ -1185,7 +1185,7 @@ fun ce_allocate(context, count, size, position: int) -> int {
     limit := required ? 16777216 : 65536
     memory := kc_cv_context(context, 2)
     if size != 0 && (count < 0 || size < 0 || count > limit / size || memory > limit - count * size) {
-        ce_error(context, position, "превышен предел 16 МиБ памяти вычисления")
+        ce_error(context, position, (kc_english() ? "compile-time evaluation exceeded its 16 MiB memory limit" : "превышен предел 16 МиБ памяти вычисления"))
         return 0
     }
     bytes := count * size
@@ -1217,8 +1217,8 @@ fun ce_value_type(type: int) -> bool {
 fun ce_zero(context, type, position: int) -> CeValue {
     value := CeValue{type: type, text: kc_cv_empty_text()}
     if !ce_value_type(type) {
-        name := type != 0 ? tc_name(type) : "неизвестен"
-        ce_error(context, position, "тип {name} не поддерживается при сборке; нужны числа, bool, enum, строковый вид, фиксированные массивы или структуры из них")
+        name := type != 0 ? tc_name(type) : (kc_english() ? "unknown" : "неизвестен")
+        ce_error(context, position, (kc_english() ? "type {name} is unsupported at compile time. Use numbers, bool, enums, string views, fixed arrays or structs of those types" : "тип {name} не поддерживается при сборке; нужны числа, bool, enum, строковый вид, фиксированные массивы или структуры из них"))
         return value
     }
     if tc_kind(type) == TcTypeKind.Enum && kc_tc_type(type, 30) == 0 && kc_tc_type(type, 34) != 0 {
@@ -1355,13 +1355,13 @@ fun ce_coerce(context: int, value: CeValue, type, position: int, wrap: bool) -> 
                 fits = !(kc_tc_type(source, 7) != 0 && value.integer < 0) && (value.integer as u64) <= high
             }
             if !fits {
-                ce_error(context, position, "целое число вне диапазона преобразования; по кругу — value as T")
+                ce_error(context, position, (kc_english() ? "integer outside the conversion range. Use value as T to wrap" : "целое число вне диапазона преобразования; по кругу — value as T"))
             }
         }
         out.integer = kc_const_width(type, value.integer)
     } else if kind == TcTypeKind.Enum && from == TcTypeKind.Int {
         if tc_enum_checked(type) && !tc_enum_member(type, source, value.integer) {
-            ce_error(context, position, "у enum нет такого значения")
+            ce_error(context, position, (kc_english() ? "no enum variant has this value" : "у enum нет такого значения"))
             return out
         }
         storage := kc_ce_type(type, 2) != 0 ? kc_ce_type(type, 2) : builtins.i32_id
@@ -1506,13 +1506,13 @@ fun ce_binary_values(context, type: int, op: LexKind, position: int, a, b: CeVal
         case LexKind.Slash:
             value.real = a.real / b.real
         default:
-            ce_error(context, position, "эта дробная операция недоступна при сборке")
+            ce_error(context, position, (kc_english() ? "this floating-point operation is unavailable at compile time" : "эта дробная операция недоступна при сборке"))
         }
         value.real = ce_round(value.type, value.real)
         return value
     }
     if !tc_integer(value.type) {
-        ce_error(context, position, "арифметика этого типа недоступна при вычислении константы")
+        ce_error(context, position, (kc_english() ? "arithmetic on this type is unavailable during constant evaluation" : "арифметика этого типа недоступна при вычислении константы"))
         return value
     }
     strict := kc_cv_context(context, 5) != 0 || kc_cv_build_debug()
@@ -1522,30 +1522,30 @@ fun ce_binary_values(context, type: int, op: LexKind, position: int, a, b: CeVal
     switch op {
     case LexKind.Plus:
         if checked && ((b.integer > 0 && a.integer > high - b.integer) || (b.integer < 0 && a.integer < low - b.integer)) {
-            ce_error(context, position, "переполнение сложения; для арифметики по кругу есть +%")
+            ce_error(context, position, (kc_english() ? "addition overflow. Use +% for wrapping addition" : "переполнение сложения; для арифметики по кругу есть +%"))
         }
     case LexKind.Minus:
         if checked && ((b.integer < 0 && a.integer > high + b.integer) || (b.integer > 0 && a.integer < low + b.integer)) {
-            ce_error(context, position, "переполнение вычитания; для арифметики по кругу есть -%")
+            ce_error(context, position, (kc_english() ? "subtraction overflow. Use -% for wrapping subtraction" : "переполнение вычитания; для арифметики по кругу есть -%"))
         }
     case LexKind.Star:
         if checked && a.integer != 0 && b.integer != 0 {
             overflow := a.integer > 0 ? (b.integer > 0 ? a.integer > high / b.integer : b.integer < low / a.integer) : (b.integer > 0 ? a.integer < low / b.integer : a.integer < high / b.integer)
             if overflow {
-                ce_error(context, position, "переполнение умножения; для арифметики по кругу есть *%")
+                ce_error(context, position, (kc_english() ? "multiplication overflow. Use *% for wrapping multiplication" : "переполнение умножения; для арифметики по кругу есть *%"))
             }
         }
     case LexKind.Slash, LexKind.Percent:
         if b.integer == 0 {
-            ce_error(context, position, "деление на ноль")
+            ce_error(context, position, (kc_english() ? "division by zero" : "деление на ноль"))
             return value
         }
         if checked && op == LexKind.Slash && a.integer == low && b.integer == -1 {
-            ce_error(context, position, "переполнение MIN / -1")
+            ce_error(context, position, (kc_english() ? "overflow in MIN / -1" : "переполнение MIN / -1"))
         }
     case LexKind.Shl, LexKind.Shr:
         if strict && (b.integer < 0 || b.integer >= kc_tc_type(value.type, 14)) {
-            ce_error(context, position, "сдвиг вне диапазона ширины целого типа")
+            ce_error(context, position, (kc_english() ? "shift count outside the integer width" : "сдвиг вне диапазона ширины целого типа"))
             return value
         }
     default:
@@ -1553,7 +1553,7 @@ fun ce_binary_values(context, type: int, op: LexKind, position: int, a, b: CeVal
     if result := ce_integer_binary(value.type, op, a.integer, b.integer) {
         value.integer = result
     } else {
-        ce_error(context, position, "операция недоступна при сборке")
+        ce_error(context, position, (kc_english() ? "operation unavailable at compile time" : "операция недоступна при сборке"))
     }
     return value
 }
@@ -1618,7 +1618,7 @@ fun ce_place(context, bindings, expression: int, saved: *CeIndices) -> int {
     if kind == ExprKind.Ident {
         value := ce_local(bindings, kc_tc_expr(expression, 8))
         if value == 0 {
-            ce_error(context, position, "при сборке функция может менять только свои локальные переменные")
+            ce_error(context, position, (kc_english() ? "a compile-time function may only modify its own locals" : "при сборке функция может менять только свои локальные переменные"))
         }
         return value
     }
@@ -1638,12 +1638,12 @@ fun ce_place(context, bindings, expression: int, saved: *CeIndices) -> int {
         }
         value := ce_read(base)
         if index < 0 || (index as u64) >= (value.count as u64) {
-            ce_error(context, position, "индекс {index} вне границ 0..{value.count - 1}")
+            ce_error(context, position, (kc_english() ? "index {index} outside bounds 0..{value.count - 1}" : "индекс {index} вне границ 0..{value.count - 1}"))
             return 0
         }
         return kc_cv_item(value.items, index, value.count)
     }
-    ce_error(context, position, "это место нельзя менять при вычислении константы")
+    ce_error(context, position, (kc_english() ? "cannot modify this location during constant evaluation" : "это место нельзя менять при вычислении константы"))
     return 0
 }
 
@@ -1663,7 +1663,7 @@ fun ce_call(context, bindings, expression: int) -> CeValue {
             return value
         }
         if value.type == builtins.text_view && kc_tc_expr(expression, 12) == 1 && !tc_string(kc_tc_expr(kc_tc_item(0, expression, 0), 2)) {
-            ce_error(context, position, "преобразование массива или указателя в строку требует выполнения программы")
+            ce_error(context, position, (kc_english() ? "converting an array or pointer to a string requires runtime evaluation" : "преобразование массива или указателя в строку требует выполнения программы"))
             return value
         }
         if kc_tc_expr(expression, 12) == 1 {
@@ -1674,7 +1674,7 @@ fun ce_call(context, bindings, expression: int) -> CeValue {
         if integer := ce_integer(expression, 0) {
             value.integer = integer
         } else {
-            ce_error(context, position, "размер или выравнивание этого типа не известны при сборке")
+            ce_error(context, position, (kc_english() ? "size or alignment unknown at compile time" : "размер или выравнивание этого типа не известны при сборке"))
         }
         return value
     }
@@ -1685,13 +1685,13 @@ fun ce_call(context, bindings, expression: int) -> CeValue {
     }
     if call == CallKind.Assert && kc_tc_expr(expression, 12) != 0 {
         if ce_expression(context, bindings, kc_tc_item(0, expression, 0)).integer == 0 {
-            ce_error(context, position, "assert не выполнен при сборке")
+            ce_error(context, position, (kc_english() ? "compile-time assertion failed" : "assert не выполнен при сборке"))
         }
         return value
     }
     procedure := kc_tc_expr(expression, 7)
     if call != CallKind.Proc || procedure == 0 || kc_tc_proc(procedure, 5) != 0 || kc_tc_expr(expression, 37) != kc_tc_proc(procedure, 6) {
-        ce_error(context, position, "нужна чистая функция Kontur; I/O и extern недоступны")
+        ce_error(context, position, (kc_english() ? "expected a pure Kontur function. I/O and extern calls are unavailable" : "нужна чистая функция Kontur; I/O и extern недоступны"))
         return value
     }
     count := kc_tc_proc(procedure, 6)
@@ -1705,7 +1705,7 @@ fun ce_call(context, bindings, expression: int) -> CeValue {
             break
         }
         if index >= kc_tc_expr(expression, 37) || kc_tc_item(1, expression, index) == 0 {
-            ce_error(context, position, "не хватает аргумента функции")
+            ce_error(context, position, (kc_english() ? "missing function argument" : "не хватает аргумента функции"))
             return value
         }
         ce_write(kc_cv_item(arguments, index, count), ce_expression(context, bindings, kc_tc_item(1, expression, index)))
@@ -1717,11 +1717,11 @@ fun ce_call(context, bindings, expression: int) -> CeValue {
     depth := kc_cv_context(context, 1) + 1
     kc_cv_context_write(context, 1, depth)
     if depth > 128 {
-        ce_error(context, position, "превышен предел 128 вложенных вызовов")
+        ce_error(context, position, (kc_english() ? "exceeded the limit of 128 nested calls" : "превышен предел 128 вложенных вызовов"))
         return value
     }
     if !ce_prepare_procedure(procedure) {
-        problem := kc_cv_proc_problem(procedure) != 0 ? ce_pointer_text(kc_cv_proc_problem(procedure)) : "функция не может быть вычислена при сборке"
+        problem := kc_cv_proc_problem(procedure) != 0 ? ce_pointer_text(kc_cv_proc_problem(procedure)) : (kc_english() ? "cannot evaluate this function at compile time" : "функция не может быть вычислена при сборке")
         ce_error(context, position, kc_cv_context(context, 4) != 0 ? "{tc_text(6, procedure)}: {problem}" : problem)
         kc_cv_context_write(context, 1, kc_cv_context(context, 1) - 1)
         return value
@@ -1738,7 +1738,7 @@ fun ce_call(context, bindings, expression: int) -> CeValue {
     kc_cv_context_write(context, 1, kc_cv_context(context, 1) - 1)
     result := kc_tc_proc(procedure, 1)
     if flow.kind != 1 && result != builtins.void_id {
-        ce_error(context, kc_cv_procedure_position(procedure), "функция завершилась без return")
+        ce_error(context, kc_cv_procedure_position(procedure), (kc_english() ? "function ended without return" : "функция завершилась без return"))
     }
     return ce_coerce(context, flow.value, result, position, true)
 }
@@ -1766,7 +1766,7 @@ fun ce_expression(context, bindings, expression: int) -> CeValue {
         return value
     case ExprKind.String:
         if kc_tc_expr(expression, 9) != 0 {
-            ce_error(context, position, "форматирование строки недоступно при сборке")
+            ce_error(context, position, (kc_english() ? "string formatting is unavailable at compile time" : "форматирование строки недоступно при сборке"))
         }
         value.text = kc_cv_expression_text(expression)
         return value
@@ -1793,14 +1793,14 @@ fun ce_expression(context, bindings, expression: int) -> CeValue {
             depth := kc_cv_context(context, 1) + 1
             kc_cv_context_write(context, 1, depth)
             if depth > 128 {
-                ce_error(context, position, "превышен предел вложенных констант")
+                ce_error(context, position, (kc_english() ? "constant nesting limit exceeded" : "превышен предел вложенных констант"))
                 return value
             }
             value = ce_expression(context, bindings, initializer)
             kc_cv_context_write(context, 1, kc_cv_context(context, 1) - 1)
             return value
         }
-        ce_error(context, position, symbol != 0 && TcSymbolKind(kc_tc_symbol(symbol, 0)) == TcSymbolKind.Global ? "чтение изменяемой глобальной переменной запрещено при сборке" : "значение переменной не известно при сборке")
+        ce_error(context, position, symbol != 0 && TcSymbolKind(kc_tc_symbol(symbol, 0)) == TcSymbolKind.Global ? (kc_english() ? "cannot read a mutable global at compile time" : "чтение изменяемой глобальной переменной запрещено при сборке") : (kc_english() ? "variable value unknown at compile time" : "значение переменной не известно при сборке"))
         return value
     case ExprKind.Call:
         return ce_call(context, bindings, expression)
@@ -1826,12 +1826,12 @@ fun ce_expression(context, bindings, expression: int) -> CeValue {
             else {
                 minimum := -ce_signed_high(kc_tc_type(value.type, 14)) - 1
                 if (kc_cv_context(context, 5) != 0 || kc_cv_build_debug()) && kc_tc_type(value.type, 7) != 0 && value.integer == minimum && tc_expr_kind(left) != ExprKind.Integer {
-                    ce_error(context, position, "переполнение унарного минуса")
+                    ce_error(context, position, (kc_english() ? "unary negation overflow" : "переполнение унарного минуса"))
                 }
                 value.integer = kc_const_width(value.type, (u64(0) -% (value.integer as u64)) as int)
             }
         } else if op != LexKind.Plus {
-            ce_error(context, position, "адреса и указатели недоступны при сборке")
+            ce_error(context, position, (kc_english() ? "addresses and pointers are unavailable at compile time" : "адреса и указатели недоступны при сборке"))
         }
         return value
     case ExprKind.Binary:
@@ -1879,7 +1879,7 @@ fun ce_expression(context, bindings, expression: int) -> CeValue {
                 }
             }
             if field >= value.count {
-                ce_error(context, position, "слишком много элементов постоянного значения")
+                ce_error(context, position, (kc_english() ? "too many elements in constant value" : "слишком много элементов постоянного значения"))
                 return value
             }
             item := ce_expression(context, bindings, argument)
@@ -1904,7 +1904,7 @@ fun ce_expression(context, bindings, expression: int) -> CeValue {
             value.integer = base.type != 0 && tc_string(base.type) ? ce_text_length(base.text) : base.count
             return value
         }
-        ce_error(context, position, "это поле недоступно при вычислении константы")
+        ce_error(context, position, (kc_english() ? "field unavailable during constant evaluation" : "это поле недоступно при вычислении константы"))
         return value
     case ExprKind.Index:
         base := ce_expression(context, bindings, left)
@@ -1914,7 +1914,7 @@ fun ce_expression(context, bindings, expression: int) -> CeValue {
         }
         count := tc_string(base.type) ? ce_text_length(base.text) : base.count
         if index.integer < 0 || (index.integer as u64) >= (count as u64) {
-            ce_error(context, position, "индекс {index.integer} вне границ 0..{count - 1}")
+            ce_error(context, position, (kc_english() ? "index {index.integer} outside bounds 0..{count - 1}" : "индекс {index.integer} вне границ 0..{count - 1}"))
             return value
         }
         if tc_string(base.type) {
@@ -1923,7 +1923,7 @@ fun ce_expression(context, bindings, expression: int) -> CeValue {
         }
         return ce_read(kc_cv_item(base.items, index.integer, base.count))
     default:
-        ce_error(context, position, "эта конструкция не поддерживается при вычислении константы")
+        ce_error(context, position, (kc_english() ? "unsupported construct during constant evaluation" : "эта конструкция не поддерживается при вычислении константы"))
         return value
     }
 }
@@ -2170,7 +2170,7 @@ fun ce_statement(context, bindings, statement: int) -> CeFlow {
         flow.target = kc_cv_statement(statement, 4)
         return flow
     default:
-        ce_error(context, position, "эта инструкция недоступна при сборке")
+        ce_error(context, position, (kc_english() ? "statement unavailable at compile time" : "эта инструкция недоступна при сборке"))
         return flow
     }
 }
@@ -2199,7 +2199,7 @@ fun ce_validate_expression(procedure, expression: int) -> bool {
     position := kc_cv_expression_position(expression)
     valid := true
     if type != 0 && !ce_value_type(type) && kind != ExprKind.Range {
-        return ce_invalid(procedure, position, "значения должны быть числами, bool, enum, строковыми видами, фиксированными массивами или структурами из них")
+        return ce_invalid(procedure, position, (kc_english() ? "expected numbers, bool, enums, string views, fixed arrays or structs of those types" : "значения должны быть числами, bool, enum, строковыми видами, фиксированными массивами или структурами из них"))
     }
     switch kind {
     case ExprKind.Switch:
@@ -2207,11 +2207,11 @@ fun ce_validate_expression(procedure, expression: int) -> bool {
     case ExprKind.Integer, ExprKind.Float, ExprKind.Boolean:
         return true
     case ExprKind.String:
-        return kc_tc_expr(expression, 9) == 0 || ce_invalid(procedure, position, "форматирование строк недоступно")
+        return kc_tc_expr(expression, 9) == 0 || ce_invalid(procedure, position, (kc_english() ? "string formatting unavailable" : "форматирование строк недоступно"))
     case ExprKind.Ident:
         symbol := kc_tc_expr(expression, 8)
         if symbol != 0 && TcSymbolKind(kc_tc_symbol(symbol, 0)) == TcSymbolKind.Global {
-            return ce_invalid(procedure, position, "чтение или изменение глобальной переменной запрещено")
+            return ce_invalid(procedure, position, (kc_english() ? "cannot read or write a global variable" : "чтение или изменение глобальной переменной запрещено"))
         }
         if procedure == 0 && kc_tc_expr(expression, 15) < 0 && (symbol == 0 || TcSymbolKind(kc_tc_symbol(symbol, 0)) != TcSymbolKind.Constant) {
             return false
@@ -2219,14 +2219,14 @@ fun ce_validate_expression(procedure, expression: int) -> bool {
         return true
     case ExprKind.Unary:
         if LexKind(kc_tc_expr(expression, 1)) == LexKind.Amp {
-            return ce_invalid(procedure, position, "адреса и изменяемые заимствования недоступны")
+            return ce_invalid(procedure, position, (kc_english() ? "addresses and mutable borrows are unavailable" : "адреса и изменяемые заимствования недоступны"))
         }
     case ExprKind.Call:
         call := tc_call_kind(expression)
         if call == CallKind.Proc {
             callee := kc_tc_expr(expression, 7)
             if callee == 0 || kc_tc_proc(callee, 5) != 0 {
-                return ce_invalid(procedure, position, "вызов extern недоступен")
+                return ce_invalid(procedure, position, (kc_english() ? "extern calls are unavailable" : "вызов extern недоступен"))
             }
             for index in 0..kc_tc_expr(expression, 37) {
                 valid = ce_validate_expression(procedure, kc_tc_item(1, expression, index)) && valid
@@ -2237,10 +2237,10 @@ fun ce_validate_expression(procedure, expression: int) -> bool {
             return true
         }
         if call == CallKind.Convert && type == builtins.text_view && kc_tc_expr(expression, 12) == 1 && !tc_string(kc_tc_expr(kc_tc_item(0, expression, 0), 2)) {
-            return ce_invalid(procedure, position, "преобразование массива или указателя в строку требует выполнения программы")
+            return ce_invalid(procedure, position, (kc_english() ? "converting an array or pointer to a string requires runtime evaluation" : "преобразование массива или указателя в строку требует выполнения программы"))
         }
         if call != CallKind.Convert && call != CallKind.Len && call != CallKind.TypeIs && call != CallKind.Assert {
-            return ce_invalid(procedure, position, "эта встроенная операция недоступна; I/O, выделение памяти и внешние вызовы запрещены")
+            return ce_invalid(procedure, position, (kc_english() ? "unsupported built-in operation. I/O, allocation and external calls are forbidden" : "эта встроенная операция недоступна; I/O, выделение памяти и внешние вызовы запрещены"))
         }
         for index in 0..kc_tc_expr(expression, 12) {
             valid = ce_validate_expression(procedure, kc_tc_item(0, expression, index)) && valid
@@ -2253,11 +2253,11 @@ fun ce_validate_expression(procedure, expression: int) -> bool {
     case ExprKind.Index:
         right := kc_tc_expr(expression, 4)
         if right != 0 && tc_expr_kind(right) == ExprKind.Range {
-            return ce_invalid(procedure, position, "срезы недоступны: используйте индексы фиксированного массива")
+            return ce_invalid(procedure, position, (kc_english() ? "slices unavailable. Index a fixed array instead" : "срезы недоступны: используйте индексы фиксированного массива"))
         }
     case ExprKind.Binary, ExprKind.Conditional, ExprKind.Cast, ExprKind.Literal, ExprKind.Range:
     default:
-        return ce_invalid(procedure, position, "эта конструкция недоступна при вычислении констант")
+        return ce_invalid(procedure, position, (kc_english() ? "construct unavailable during constant evaluation" : "эта конструкция недоступна при вычислении констант"))
     }
     valid = ce_validate_expression(procedure, kc_tc_expr(expression, 3)) && valid
     valid = ce_validate_expression(procedure, kc_tc_expr(expression, 4)) && valid
@@ -2274,7 +2274,7 @@ fun ce_validate_statement(procedure, statement: int) -> bool {
     }
     position := kc_cv_statement_position(statement)
     if kc_task_statement(statement, 9) != 0 || kc_cv_statement(statement, 10) != 0 || kc_cv_statement(statement, 11) != 0 || kc_task_statement(statement, 5) != 0 {
-        return ce_invalid(procedure, position, "parallel, unsafe, lock и арены недоступны")
+        return ce_invalid(procedure, position, (kc_english() ? "parallel, unsafe, lock and arenas are unavailable" : "parallel, unsafe, lock и арены недоступны"))
     }
     valid := true
     expression := kc_task_statement(statement, 1)
@@ -2286,7 +2286,7 @@ fun ce_validate_statement(procedure, statement: int) -> bool {
         return valid
     case StmtKind.If:
         if kc_cv_statement(statement, 6) != 0 {
-            return ce_invalid(procedure, position, "if с извлечением значения недоступен")
+            return ce_invalid(procedure, position, (kc_english() ? "if with a value binding is unavailable" : "if с извлечением значения недоступен"))
         }
         valid = ce_validate_expression(procedure, expression)
         condition := kc_cv_statement(statement, 5)
@@ -2297,7 +2297,7 @@ fun ce_validate_statement(procedure, statement: int) -> bool {
     case StmtKind.Range:
         iterator := kc_task_statement(statement, 7)
         if kc_cv_statement(statement, 7) != 0 || kc_cv_statement(statement, 8) != 0 || iterator == 0 || (tc_expr_kind(iterator) != ExprKind.Range && (kc_tc_expr(iterator, 2) == 0 || tc_kind(kc_tc_expr(iterator, 2)) != TcTypeKind.Array)) {
-            return ce_invalid(procedure, position, "цикл — по целому диапазону или фиксированному массиву, без &")
+            return ce_invalid(procedure, position, (kc_english() ? "iterate over an integer range or a fixed array without &" : "цикл — по целому диапазону или фиксированному массиву, без &"))
         }
         valid = ce_validate_expression(procedure, iterator)
         return ce_validate_statement(procedure, kc_task_statement(statement, 8)) && valid
@@ -2306,7 +2306,7 @@ fun ce_validate_statement(procedure, statement: int) -> bool {
         return ce_validate_statement(procedure, kc_task_statement(statement, 8)) && valid
     case StmtKind.Switch:
         if kc_cv_statement(statement, 6) != 0 || kc_cv_statement(statement, 13) != 0 || kc_cv_statement(statement, 14) != 0 {
-            return ce_invalid(procedure, position, "switch поддерживает только числа, bool, enum и строки")
+            return ce_invalid(procedure, position, (kc_english() ? "switch supports only numbers, bool, enums and strings" : "switch поддерживает только числа, bool, enum и строки"))
         }
         valid = ce_validate_expression(procedure, expression)
         for index in 0..kc_task_statement(statement, 6) {
@@ -2322,7 +2322,7 @@ fun ce_validate_statement(procedure, statement: int) -> bool {
     case StmtKind.Variable:
         for index in 0..kc_task_statement(statement, 3) {
             if !ce_value_type(kc_tc_symbol(kc_task_item(13, statement, index), 1)) {
-                valid = ce_invalid(procedure, position, "локальный тип не поддерживается при вычислении констант") && valid
+                valid = ce_invalid(procedure, position, (kc_english() ? "local type unsupported during constant evaluation" : "локальный тип не поддерживается при вычислении констант")) && valid
             }
         }
     case StmtKind.Assign:
@@ -2339,7 +2339,7 @@ fun ce_validate_statement(procedure, statement: int) -> bool {
     case StmtKind.Break, StmtKind.Continue:
         return true
     default:
-        return ce_invalid(procedure, position, "defer, select и другие действия недоступны")
+        return ce_invalid(procedure, position, (kc_english() ? "defer, select and other effects are unavailable" : "defer, select и другие действия недоступны"))
     }
     for index in 0..kc_task_statement(statement, 2) {
         valid = ce_validate_expression(procedure, kc_task_item(1, statement, index)) && valid
@@ -2350,15 +2350,15 @@ fun ce_validate_statement(procedure, statement: int) -> bool {
 fun ce_validate_procedure(procedure: int) -> bool {
     position := kc_cv_procedure_position(procedure)
     if kc_tc_proc(procedure, 5) != 0 || kc_task_procedure(procedure, 0) == 0 {
-        return ce_invalid(procedure, position, "нужно тело процедуры Kontur, extern запрещён")
+        return ce_invalid(procedure, position, (kc_english() ? "expected a Kontur function body. Extern declarations are forbidden" : "нужно тело процедуры Kontur, extern запрещён"))
     }
     valid := true
     if !ce_value_type(kc_tc_proc(procedure, 1)) {
-        valid = ce_invalid(procedure, position, "тип результата не поддерживается при вычислении констант")
+        valid = ce_invalid(procedure, position, (kc_english() ? "return type unsupported during constant evaluation" : "тип результата не поддерживается при вычислении констант"))
     }
     for index in 0..kc_tc_proc(procedure, 6) {
         if ParameterMode(kc_tc_parameter(procedure, index, 1)) == ParameterMode.Mutate || kc_tc_parameter(procedure, index, 2) != 0 || !ce_value_type(kc_tc_parameter(procedure, index, 0)) {
-            valid = ce_invalid(procedure, kc_cv_parameter_position(procedure, index), "параметр — поддерживаемое значение или view, без & и ..") && valid
+            valid = ce_invalid(procedure, kc_cv_parameter_position(procedure, index), (kc_english() ? "expected a supported value or view parameter without & or .." : "параметр — поддерживаемое значение или view, без & и ..")) && valid
         }
     }
     valid = ce_validate_statement(procedure, kc_task_procedure(procedure, 0)) && valid

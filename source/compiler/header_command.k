@@ -63,7 +63,7 @@ when build.os != "web" {
     fun header_run(text: &string, definitions: bool) -> HeaderTranslation {
         dir := kc_cli_workdir(kc_cli_tmp())
         if dir == 0 {
-            return HeaderTranslation{problem: tc_native_text("не создать временный каталог C")}
+            return HeaderTranslation{problem: tc_native_text((kc_english() ? "cannot create a temporary directory for C" : "не создать временный каталог C"))}
         }
         defer kc_cli_rmdir(dir)
         input := package_child(dir, "input.c")
@@ -71,7 +71,7 @@ when build.os != "web" {
         probe.push(text)
         if !cli_save(input, &probe) {
             kc_sh_fs(11, input, 0)
-            return HeaderTranslation{problem: tc_native_text("не записывается временный файл C")}
+            return HeaderTranslation{problem: tc_native_text((kc_english() ? "cannot write the temporary C file" : "не записывается временный файл C"))}
         }
         cmd := kc_native_words(cc_driver())
         defer kc_cli_release(cmd)
@@ -107,7 +107,7 @@ when build.os != "web" {
             }
         }
         if problem == 0 {
-            problem = tc_native_text("препроцессор C завершился с кодом {kc_cli_result(result, 0)}")
+            problem = tc_native_text((kc_english() ? "C preprocessor exited with code {kc_cli_result(result, 0)}" : "препроцессор C завершился с кодом {kc_cli_result(result, 0)}"))
         }
         return HeaderTranslation{problem: problem}
     }
@@ -115,7 +115,7 @@ when build.os != "web" {
 
 fun cb_preprocess(text: &string, definitions: bool) -> HeaderTranslation {
     when build.os == "web" {
-        return HeaderTranslation{problem: tc_native_text("импорт заголовков C требует нативного компилятора")}
+        return HeaderTranslation{problem: tc_native_text((kc_english() ? "importing C headers requires a native compiler" : "импорт заголовков C требует нативного компилятора"))}
     } else {
         return header_run(text, definitions)
     }

@@ -135,7 +135,7 @@ struct Expression {
 
 @safe extern fun kc_advance() -> int
 
-@safe extern fun kc_syntax_error(token, message: int)
+@safe extern fun kc_syntax_error(token, message: int, suppress_followups: bool)
 
 @safe extern fun kc_ast_expr(kind, token, left, right, condition, type_id, block: int) -> int
 
@@ -217,7 +217,7 @@ fun record(e: Expression) -> int {
     if e.kind == ExprKind.Unary && LexKind(kc_token_kind(e.token)) == LexKind.Amp {
         place := kc_expr_node(e.left)
         if kc_tc_expr(place, 65) != 0 || (tc_expr_kind(place) == ExprKind.Unary && LexKind(kc_tc_expr(place, 1)) == LexKind.Amp) {
-            syntax_error(e.token, "укажите один режим доступа: &x или *x")
+            syntax_error(e.token, (kc_english() ? "choose one access mode, &x or *x" : "укажите один режим доступа: &x или *x"))
         }
         kc_expr_loan(e.left, true)
         return e.left
@@ -253,8 +253,8 @@ fun word_is(token: int, word: &string) -> bool {
     }
 }
 
-fun syntax_error(token: int, message: &string) {
-    kc_syntax_error(token, tc_native_text(message))
+fun syntax_error(token: int, message: &string, suppress_followups: bool = false) {
+    kc_syntax_error(token, tc_native_text(message), suppress_followups)
 }
 
 fun kc_skip_lines() {
@@ -266,19 +266,19 @@ fun kc_skip_lines() {
 fun token_description(token: int) -> string {
     part switch LexKind(kc_token_kind(token)) {
     case LexKind.EOF:
-        return "конец файла"
+        return (kc_english() ? "end of file" : "конец файла").clone()
     case LexKind.Semi:
-        return word_is(token, "\n") ? "конец строки" : "«;»"
+        return word_is(token, "\n") ? (kc_english() ? "end of line" : "конец строки") : "«;»"
     case LexKind.String:
-        return "строка"
+        return (kc_english() ? "a string" : "строка").clone()
     case LexKind.Tag:
-        return "тег в \x60…\x60"
+        return (kc_english() ? "a tag in \x60…\x60" : "тег в \x60…\x60").clone()
     }
     return token_spelling(token)
 }
 
 fun keyword_problem(token: int) {
-    syntax_error(token, "{token_spelling(token)} — ключевое слово, выберите другое имя")
+    syntax_error(token, (kc_english() ? "{token_spelling(token)} is a keyword. Choose another name" : "{token_spelling(token)} — ключевое слово, выберите другое имя"))
 }
 
 fun open_interpolation(text: &string) -> bool {
@@ -313,7 +313,7 @@ fun ternary_hint(at: int) -> bool {
             depth -= 1
             if depth == 0 {
                 if LexKind(kc_token_kind(i - 1)) == LexKind.Question {
-                    syntax_error(i - 1, "перед тернарным «?» нужен пробел. Пишите «условие ? (а) : б»")
+                    syntax_error(i - 1, (kc_english() ? "add a space before the ternary '?', as in condition ? (a) : b" : "перед тернарным «?» нужен пробел. Пишите «условие ? (а) : б»"))
                     return true
                 }
                 return false
@@ -336,11 +336,11 @@ fun syntax_expected(kind: LexKind, what: &string) -> int {
         hint: string
         for back in 1..4 {
             if at >= back && peek(-back) == LexKind.String && open_interpolation(token_spelling(at - back)) {
-                hint = " (внутри {{…}} в строке кавычки нельзя: строка кончилась на них; вынесите значение в переменную)"
+                hint = (kc_english() ? " (quotes inside {{…}} end the string. Move the value to a variable)" : " (внутри {{…}} в строке кавычки нельзя: строка кончилась на них; вынесите значение в переменную)").clone()
                 break
             }
         }
-        syntax_error(at, "ожидалось {what}, а здесь {token_description(at)}{hint}")
+        syntax_error(at, (kc_english() ? "expected {what}, found {token_description(at)}{hint}" : "ожидалось {what}, а здесь {token_description(at)}{hint}"), true)
     }
     if actual != LexKind.EOF {
         _ = kc_advance()
@@ -386,7 +386,7 @@ fun parse_unary() -> int {
     for {
         kind := peek()
         if kind == LexKind.KwTry {
-            syntax_error(kc_advance(), "try больше нет: value := f()?; результат процедуры — T or E")
+            syntax_error(kc_advance(), (kc_english() ? "try was removed. Use value := f()? in a function returning T or E" : "try больше нет: value := f()?; результат процедуры — T or E"))
         } else if unary(kind) {
             ops.push(kc_advance())
         } else {
@@ -411,7 +411,7 @@ fun type_test(token, expr: int) -> int {
     if type_start(kind) {
         target = type_atom(false)
     } else {
-        syntax_error(kc_cursor(), "после is нужен тип: value is int или value is list[int]")
+        syntax_error(kc_cursor(), (kc_english() ? "expected a type after is, as in value is int or value is list[int]" : "после is нужен тип: value is int или value is list[int]"))
         target = kc_new_syntax_type(tc_native_text("int"), kc_cursor(), 0, 0, false)
         if kind != LexKind.EOF && kind != LexKind.Semi && kind != LexKind.RBrace &&
         kind != LexKind.RParen && kind != LexKind.RBracket {
@@ -461,11 +461,11 @@ fun parse_conditional() -> int {
     }
     token := kc_advance()
     if expression_end(peek()) {
-        syntax_error(token, "после «?» ожидается выражение в «условие ? а : б». Для передачи ошибки или none пишите «f()?» без пробела")
+        syntax_error(token, (kc_english() ? "expected an expression after '?' in condition ? a : b. To propagate an error or none, use f()? without a space" : "после «?» ожидается выражение в «условие ? а : б». Для передачи ошибки или none пишите «f()?» без пробела"))
         return value
     }
     yes := parse_conditional()
-    _ = expect(LexKind.Colon, "«:» в «условие ? а : б»")
+    _ = expect(LexKind.Colon, (kc_english() ? "':' in condition ? a : b" : "«:» в «условие ? а : б»"))
     no := parse_conditional()
     return finish(Expression{kind: ExprKind.Conditional, token: token, left: yes, right: no, condition: value})
 }
@@ -536,7 +536,7 @@ fun parse_expression() -> int {
     }
     value := parse_conditional()
     if peek() == LexKind.KwCatch {
-        syntax_error(kc_advance(), "catch больше нет: switch value in f() {{ case ok: ... case fail: ... }}")
+        syntax_error(kc_advance(), (kc_english() ? "catch was removed. Use switch value in f() {{ case ok: ... case fail: ... }}" : "catch больше нет: switch value in f() {{ case ok: ... case fail: ... }}"))
         _ = consume(LexKind.Ident)
         if peek() == LexKind.LBrace {
             _ = parse_block()
@@ -560,7 +560,7 @@ fun parse_expression() -> int {
         kc_append_child(block, leave)
         if returns {
             if expression_end(peek()) {
-                syntax_error(token, "or return без значения удалён: используйте value?; свой результат — value or return значение")
+                syntax_error(token, (kc_english() ? "bare or return was removed. Use value? to propagate or value or return replacement" : "or return без значения удалён: используйте value?; свой результат — value or return значение"))
             } else {
                 kc_stmt_result(leave, parse_expression())
                 for consume(LexKind.Comma) {
@@ -590,7 +590,7 @@ fun syntax_report(site: SyntaxSite, id: int, message: &string) {
 
 fun syntax_task(call, value: int, name: &string) -> bool {
     if tc_expr_kind(kc_expr_node(value)) != ExprKind.Call {
-        syntax_report(SyntaxSite.Expression, value, "{name} f(x): после {name} — вызов процедуры")
+        syntax_report(SyntaxSite.Expression, value, (kc_english() ? "{name} f(x): expected a call after {name}" : "{name} f(x): после {name} — вызов процедуры"))
         return false
     }
     kc_task_arguments(call, value)
@@ -602,7 +602,7 @@ export fun kc_parse_embedded() -> int {
     for consume(LexKind.Semi) {
     }
     if peek() != LexKind.EOF {
-        syntax_error(kc_cursor(), "в {{...}} — одно выражение")
+        syntax_error(kc_cursor(), (kc_english() ? "expected one expression inside {{...}}" : "в {{...}} — одно выражение"))
     }
     return value
 }
@@ -684,7 +684,7 @@ fun parse_literal(target, type_id: int) -> int {
 
 fun parse_field(left: int, optional: bool) -> int {
     _ = kc_advance()
-    name := peek() == LexKind.KwSelect ? kc_advance() : expect(LexKind.Ident, "имя поля")
+    name := peek() == LexKind.KwSelect ? kc_advance() : expect(LexKind.Ident, (kc_english() ? "a field name" : "имя поля"))
     if !optional && syntax_qualify(left, name) {
         return left
     }
@@ -740,7 +740,7 @@ fun parse_postfix() -> int {
                     break
                 }
                 if value_token(peek(1)) {
-                    syntax_error(kc_cursor(), "тернарное выражение пишется с пробелом перед ?: условие ? а : б; передача ошибки — value?")
+                    syntax_error(kc_cursor(), (kc_english() ? "add a space before '?' in condition ? a : b. Use value? to propagate an error" : "тернарное выражение пишется с пробелом перед ?: условие ? а : б; передача ошибки — value?"))
                     break
                 }
                 token := kc_advance()
@@ -786,11 +786,11 @@ fun parse_postfix() -> int {
 
 fun syntax_anonymous(id: int) -> int {
     if kc_generic_count(id) != 0 {
-        syntax_report(SyntaxSite.Procedure, id, "fun[T](...) {{ }} без имени не бывает: обобщённой нужно имя")
+        syntax_report(SyntaxSite.Procedure, id, (kc_english() ? "generic functions need a name before [T]" : "fun[T](...) {{ }} без имени не бывает: обобщённой нужно имя"))
     }
     can_register := kc_parser_state(3) != 0
     if !can_register {
-        syntax_report(SyntaxSite.Procedure, id, "fun(...) {{ }} здесь нельзя: вынесите в переменную")
+        syntax_report(SyntaxSite.Procedure, id, (kc_english() ? "assign fun(...) {{ }} to a variable first" : "fun(...) {{ }} здесь нельзя: вынесите в переменную"))
     }
     return kc_anonymous(id, int(ExprKind.Procedure), can_register)
 }
@@ -875,13 +875,13 @@ fun typed_constructor(token: int) -> int {
         what = "«(»: ptr[T](p)"
     } else if word_is(token, "chan") {
         callee = syntax_task_target(token, "#channel")
-        what = "«(»: chan[T](сколько места)"
+        what = (kc_english() ? "'(' in chan[T](capacity)" : "«(»: chan[T](сколько места)").clone()
     } else {
         callee = syntax_task_target(token)
         if word_is(token, "mutex") {
-            what = "«(»: mutex[T](значение)"
+            what = (kc_english() ? "'(' in mutex[T](value)" : "«(»: mutex[T](значение)").clone()
         } else if word_is(token, "shared") {
-            what = "«(»: shared[T](значение)"
+            what = (kc_english() ? "'(' in shared[T](value)" : "«(»: shared[T](значение)").clone()
         } else {
             what = "«(»: atomic[int](0)"
         }
@@ -978,7 +978,7 @@ fun parse_primary() -> int {
     case LexKind.KwNone:
         return record(Expression{kind: ExprKind.None, token: kc_advance()})
     case LexKind.KwNil:
-        syntax_error(token, "nil удалён: успех — ok значение, ошибка — fail ошибка, отсутствие значения — none у T?")
+        syntax_error(token, (kc_english() ? "nil was removed. Use ok value for success, fail error for failure, or none for an empty T?" : "nil удалён: успех — ok значение, ошибка — fail ошибка, отсутствие значения — none у T?"))
         return record(Expression{kind: ExprKind.Nil, token: kc_advance()})
     case LexKind.LParen:
         _ = kc_advance()
@@ -999,9 +999,9 @@ fun parse_primary() -> int {
         return parse_literal(0, 0)
     default:
         if kind == LexKind.LBracket {
-            syntax_error(token, "ожидалось выражение, а здесь [: список пишется в {{ }}, с типом — xs: list[int] = {{1, 2, 3}}")
+            syntax_error(token, (kc_english() ? "expected an expression, found [. Write a list with braces, as in xs: list[int] = {{1, 2, 3}}" : "ожидалось выражение, а здесь [: список пишется в {{ }}, с типом — xs: list[int] = {{1, 2, 3}}"), true)
         } else {
-            syntax_error(token, "ожидалось выражение, а здесь {token_description(token)}")
+            syntax_error(token, (kc_english() ? "expected an expression, found {token_description(token)}" : "ожидалось выражение, а здесь {token_description(token)}"), true)
         }
         if kind != LexKind.EOF && kind != LexKind.Semi && kind != LexKind.RBrace {
             _ = kc_advance()

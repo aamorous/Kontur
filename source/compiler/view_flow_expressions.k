@@ -118,7 +118,7 @@ fun vf_local_origin(context: *VrBody, root, identifier: int) -> VrOrigin {
         value := source.expression
         if value == 0 {
             name := tc_text(0, frame.identifier)
-            vf_join(*result, vf_own("{name} — своя строка процедуры", kc_sc_position(0, frame.identifier)))
+            vf_join(*result, vf_own((kc_english() ? "{name} is a string owned by the function" : "{name} — своя строка процедуры"), kc_sc_position(0, frame.identifier)))
             frame.next = count
             continue
         }
@@ -161,14 +161,14 @@ fun vf_expression(context: *VrBody, expression: int) -> VrOrigin {
         text := tc_text(2, expression)
         for byte in &text {
             if byte == 123 {
-                return vf_own("строка с {{x} — новая", position)
+                return vf_own((kc_english() ? "an interpolated string is a new value" : "строка с {{x} — новая"), position)
             }
         }
         return result
     case ExprKind.None:
         return result
     case ExprKind.Literal:
-        return kc_tc_expr(expression, 12) == 0 && kc_vf_expr(expression, 0) == 0 ? result : vf_own("новый список", position)
+        return kc_tc_expr(expression, 12) == 0 && kc_vf_expr(expression, 0) == 0 ? result : vf_own((kc_english() ? "a new list" : "новый список"), position)
     case ExprKind.Ident:
         name := tc_text(0, expression)
         qualified := tc_text(1, expression)
@@ -194,13 +194,13 @@ fun vf_expression(context: *VrBody, expression: int) -> VrOrigin {
                 type_id = vf_named_type(*context, kc_vf_param(procedure, index, 0))
             }
             if kc_tc_parameter(procedure, index, 1) == 2 && !kc_contains_view(type_id) {
-                return vf_own("{name} передан по значению: он освободится при выходе", position)
+                return vf_own((kc_english() ? "{name} was passed by value and is released on return" : "{name} передан по значению: он освободится при выходе"), position)
             }
             parameter := VrOrigin{kind: 2, bits: u64(1) << u64(index)}
             parameter.paths.push(tc_native_text("{index}:"))
             return parameter
         }
-        return vf_own("{name} — не параметр", position)
+        return vf_own((kc_english() ? "{name} is not a parameter" : "{name} — не параметр"), position)
     case ExprKind.Index, ExprKind.Field, ExprKind.OptionalField:
         origin := vf_expression(*context, left)
         if (origin.kind & 4) != 0 {
@@ -227,17 +227,17 @@ fun vf_expression(context: *VrBody, expression: int) -> VrOrigin {
     case ExprKind.Catch, ExprKind.Unbox:
         return vf_expression(*context, left)
     case ExprKind.Unary:
-        return LexKind(kc_tc_expr(expression, 1)) == LexKind.Amp ? vf_expression(*context, left) : vf_own("новая строка", position)
+        return LexKind(kc_tc_expr(expression, 1)) == LexKind.Amp ? vf_expression(*context, left) : vf_own((kc_english() ? "a new string" : "новая строка"), position)
     case ExprKind.Call:
         if vf_result_constructor(*context, expression) {
             return vf_expression_part(*context, expression, -1)
         }
         if left != 0 && tc_expr_kind(left) == ExprKind.Field && tc_text(0, left) == "clone" && kc_tc_expr(expression, 12) == 0 {
-            return vf_own("копия (.clone())", position)
+            return vf_own((kc_english() ? "a copy (.clone())" : "копия (.clone())"), position)
         }
         return vf_call_part(*context, expression, -1)
     default:
-        return vf_own("новая строка", position)
+        return vf_own((kc_english() ? "a new string" : "новая строка"), position)
     }
 }
 

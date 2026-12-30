@@ -39,25 +39,25 @@ when build.os != "web" {
 
     fun web_asset_add(tx: *WebAssets, command: int, name: &string, depth: int) {
         if depth > 64 {
-            cli_fatal("assets: слишком много вложенных папок: {name}")
+            cli_fatal((kc_english() ? "assets: directory nesting too deep: {name}" : "assets: слишком много вложенных папок: {name}"))
         }
         if !web_asset_relative(name) {
-            cli_fatal("assets: нужен относительный путь внутри проекта без ..: {name}")
+            cli_fatal((kc_english() ? "assets: expected a relative path within the project without .., got {name}" : "assets: нужен относительный путь внутри проекта без ..: {name}"))
         }
         path := kc_web_path(package_child(tx.root, name))
         if path == 0 {
-            cli_fatal("assets: файл или папка не найдены: {name}")
+            cli_fatal((kc_english() ? "assets: file or directory not found: {name}" : "assets: файл или папка не найдены: {name}"))
         }
         canonical := tr_text(path)
         if !sh_starts(&canonical, tx.prefix) {
-            cli_fatal("assets: файл выходит за папку проекта: {name}")
+            cli_fatal((kc_english() ? "assets: file outside the project directory: {name}" : "assets: файл выходит за папку проекта: {name}"))
         }
         if kc_path_kind(path) == 1 {
             if tx.files.has(name) {
                 return
             }
             if tx.files.len >= 100000 {
-                cli_fatal("assets: слишком много файлов: {name}")
+                cli_fatal((kc_english() ? "assets: too many files: {name}" : "assets: слишком много файлов: {name}"))
             }
             tx.files[name.clone()] = true
             cli_word(command, tx.embed ? "--embed-file" : "--preload-file")
@@ -68,7 +68,7 @@ when build.os != "web" {
             return
         }
         if kc_path_kind(path) != 2 {
-            cli_fatal("assets: файл или папка не найдены: {name}")
+            cli_fatal((kc_english() ? "assets: file or directory not found: {name}" : "assets: файл или папка не найдены: {name}"))
         }
         if tx.folders.has(&canonical) {
             return
@@ -76,7 +76,7 @@ when build.os != "web" {
         tx.folders[canonical] = true
         items := kc_directory(path)
         if items == 0 {
-            cli_fatal("assets: папка не читается: {name}")
+            cli_fatal((kc_english() ? "assets: cannot read directory {name}" : "assets: папка не читается: {name}"))
         }
         defer kc_directory_close(items)
         for i in 0..kc_directory_length(items) {
@@ -109,7 +109,7 @@ when build.os != "web" {
         }
         root := kc_web_path(web_asset_root(count != 0))
         if root == 0 {
-            cli_fatal("assets: не найдена папка проекта")
+            cli_fatal((kc_english() ? "assets: project directory not found" : "assets: не найдена папка проекта"))
         }
         tx := WebAssets{root: root, prefix: tr_text(root), embed: mode == "embed"}
         if !path_suffix(&tx.prefix, "/") {
@@ -163,7 +163,7 @@ when build.os != "web" {
             }
             page = tc_native_text("{name[..name.len - 3]}.html")
             if web_custom_page(page, &marker) {
-                cli_fatal("web: {tr_text(page)} занят своей страницей, выберите другой -o")
+                cli_fatal((kc_english() ? "web: {tr_text(page)} is already used by a custom page. Choose a different -o" : "web: {tr_text(page)} занят своей страницей, выберите другой -o"))
             }
         }
         return tr_text(page)

@@ -83,7 +83,7 @@ when build.os != "web" {
         defer kc_cp_release(output)
         count := migration_changes(output, file.node, file.owner, mode.edits, mode.check)
         if count < 0 {
-            migration_error(*mode, "не удалось сопоставить позиции в {tr_text(path)}")
+            migration_error(*mode, (kc_english() ? "cannot match positions in {tr_text(path)}" : "не удалось сопоставить позиции в {tr_text(path)}"))
             return
         }
         if count == 0 {
@@ -92,12 +92,12 @@ when build.os != "web" {
         mode.changed = true
         if mode.edits {
             if !kc_cli_send(output, false) {
-                migration_error(*mode, "не удалось вывести изменения для {tr_text(path)}")
+                migration_error(*mode, (kc_english() ? "cannot report edits for {tr_text(path)}" : "не удалось вывести изменения для {tr_text(path)}"))
             }
             return
         }
         if !mode.check && !kc_fmt_save(path, kc_source_info(file.node, 1), kc_ir_buffer_text(output)) {
-            migration_error(*mode, "не удалось обновить {tr_text(path)}")
+            migration_error(*mode, (kc_english() ? "cannot update {tr_text(path)}" : "не удалось обновить {tr_text(path)}"))
             return
         }
         cli_write("{tr_text(path)}\n")
@@ -115,9 +115,9 @@ when build.os != "web" {
             if read.data == 0 || read.nul {
                 if read.nul {
                     at := cli_end(tr_text(read.data))
-                    migration_error(*mode, "{tr_text(path)}:{at.line}:{at.column}: нулевой байт в исходнике")
+                    migration_error(*mode, (kc_english() ? "{tr_text(path)}:{at.line}:{at.column}: null byte in source" : "{tr_text(path)}:{at.line}:{at.column}: нулевой байт в исходнике"))
                 } else {
-                    migration_error(*mode, "не читается {tr_text(path)}")
+                    migration_error(*mode, (kc_english() ? "cannot read {tr_text(path)}" : "не читается {tr_text(path)}"))
                 }
                 // A missing declaration could change which names are shadowed.
                 if !mode.edits {
@@ -184,14 +184,14 @@ when build.os != "web" {
             paths: list[int]
             if kc_path_kind(path) != 2 {
                 if !path_suffix(&name, ".k") {
-                    migration_error(*mode, "нужен исходник .k или папка: {name}")
+                    migration_error(*mode, (kc_english() ? "expected a .k source or directory, got {name}" : "нужен исходник .k или папка: {name}"))
                     continue
                 }
                 paths.push(path)
             } else {
                 entries := kc_directory(path)
                 if entries == 0 {
-                    migration_error(*mode, "не читается {name}")
+                    migration_error(*mode, (kc_english() ? "cannot read {name}" : "не читается {name}"))
                     continue
                 }
                 count := kc_directory_length(entries)
@@ -238,13 +238,13 @@ when build.os != "web" {
                 hot = true
             default:
                 if tc_instance_starts(&arg, "-") {
-                    kc_cli_fatal(tc_native_text("kontur migrate-returns: неизвестный флаг {arg}"))
+                    kc_cli_fatal(tc_native_text((kc_english() ? "kontur migrate-returns: unknown flag {arg}" : "kontur migrate-returns: неизвестный флаг {arg}")))
                 }
                 paths.push(raw)
             }
         }
         if paths.len == 0 || mode.check && mode.edits {
-            kc_cli_fatal(tc_native_text("kontur migrate-returns [--check|--edits] файл.k|папка ..."))
+            kc_cli_fatal(tc_native_text((kc_english() ? "kontur migrate-returns [--check|--edits] file.k|dir ..." : "kontur migrate-returns [--check|--edits] файл.k|папка ...")))
         }
         migrating_returns = true
         kc_migration_mode(debug, hot)

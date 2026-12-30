@@ -19,7 +19,7 @@ fun gv_cycle(value, symbol, position: int) {
         }
     }
     chain.push(tc_text(4, symbol))
-    sp_error(position, "циклическая зависимость начальных значений: {chain}")
+    sp_error(position, (kc_english() ? "cyclic initializer dependency: {chain}" : "циклическая зависимость начальных значений: {chain}"))
     if kc_tc_symbol(symbol, 1) == 0 {
         kc_tc_symbol_set(symbol, 1, builtins.int_id)
     }
@@ -94,7 +94,7 @@ fun gv_check(value: int) {
                 kc_call_replace(expression, literal)
                 runtime = false
             } else if kc_error_count() == before {
-                tc_error(expression, "константа задаётся только постоянным выражением")
+                tc_error(expression, (kc_english() ? "a constant requires a constant expression" : "константа задаётся только постоянным выражением"))
             }
         }
     }
@@ -103,17 +103,17 @@ fun gv_check(value: int) {
     }
     binding := kc_sp_package(owner, 1) != 0
     if type_id == builtins.void_id {
-        sp_error(position, "у инициализатора {tc_text(4, symbol)} нет значения")
+        sp_error(position, (kc_english() ? "initializer {tc_text(4, symbol)} has no value" : "у инициализатора {tc_text(4, symbol)} нет значения"))
     }
     if expression == 0 && !binding {
-        kc_vm_require_empty(type_id, position, tc_native_text("начальное значение переменной {tc_text(4, symbol)}"))
+        kc_vm_require_empty(type_id, position, tc_native_text((kc_english() ? "initial value of variable {tc_text(4, symbol)}" : "начальное значение переменной {tc_text(4, symbol)}")))
     }
     // A constant string refers to static data and owns no allocation.
     if constant && type_id == builtins.string_id {
         type_id = builtins.text_view
     }
     if constant && kc_tc_type(type_id, 12) != 0 {
-        sp_error(position, "константа не может владеть памятью ({tc_name(type_id)}): используйте глобальную переменную")
+        sp_error(position, (kc_english() ? "a constant cannot own memory ({tc_name(type_id)}). Use a global variable" : "константа не может владеть памятью ({tc_name(type_id)}): используйте глобальную переменную"))
     }
     kc_tc_symbol_set(symbol, 1, type_id)
     if kc_tc_symbol(symbol, 22) == 0 && !binding && ts_file_type(type_id) != 0 {

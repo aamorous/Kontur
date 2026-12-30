@@ -7,7 +7,7 @@ fun kc_check_var_decl(statement: int) {
     values := kc_ob_read(4, statement, 1)
     if names == 1 && values == 1 && kc_tc_expr(kc_ob_item(2, statement, 0), 65) != 0 {
         if node != 0 && !explicit {
-            vm_error(position, "тип заимствования записывается &T. Для вывода типа используйте name := &value")
+            vm_error(position, (kc_english() ? "write a borrow as &T. For type inference use name := &value" : "тип заимствования записывается &T. Для вывода типа используйте name := &value"))
         }
         explicit = true
     }
@@ -21,13 +21,13 @@ fun kc_check_var_decl(statement: int) {
             type_id := tc_check_place(place, true)
             kc_tc_expr_set(address, 2, type_id)
             if tc_soa_whole(place) {
-                tc_error(place, "у элемента soa list нет одного адреса: возьмите ссылку на его поле")
+                tc_error(place, (kc_english() ? "a soa list element has no single address. Borrow a field" : "у элемента soa list нет одного адреса: возьмите ссылку на его поле"))
             }
             if tc_unaligned(place) {
-                tc_error(place, "* на невыровненное поле @packed небезопасен")
+                tc_error(place, (kc_english() ? "a mutable borrow of an unaligned @packed field is unsafe" : "* на невыровненное поле @packed небезопасен"))
             }
             if kc_arena_string_memory(place) != 0 {
-                tc_error(place, "строка в арене: возьмите ссылку на содержащую её структуру")
+                tc_error(place, (kc_english() ? "this string belongs to an arena. Borrow its containing struct" : "строка в арене: возьмите ссылку на содержащую её структуру"))
             }
             kc_note_mutation(place, kc_sc_position(0, place))
             kc_prepare_mutable_map_place(place, kc_sc_position(0, place))
@@ -51,7 +51,7 @@ fun kc_check_var_decl(statement: int) {
         want = builtins.text_view
     }
     if explicit && values == 0 && want != builtins.text_view {
-        vm_error(position, "без значения объявляют только строковый вид: text: &string")
+        vm_error(position, (kc_english() ? "only a string view may be declared without a value, as in text: &string" : "без значения объявляют только строковый вид: text: &string"))
     }
     arena_string := arena_expression != 0 && tc_string(want)
     if arena_string {
@@ -71,9 +71,9 @@ fun kc_check_var_decl(statement: int) {
         symbol := tc_expr_kind(arena_expression) == ExprKind.Ident ? kc_tc_expr(arena_expression, 8) : 0
         kind := TcSymbolKind(kc_tc_symbol(symbol, 0))
         if actual != arena_type {
-            tc_error(arena_expression, "после in — арена (level: arena), а здесь {tc_name(actual)}")
+            tc_error(arena_expression, (kc_english() ? "expected an arena after in (level: arena), got {tc_name(actual)}" : "после in — арена (level: arena), а здесь {tc_name(actual)}"))
         } else if symbol == 0 || !((kind == TcSymbolKind.Variable && kc_vm_read(1, symbol, 1) == 0) || (kind == TcSymbolKind.Parameter && kc_da_read(2, symbol, 2) == 1)) {
-            tc_error(arena_expression, "список в арене — у её переменной в этой же процедуре: level: arena, потом xs: list[T] in level (поле — в структуре: tiles: list[Tile] in mem)")
+            tc_error(arena_expression, (kc_english() ? "declare the arena in this function before the list: level: arena, then xs: list[T] in level. For a struct field use tiles: list[Tile] in mem" : "список в арене — у её переменной в этой же процедуре: level: arena, потом xs: list[T] in level (поле — в структуре: tiles: list[Tile] in mem)"))
         } else {
             arena_symbol = symbol
         }
@@ -82,16 +82,16 @@ fun kc_check_var_decl(statement: int) {
         }
         if want != 0 && !arena_string && tc_kind(want) != TcTypeKind.Map && (tc_kind(want) != TcTypeKind.List || kc_tc_type(want, 17) != 0 || kc_tc_type(want, 18) != 0) {
             name := tc_expr_name(arena_expression)
-            vm_error(kc_vf_node(node, 2), "в арене — string, list[T] или map[K, V]: text: string in {name}, xs: list[T] in {name} (а здесь {tc_name(want)})")
+            vm_error(kc_vf_node(node, 2), (kc_english() ? "arenas support string, list[T] and map[K, V]. Use text: string in {name} or xs: list[T] in {name}. Got {tc_name(want)}" : "в арене — string, list[T] или map[K, V]: text: string in {name}, xs: list[T] in {name} (а здесь {tc_name(want)})"))
         }
         if arena_string && names != 1 {
-            vm_error(position, "строка в арене — одно имя: title: string in frame = ...")
+            vm_error(position, (kc_english() ? "bind an arena string to one name, as in title: string in frame = ..." : "строка в арене — одно имя: title: string in frame = ..."))
         }
         if !arena_string {
             for index in 0..values {
                 value := kc_ob_item(2, statement, index)
                 if tc_expr_kind(value) != ExprKind.Literal || kc_tc_expr(value, 12) != 0 {
-                    tc_error(value, "список в арене начинается пустым: xs: list[T] in {tc_expr_name(arena_expression)}, потом xs.push(...)")
+                    tc_error(value, (kc_english() ? "an arena list starts empty. Use xs: list[T] in {tc_expr_name(arena_expression)} followed by xs.push(...)" : "список в арене начинается пустым: xs: list[T] in {tc_expr_name(arena_expression)}, потом xs.push(...)"))
                 }
             }
         }
@@ -110,21 +110,21 @@ fun kc_check_var_decl(statement: int) {
         kc_use_value(value, true)
         parts := da_parts(actual, names)
         if !parts.valid {
-            vm_error(position, "слева {names} имён, а справа одно значение типа {tc_name(actual)}")
+            vm_error(position, (kc_english() ? "{names} names on the left but one value of type {tc_name(actual)} on the right" : "слева {names} имён, а справа одно значение типа {tc_name(actual)}"))
             for _ in 0..names {
                 types.push(want != 0 ? want : builtins.int_id)
             }
         } else {
             for part in &parts.types {
                 if want != 0 && part != want {
-                    vm_error(position, "результат типа {tc_name(part)}, а объявлен {tc_name(want)}")
+                    vm_error(position, (kc_english() ? "result has type {tc_name(part)}, declared type is {tc_name(want)}" : "результат типа {tc_name(part)}, а объявлен {tc_name(want)}"))
                 }
                 types.push(part)
             }
         }
     } else if values > 0 {
         if values != names {
-            vm_error(position, "имён {names}, а значений {values}")
+            vm_error(position, (kc_english() ? "{names} names for {values} values" : "имён {names}, а значений {values}"))
         }
         for index in 0..values {
             value := kc_ob_item(2, statement, index)
@@ -133,7 +133,7 @@ fun kc_check_var_decl(statement: int) {
             }
             actual := kc_typecheck_expr(value, want)
             if explicit && tc_unmarked_owner(value, actual) {
-                tc_error(value, "для заимствования укажите &{tc_text(0, value)}")
+                tc_error(value, (kc_english() ? "use &{tc_text(0, value)} to borrow" : "для заимствования укажите &{tc_text(0, value)}"))
             }
             // A loan of an existing place keeps the representation of the
             // source. The declared &T only constrains the referent type.
@@ -147,7 +147,7 @@ fun kc_check_var_decl(statement: int) {
                 declared = da_string_type(statement, value)
             }
             if explicit && !tc_string(declared) && kc_tc_type(declared, 12) != 0 && !tc_place(value) {
-                tc_error(value, "заимствование требует существующее значение; временное сохраните в обычную переменную")
+                tc_error(value, (kc_english() ? "borrowing requires an existing value. Save the temporary in a variable first" : "заимствование требует существующее значение; временное сохраните в обычную переменную"))
             }
             if index < names && da_looks(statement, value, declared) {
                 looks[index] = true
@@ -160,10 +160,10 @@ fun kc_check_var_decl(statement: int) {
                 }
             }
             if actual == builtins.void_id {
-                tc_error(value, "у этого выражения нет значения")
+                tc_error(value, (kc_english() ? "this expression has no value" : "у этого выражения нет значения"))
             }
             if tc_kind(actual) == TcTypeKind.Tuple {
-                tc_error(value, "результатов несколько: a, b := ...")
+                tc_error(value, (kc_english() ? "multiple results. Use a, b := ..." : "результатов несколько: a, b := ..."))
             }
             if index < names {
                 types.push(declared)
@@ -172,13 +172,13 @@ fun kc_check_var_decl(statement: int) {
     } else {
         name := names > 0 ? tc_text(11, kc_ob_item(1, statement, 0)) : ""
         if want == 0 {
-            vm_error(position, "нет ни типа, ни значения")
+            vm_error(position, (kc_english() ? "missing both a type and a value" : "нет ни типа, ни значения"))
         }
         else if want == builtins.void_id {
-            vm_error(position, "переменная {name} не может иметь тип void")
+            vm_error(position, (kc_english() ? "variable {name} cannot have type void" : "переменная {name} не может иметь тип void"))
         }
         else {
-            kc_vm_require_empty(want, position, tc_native_text("начальное значение переменной {name}"))
+            kc_vm_require_empty(want, position, tc_native_text((kc_english() ? "initial value of variable {name}" : "начальное значение переменной {name}")))
         }
         for _ in 0..names {
             types.push(want != 0 ? want : builtins.int_id)
@@ -194,7 +194,7 @@ fun kc_check_var_decl(statement: int) {
             kc_warn_discard(type_id, index < values ? kc_sc_position(0, kc_ob_item(2, statement, index)) : position)
         }
         if (tc_kind(type_id) == TcTypeKind.Array || tc_kind(type_id) == TcTypeKind.Struct) && !looks[index] && tc_stack_size_known(type_id) && kc_da_type_bytes(type_id) >= 1024 * 1024 {
-            vm_error(position, "{tc_text(11, name)}: локальное значение занимает {kc_da_type_bytes(type_id)} байт на стеке (предел одного значения — 1 МиБ); используйте list или box")
+            vm_error(position, (kc_english() ? "{tc_text(11, name)}: local value occupies {kc_da_type_bytes(type_id)} stack bytes (1 MiB limit per value). Use list or box" : "{tc_text(11, name)}: локальное значение занимает {kc_da_type_bytes(type_id)} байт на стеке (предел одного значения — 1 МиБ); используйте list или box"))
         }
         symbol := kc_declare_local(name, kc_ob_item(6, statement, index), type_id)
         kc_da_write(2, symbol, 5, explicit ? 1 : 0)

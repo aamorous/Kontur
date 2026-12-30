@@ -198,7 +198,7 @@ when build.os != "web" {
         detail := "{tr_text(result.output)}{tr_text(result.error)}"
         // The driver may be a symlink, a wrapper or a bundled tool.
         if source.len != 0 {
-            tc_error(origin, "шейдер {path_leaf(source)} не собрался: {detail}")
+            tc_error(origin, (kc_english() ? "shader {path_leaf(source)} failed to compile: {detail}" : "шейдер {path_leaf(source)} не собрался: {detail}"))
         } else {
             tc_error(origin, "embed.shader: {path_leaf(result.args[0])}: {detail}")
         }

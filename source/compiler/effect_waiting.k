@@ -55,7 +55,7 @@ fun kc_check_lock_call(site: LoanCall) {
     if waiting != 0 {
         name := tc_call_kind(call) == CallKind.ProcValue ? tc_expr_name(kc_tc_expr(call, 3)) : tc_text(6, callee)
         operation := tc_text(11, kc_ep_read(11, waiting, 1))
-        tc_error(call, "{name} может ждать внутри lock (операция {operation} в {tc_text(6, waiting)}). Выйдите из lock перед вызовом")
+        tc_error(call, (kc_english() ? "{name} may wait inside lock (operation {operation} in {tc_text(6, waiting)}). Release the lock before calling it" : "{name} может ждать внутри lock (операция {operation} в {tc_text(6, waiting)}). Выйдите из lock перед вызовом"))
     }
 }
 
@@ -290,7 +290,7 @@ fun kc_check_script_bindings() {
             if !ep_script_file(&file) && !kc_ep_game_entry(target) {
                 name := tc_text(6, target)
                 field := tc_text(11, kc_ep_read(9, binding, 2))
-                tc_error(value, "system.Script.{field}: callback {name.len != 0 ? name : \"fun\"} определён в {file}; процедуры жизненного цикла должны находиться в main.k или *_script.k")
+                tc_error(value, (kc_english() ? "system.Script.{field}: callback {name.len != 0 ? name : \"fun\"} is defined in {file}. Lifecycle functions belong in main.k or *_script.k" : "system.Script.{field}: callback {name.len != 0 ? name : \"fun\"} определён в {file}; процедуры жизненного цикла должны находиться в main.k или *_script.k"))
             }
         }
     }

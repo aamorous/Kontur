@@ -40,7 +40,7 @@ fun tc_db_blob(type_id: int) -> bool {
 
 fun tc_db_row_schema(row, from, origin: int) -> bool {
     if row == 0 || tc_kind(row) != TcTypeKind.Struct || kc_tc_type(row, 26) != 0 || kc_tc_type(row, 27) != 0 || kc_tc_type(row, 20) != 0 || kc_tc_type(row, 30) != 0 || kc_tc_type(row, 23) == 0 || kc_tc_type(row, 23) > 1024 {
-        tc_error(origin, "std:db: нужна структура строки с полем id: int (до 1024 полей)")
+        tc_error(origin, (kc_english() ? "std:db requires a row struct with id: int and at most 1024 fields" : "std:db: нужна структура строки с полем id: int (до 1024 полей)"))
         return false
     }
     id := false
@@ -48,12 +48,12 @@ fun tc_db_row_schema(row, from, origin: int) -> bool {
     for index in 0..kc_tc_type(row, 23) {
         name := tc_text(15, row, index)
         if kc_tc_field(row, index, 2) != 0 || (from != 0 && owner != 0 && owner != from && kc_tc_field(row, index, 1) == 0) {
-            tc_error(origin, "std:db: недоступное или связанное с ареной поле {tc_name(row)}.{name}")
+            tc_error(origin, (kc_english() ? "std:db: field {tc_name(row)}.{name} is inaccessible or bound to an arena" : "std:db: недоступное или связанное с ареной поле {tc_name(row)}.{name}"))
             return false
         }
         type_id := kc_tc_field(row, index, 0)
         if type_id != builtins.int_id && type_id != builtins.bool_id && type_id != builtins.string_id && type_id != builtins.f64_id && !tc_db_blob(type_id) {
-            tc_error(origin, "std:db: {tc_name(row)}.{name} — нужен int, string, bool, f64 или db.Blob")
+            tc_error(origin, (kc_english() ? "std:db: {tc_name(row)}.{name} must be int, string, bool, f64 or db.Blob" : "std:db: {tc_name(row)}.{name} — нужен int, string, bool, f64 или db.Blob"))
             return false
         }
         if name == "id" && type_id == builtins.int_id {
@@ -61,21 +61,21 @@ fun tc_db_row_schema(row, from, origin: int) -> bool {
         }
     }
     if !id {
-        tc_error(origin, "std:db: у {tc_name(row)} нужен первичный ключ id: int")
+        tc_error(origin, (kc_english() ? "std:db: {tc_name(row)} requires a primary key id: int" : "std:db: у {tc_name(row)} нужен первичный ключ id: int"))
     }
     return id
 }
 
 fun tc_db_schema(schema, from, origin: int) -> bool {
     if schema == 0 || tc_kind(schema) != TcTypeKind.Struct || kc_tc_type(schema, 23) == 0 || kc_tc_type(schema, 23) > 4096 || kc_tc_type(schema, 26) != 0 || kc_tc_type(schema, 27) != 0 || kc_tc_type(schema, 20) != 0 || kc_tc_type(schema, 30) != 0 {
-        tc_error(origin, "std:db: нужна структура с полями db.Table[T]")
+        tc_error(origin, (kc_english() ? "std:db requires a struct with db.Table[T] fields" : "std:db: нужна структура с полями db.Table[T]"))
         return false
     }
     owner := kc_tc_type(schema, 24)
     for index in 0..kc_tc_type(schema, 23) {
         type_id := kc_tc_field(schema, index, 0)
         if kc_tc_field(schema, index, 2) != 0 || !tc_generic_db_type(type_id, "Table") || (from != 0 && owner != 0 && owner != from && kc_tc_field(schema, index, 1) == 0) {
-            tc_error(origin, "std:db: {tc_name(schema)}.{tc_text(15, schema, index)} должно быть доступной таблицей db.Table[T]")
+            tc_error(origin, (kc_english() ? "std:db: {tc_name(schema)}.{tc_text(15, schema, index)} must be an accessible db.Table[T]" : "std:db: {tc_name(schema)}.{tc_text(15, schema, index)} должно быть доступной таблицей db.Table[T]"))
             return false
         }
         if !tc_db_row_schema(kc_gu_type(type_id, 1, 0), from, origin) {

@@ -45,8 +45,8 @@ fun tr_qual(node: int) -> string = tr_text(kc_tr_node(node, 2, 0))
 
 fun tr_arg(node, index: int) -> int = kc_tr_node(node, 5, index)
 
-fun tr_error(node: int, message: &string) {
-    sp_error(tr_position(node), message)
+fun tr_error(node: int, message: &string, suppress_followups: bool = false) {
+    sp_error(tr_position(node), message, suppress_followups)
 }
 
 fun tr_contains_view(node, type_id: int) -> bool = kc_contains_view(type_id)
@@ -147,7 +147,7 @@ fun tr_proc_type(node: int) -> int {
             type_id = builtins.text_view
         }
         if type_id == builtins.void_id {
-            tr_error(argument, "у параметра не может быть типа void")
+            tr_error(argument, (kc_english() ? "a parameter cannot have type void" : "у параметра не может быть типа void"))
         }
         kc_tr_params_push(parameters, argument, type_id, mode)
     }
@@ -163,18 +163,18 @@ fun tr_proc_type(node: int) -> int {
 
 fun tr_array(node, element, index, count: int) -> int {
     if count <= 0 {
-        tr_error(node, "размер массива — целое число от 1 до 2147483647")
+        tr_error(node, (kc_english() ? "array length must be an integer from 1 to 2147483647" : "размер массива — целое число от 1 до 2147483647"))
         return element
     }
     if element == builtins.void_id {
-        tr_error(node, "массив не может хранить void: нужен тип значения")
+        tr_error(node, (kc_english() ? "an array cannot store void. Specify a value type" : "массив не может хранить void: нужен тип значения"))
         return builtins.int_id
     }
     if tc_kind(element) == TcTypeKind.Struct {
         kc_typecheck_resolve_struct(element)
     }
     if tr_contains_view(node, element) {
-        tr_error(node, "массив хранит свои элементы, а {tc_name(element)} — заимствованный вид; сохраните владельцев или явные копии")
+        tr_error(node, (kc_english() ? "arrays own their elements, but {tc_name(element)} is borrowed. Store owners or explicit copies" : "массив хранит свои элементы, а {tc_name(element)} — заимствованный вид; сохраните владельцев или явные копии"))
     }
     return index != 0 ? ti_type(TcTypeKind.Array, element, index, TiShape.Indexed) : ti_type(TcTypeKind.Array, element, count)
 }
@@ -197,7 +197,7 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         value := kc_typecheck_resolve_type(tr_arg(node, 0))
         error_type := kc_typecheck_resolve_type(tr_arg(node, 1))
         if error_type == builtins.void_id {
-            tr_error(tr_arg(node, 1), "справа от or нужен тип ошибки, а не void")
+            tr_error(tr_arg(node, 1), (kc_english() ? "expected an error type after or, found void" : "справа от or нужен тип ошибки, а не void"))
         }
         if tc_kind(value) == TcTypeKind.Struct && tr_state(0) == 0 {
             kc_typecheck_resolve_struct(value)
@@ -213,7 +213,7 @@ fun kc_typecheck_resolve_type(node: int) -> int {
             argument := tr_arg(node, index)
             field_type := kc_typecheck_resolve_type(argument)
             if field_type == builtins.void_id {
-                tr_error(argument, "void не бывает частью нескольких значений")
+                tr_error(argument, (kc_english() ? "void cannot be one of multiple return values" : "void не бывает частью нескольких значений"))
             }
             if tc_kind(field_type) == TcTypeKind.Struct && tr_state(0) == 0 {
                 kc_typecheck_resolve_struct(field_type)
@@ -253,7 +253,7 @@ fun kc_typecheck_resolve_type(node: int) -> int {
                 return element
             }
             if length <= 0 {
-                tr_error(extent, "размер массива — целое число от 1 до 2147483647")
+                tr_error(extent, (kc_english() ? "array length must be an integer from 1 to 2147483647" : "размер массива — целое число от 1 до 2147483647"))
                 return element
             }
             element = tr_array(node, element, index_type, length)
@@ -266,12 +266,12 @@ fun kc_typecheck_resolve_type(node: int) -> int {
     if name == "?" {
         inner := kc_typecheck_resolve_type(tr_arg(node, 0))
         if inner == builtins.void_id {
-            tr_error(node, "void? не бывает")
+            tr_error(node, (kc_english() ? "void cannot be optional" : "void? не бывает"))
         }
         return ti_type(TcTypeKind.Option, inner)
     }
     if (name.len != 0 && name[0] == '#') || kc_tr_node(node, 4, 0) != 0 {
-        tr_error(node, "ожидался тип, а не число")
+        tr_error(node, (kc_english() ? "expected a type, found a number" : "ожидался тип, а не число"))
         return builtins.int_id
     }
     qualifier := tr_qual(node)
@@ -283,7 +283,7 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         return builtins.text_view
     }
     if qualifier.len == 0 && name == "str" && count == 0 && tc_type_named(node) == 0 {
-        tr_error(node, "str больше нет: строка — string (своя; заимствованный вид — &string)")
+        tr_error(node, (kc_english() ? "str was removed. Use string for an owned string or &string for a borrow" : "str больше нет: строка — string (своя; заимствованный вид — &string)"))
         return builtins.string_id
     }
     builtin := qualifier.len == 0 ? ti_lookup(&name) : 0
@@ -294,7 +294,7 @@ fun kc_typecheck_resolve_type(node: int) -> int {
     }
     if intrinsic == "reflect" && name == "Field" {
         if module == 0 {
-            tr_error(node, "reflect.Field требует import \"std:reflect\"")
+            tr_error(node, (kc_english() ? "reflect.Field requires import \"std:reflect\"" : "reflect.Field требует import \"std:reflect\""))
         }
         builtin = ti_reflect_field()
     }
@@ -309,15 +309,15 @@ fun kc_typecheck_resolve_type(node: int) -> int {
     }
     if intrinsic == "json" && name == "Raw" {
         if module == 0 {
-            tr_error(node, "json.Raw требует import \"std:json\"")
+            tr_error(node, (kc_english() ? "json.Raw requires import \"std:json\"" : "json.Raw требует import \"std:json\""))
         }
         if count != 0 {
-            tr_error(node, "json.Raw не принимает параметры типа")
+            tr_error(node, (kc_english() ? "json.Raw takes no type arguments" : "json.Raw не принимает параметры типа"))
         }
         return ti_json_raw()
     }
     if qualifier.len == 0 && (name == "err" || name == "error") && tc_type_named(node) == 0 {
-        tr_error(node, "встроенный тип {name} удалён: результат — T or E, текстовая ошибка — string, возврат ошибки — fail значение")
+        tr_error(node, (kc_english() ? "the built-in type {name} was removed. Use T or E for a result, string for a text error and fail value to return an error" : "встроенный тип {name} удалён: результат — T or E, текстовая ошибка — string, возврат ошибки — fail значение"))
         return builtins.int_id
     }
     base := 0
@@ -327,71 +327,71 @@ fun kc_typecheck_resolve_type(node: int) -> int {
     else if name == "thread" && qualifier.len == 0 {
         imported := tc_lookup_name(tc_native_text("thread"), kc_tr_node(node, 0, 0), false)
         if imported == 0 || TcSymbolKind(kc_tc_symbol(imported, 0)) != TcSymbolKind.Module {
-            tr_error(node, "thread не подключён: import \"std:thread\"")
+            tr_error(node, (kc_english() ? "thread requires import \"std:thread\"" : "thread не подключён: import \"std:thread\""))
         }
         if count != 1 {
-            tr_error(node, "thread[T]: один тип — что даёт wait()")
+            tr_error(node, (kc_english() ? "thread[T] takes the result type of wait()" : "thread[T]: один тип — что даёт wait()"))
             return ti_type(TcTypeKind.Thread, builtins.void_id)
         }
         element := kc_typecheck_resolve_type(tr_arg(node, 0))
-        kc_tr_transfer_use(node, element, tc_native_text("в thread — своё: "))
+        kc_tr_transfer_use(node, element, tc_native_text((kc_english() ? "threads require owned values: " : "в thread — своё: ")))
         return ti_type(TcTypeKind.Thread, element)
     } else if name == "map" && qualifier.len == 0 {
         if count != 2 {
-            tr_error(node, "map[K, V]: тип ключей и тип значений")
+            tr_error(node, (kc_english() ? "map[K, V] takes a key type and a value type" : "map[K, V]: тип ключей и тип значений"))
             return ti_map(builtins.int_id, builtins.int_id)
         }
         key := kc_typecheck_resolve_type(tr_arg(node, 0))
         value := kc_typecheck_resolve_type(tr_arg(node, 1))
         if key == builtins.text_view {
-            tr_error(tr_arg(node, 0), "ключ map — string (своя строка): map[string, ...]")
+            tr_error(tr_arg(node, 0), (kc_english() ? "use owned strings as keys, as in map[string, ...]" : "ключ map — string (своя строка): map[string, ...]"))
             key = builtins.string_id
         }
         else if tc_kind(key) == TcTypeKind.Struct && kc_tc_type(key, 16) == 0 && kc_tr_type(key, 1) == 0 && kc_tc_type(key, 25) != 0 {
             kc_typecheck_resolve_struct(key)
         }
         if !tr_hashable(key) {
-            tr_error(tr_arg(node, 0), "ключ map — число, перечисление, bool, string, handle, вектор или структура, массив, optional, union из таких значений; виды, контейнеры и ресурсы не подходят, а здесь {tc_name(key)}")
+            tr_error(tr_arg(node, 0), (kc_english() ? "map keys may be numbers, enums, bool, string, handles, vectors or structs, arrays, optionals and unions of these. Views, containers and resources are unsupported. Got {tc_name(key)}" : "ключ map — число, перечисление, bool, string, handle, вектор или структура, массив, optional, union из таких значений; виды, контейнеры и ресурсы не подходят, а здесь {tc_name(key)}"))
         }
         else {
             tr_hash_require(key)
         }
         if tr_contains_view(node, value) {
-            tr_error(tr_arg(node, 1), "map не хранит вид на чужую строку: map[K, string]")
+            tr_error(tr_arg(node, 1), (kc_english() ? "maps cannot store borrowed strings. Use map[K, string]" : "map не хранит вид на чужую строку: map[K, string]"))
         }
         if value == builtins.void_id {
-            tr_error(tr_arg(node, 1), "map[K, void] не бывает")
+            tr_error(tr_arg(node, 1), (kc_english() ? "a map cannot store void" : "map[K, void] не бывает"))
         }
         return ti_map(key, value)
     } else if name == "chan" && qualifier.len == 0 {
         // Keep lookup order identical even though channels need no module tag.
         _ = tc_lookup_name(tc_native_text("task"), kc_tr_node(node, 0, 0), false)
         if count != 1 {
-            tr_error(node, "chan[T]: один тип — что идёт по каналу")
+            tr_error(node, (kc_english() ? "chan[T] takes the type of messages on the channel" : "chan[T]: один тип — что идёт по каналу"))
             return ti_type(TcTypeKind.Channel, builtins.int_id)
         }
         element := kc_typecheck_resolve_type(tr_arg(node, 0))
-        kc_tr_transfer_use(node, element, tc_native_text("по каналу — своё: "))
+        kc_tr_transfer_use(node, element, tc_native_text((kc_english() ? "channels require owned values: " : "по каналу — своё: ")))
         if element == builtins.void_id {
-            tr_error(node, "chan[void] не бывает")
+            tr_error(node, (kc_english() ? "a channel cannot carry void" : "chan[void] не бывает"))
         }
         return ti_type(TcTypeKind.Channel, element)
     } else if (name == "mutex" || name == "atomic" || name == "task" || name == "shared") && qualifier.len == 0 && count == 1 {
         element := kc_typecheck_resolve_type(tr_arg(node, 0))
-        kc_tr_transfer_use(node, element, tc_native_text("в {name} — своё: "))
+        kc_tr_transfer_use(node, element, tc_native_text((kc_english() ? "{name} requires owned values: " : "в {name} — своё: ")))
         if element == builtins.void_id {
-            tr_error(node, "{name}[void] не бывает")
+            tr_error(node, (kc_english() ? "{name}[void] is invalid" : "{name}[void] не бывает"))
         }
         if name == "atomic" {
             if !tc_integer(element) && element != builtins.bool_id {
-                tr_error(node, "atomic — для целых и bool: atomic[int], а здесь {tc_name(element)} (остальное — mutex[{tc_name(element)}])")
+                tr_error(node, (kc_english() ? "atomic supports integers and bool. Got {tc_name(element)}. Consider mutex[{tc_name(element)}]" : "atomic — для целых и bool: atomic[int], а здесь {tc_name(element)} (остальное — mutex[{tc_name(element)}])"))
             }
             return ti_type(TcTypeKind.Atomic, element)
         }
         return ti_type(name == "shared" ? TcTypeKind.Shared : (name == "mutex" ? TcTypeKind.Mutex : TcTypeKind.Future), element)
     } else if name == "ptr" && qualifier.len == 0 {
         if count != 1 {
-            tr_error(node, "указателю нужен один тип: *T")
+            tr_error(node, (kc_english() ? "a pointer needs one type argument: ptr[T]" : "указателю нужен один тип: *T"))
             return ti_type(TcTypeKind.Pointer, builtins.void_id)
         }
         saved := tr_state(1)
@@ -401,25 +401,25 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         return ti_type(TcTypeKind.Pointer, target)
     } else if name == "set" && qualifier.len == 0 {
         if count != 1 {
-            tr_error(node, "set[E]: E — перечисление")
+            tr_error(node, (kc_english() ? "set[E] requires an enum type E" : "set[E]: E — перечисление"))
             return ti_type(TcTypeKind.Set, builtins.int_id)
         }
         element := kc_typecheck_resolve_type(tr_arg(node, 0))
         if tc_kind(element) != TcTypeKind.Enum {
-            tr_error(node, "set[E] — из значений перечисления, а здесь {tc_name(element)}")
+            tr_error(node, (kc_english() ? "set[E] requires an enum, got {tc_name(element)}" : "set[E] — из значений перечисления, а здесь {tc_name(element)}"))
         }
         else if kc_tc_type(element, 11) > 64 {
-            tr_error(node, "в set — до 64 значений, а у {tc_name(element)} их {kc_tc_type(element, 11)}")
+            tr_error(node, (kc_english() ? "sets support up to 64 variants, but {tc_name(element)} has {kc_tc_type(element, 11)}" : "в set — до 64 значений, а у {tc_name(element)} их {kc_tc_type(element, 11)}"))
         }
         else if kc_tc_type(element, 33) != 0 {
             enum_base := kc_tr_type(element, 3)
             underlying := enum_base != 0 ? tc_name(enum_base) : "u32"
-            tr_error(node, "set[{tc_name(element)}] нельзя: у {tc_name(element)} числа заданы (= N), а set — бит на значение по порядку; флаги из чисел — {underlying} со своими битами и & |")
+            tr_error(node, (kc_english() ? "cannot use set[{tc_name(element)}] because {tc_name(element)} assigns explicit numbers. Sets use sequential bits. Use {underlying} with bit masks and & or |" : "set[{tc_name(element)}] нельзя: у {tc_name(element)} числа заданы (= N), а set — бит на значение по порядку; флаги из чисел — {underlying} со своими битами и & |"))
         }
         return ti_type(TcTypeKind.Set, element)
     } else if (name == "pool" || name == "handle") && qualifier.len == 0 {
         if count != 1 {
-            tr_error(node, "{name}[T]: один тип элементов")
+            tr_error(node, (kc_english() ? "{name}[T] takes one element type" : "{name}[T]: один тип элементов"))
             return name == "pool" ? ti_type(TcTypeKind.Pool, builtins.int_id) : ti_type(TcTypeKind.Handle, builtins.int_id)
         }
         element := kc_typecheck_resolve_type(tr_arg(node, 0))
@@ -427,15 +427,15 @@ fun kc_typecheck_resolve_type(node: int) -> int {
             return ti_type(TcTypeKind.Handle, element)
         }
         if tr_contains_view(node, element) {
-            tr_error(node, "pool[{tc_name(element)}] нельзя: pool не хранит вид на чужую строку")
+            tr_error(node, (kc_english() ? "pool[{tc_name(element)}] cannot store a borrowed string" : "pool[{tc_name(element)}] нельзя: pool не хранит вид на чужую строку"))
         }
         if element == builtins.void_id {
-            tr_error(node, "pool[void] не бывает")
+            tr_error(node, (kc_english() ? "a pool cannot store void" : "pool[void] не бывает"))
         }
         return ti_type(TcTypeKind.Pool, element)
     } else if name == "box" && qualifier.len == 0 {
         if count != 1 {
-            tr_error(node, "box[T]: один тип")
+            tr_error(node, (kc_english() ? "box[T] takes one type" : "box[T]: один тип"))
             return ti_type(TcTypeKind.Box, builtins.int_id)
         }
         saved := tr_state(0)
@@ -443,10 +443,10 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         element := kc_typecheck_resolve_type(tr_arg(node, 0))
         tr_set(0, saved)
         if tr_contains_view(node, element) {
-            tr_error(node, "box[{tc_name(element)}] нельзя: box не хранит вид на чужую строку: box[string]")
+            tr_error(node, (kc_english() ? "box[{tc_name(element)}] cannot store a borrowed string. Use box[string]" : "box[{tc_name(element)}] нельзя: box не хранит вид на чужую строку: box[string]"))
         }
         if element == builtins.void_id {
-            tr_error(node, "box[void] не бывает")
+            tr_error(node, (kc_english() ? "a box cannot store void" : "box[void] не бывает"))
         }
         return ti_type(TcTypeKind.Box, element)
     } else if name == "simd" && qualifier.len == 0 {
@@ -456,18 +456,18 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         length := lane ? kc_tc_type(array, 8) : 0
         if !((element == builtins.f32_id && length == 4) || (element == builtins.f64_id && length == 2) ||
             (tc_kind(element) == TcTypeKind.Int && ((kc_tc_type(element, 14) == 32 && length == 4) || (kc_tc_type(element, 7) == 0 && kc_tc_type(element, 14) == 64 && length == 2)))) {
-            tr_error(node, "simd: поддерживаются f32[4], i32[4], u32[4], f64[2], u64[2] (маска)")
+            tr_error(node, (kc_english() ? "simd supports f32[4], i32[4], u32[4], f64[2] and u64[2] masks" : "simd: поддерживаются f32[4], i32[4], u32[4], f64[2], u64[2] (маска)"))
             return ti_type(TcTypeKind.Array, builtins.f32_id, 4, TiShape.Simd)
         }
         return ti_type(TcTypeKind.Array, element, length, TiShape.Simd)
     } else if (name == "soa" || name == "aosoa") && qualifier.len == 0 {
         if count != 1 {
-            tr_error(node, "soa — у списка: soa list[T] (T — структура)")
+            tr_error(node, (kc_english() ? "soa requires a list of structs, as in soa list[T]" : "soa — у списка: soa list[T] (T — структура)"))
             return ti_type(TcTypeKind.List, builtins.int_id)
         }
         list_node := tr_arg(node, 0)
         if tr_name(list_node) != "list" || tr_qual(list_node).len != 0 || kc_tr_node(list_node, 3, 0) != 1 {
-            tr_error(node, "soa — у списка: soa list[T] (T — структура)")
+            tr_error(node, (kc_english() ? "soa requires a list of structs, as in soa list[T]" : "soa — у списка: soa list[T] (T — структура)"))
             return kc_typecheck_resolve_type(list_node)
         }
         saved := tr_state(0)
@@ -480,7 +480,7 @@ fun kc_typecheck_resolve_type(node: int) -> int {
             kc_tr_node_set(extent, 2, kc_tr_node(node, 11, 0))
             block = tc_array_count(extent, true) or 16
             if block < 1 || block > 1024 || (block & (block - 1)) != 0 {
-                tr_error(node, "aosoa: размер блока — степень двойки от 1 до 1024")
+                tr_error(node, (kc_english() ? "aosoa block size must be a power of two between 1 and 1024" : "aosoa: размер блока — степень двойки от 1 до 1024"))
                 block = 16
             }
         }
@@ -489,7 +489,7 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         return type_id
     } else if name == "list" && qualifier.len == 0 {
         if count != 1 {
-            tr_error(node, "list[T]: один тип элементов")
+            tr_error(node, (kc_english() ? "list[T] takes one element type" : "list[T]: один тип элементов"))
             return ti_type(TcTypeKind.List, builtins.int_id)
         }
         saved := tr_state(0)
@@ -497,11 +497,11 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         element := kc_typecheck_resolve_type(tr_arg(node, 0))
         tr_set(0, saved)
         if element == builtins.void_id {
-            tr_error(node, "list[void] не бывает: нужен тип элементов")
+            tr_error(node, (kc_english() ? "a list cannot store void. Specify the element type" : "list[void] не бывает: нужен тип элементов"))
             return ti_type(TcTypeKind.List, builtins.int_id)
         }
         if tr_contains_view(node, element) {
-            tr_error(node, "list[{tc_name(element)}] нельзя: список не хранит вид на чужую строку: list[string]")
+            tr_error(node, (kc_english() ? "list[{tc_name(element)}] cannot store a borrowed string. Use list[string]" : "list[{tc_name(element)}] нельзя: список не хранит вид на чужую строку: list[string]"))
         }
         return kc_tr_node(node, 7, 0) != 0 ? ti_type(TcTypeKind.List, element, 0, TiShape.Slice) : ti_type(TcTypeKind.List, element)
     } else {
@@ -509,19 +509,19 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         if symbol != 0 {
             base = kc_tc_symbol(symbol, 1)
             if kc_tr_type(base, 0) != 0 && tr_state(1) == 0 {
-                tr_error(node, "{tc_name(base)} — только как *{tc_name(base)}: что внутри, C не показывает")
+                tr_error(node, (kc_english() ? "{tc_name(base)} is opaque in C. Use it only through ptr[{tc_name(base)}]" : "{tc_name(base)} — только как *{tc_name(base)}: что внутри, C не показывает"))
             }
             if tc_kind(base) == TcTypeKind.Union && tr_state(0) == 0 {
                 kc_typecheck_resolve_union(base)
             }
             if kc_tc_type(base, 31) != 0 {
                 if count == 0 {
-                    tr_error(node, "{tc_name(base)} — обобщённая: {tc_name(base)}[тип]")
+                    tr_error(node, (kc_english() ? "{tc_name(base)} is generic. Supply a type, as in {tc_name(base)}[Type]" : "{tc_name(base)} — обобщённая: {tc_name(base)}[тип]"))
                     return builtins.int_id
                 }
                 parameters := kc_tr_type(base, 2)
                 if count != parameters {
-                    tr_error(node, "{tc_name(base)}: параметров в [ ] нужно {parameters}")
+                    tr_error(node, (kc_english() ? "{tc_name(base)} expects {parameters} arguments in brackets" : "{tc_name(base)}: параметров в [ ] нужно {parameters}"))
                     return builtins.int_id
                 }
                 arguments := kc_tr_types_new()
@@ -531,7 +531,7 @@ fun kc_typecheck_resolve_type(node: int) -> int {
                 return kc_tr_instantiate_struct(node, base, arguments)
             }
         } else if qualifier.len != 0 {
-            tr_error(node, "в пакете {qualifier} нет типа {name}")
+            tr_error(node, (kc_english() ? "package {qualifier} has no type {name}" : "в пакете {qualifier} нет типа {name}"), true)
             return builtins.int_id
         }
         else {
@@ -541,15 +541,15 @@ fun kc_typecheck_resolve_type(node: int) -> int {
                 lower.push(byte >= 'A' && byte <= 'Z' ? u8(byte + 32) : byte)
             }
             if ti_lookup(&lower) != 0 || lower == "list" {
-                tr_error(node, "нет такого типа: {name} — встроенные пишутся с маленькой буквы: {lower}")
+                tr_error(node, (kc_english() ? "unknown type {name}. Built-in types are lowercase: {lower}" : "нет такого типа: {name} — встроенные пишутся с маленькой буквы: {lower}"))
             }
             else {
                 likely := tc_near_name(&name, true)
                 if likely.len != 0 {
-                    tr_error(node, "нет такого типа: {name} — может, {likely}?")
+                    tr_error(node, (kc_english() ? "unknown type {name}. Did you mean {likely}?" : "нет такого типа: {name} — может, {likely}?"))
                 }
                 else {
-                    tr_error(node, "нет такого типа: {name}")
+                    tr_error(node, (kc_english() ? "unknown type {name}" : "нет такого типа: {name}"))
                 }
             }
             return builtins.int_id
@@ -571,11 +571,11 @@ fun kc_typecheck_resolve_type(node: int) -> int {
         constant := tc_array_constant(extent)
         extent_name := tr_name(extent)
         if kc_tr_node(extent, 4, 0) != 0 || (extent_name.len != 0 && extent_name[0] == '#') || (constant != 0 && TcSymbolKind(kc_tc_symbol(constant, 0)) == TcSymbolKind.Constant) {
-            tr_error(extent, "размер массива — целое число от 1 до 2147483647")
+            tr_error(extent, (kc_english() ? "array length must be an integer from 1 to 2147483647" : "размер массива — целое число от 1 до 2147483647"))
             return base
         }
     }
-    tr_error(node, "{name} не принимает параметров в [ ]; массив — T[N] с числом N > 0")
+    tr_error(node, (kc_english() ? "{name} takes no arguments in brackets. Write an array as T[N] with N > 0" : "{name} не принимает параметров в [ ]; массив — T[N] с числом N > 0"))
     return base
 }
 

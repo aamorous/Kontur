@@ -18,7 +18,7 @@ export fun kc_build_options(args, first, options, profile: int) -> int {
         switch word {
         case "-o":
             if i == count || driver_arg(args, i).len == 0 || sh_starts(driver_arg(args, i), "--") {
-                cli_fatal("kontur build -o: укажите выходной файл")
+                cli_fatal((kc_english() ? "kontur build -o: specify an output file" : "kontur build -o: укажите выходной файл"))
             }
             output = kc_native_word(args, i)
             i += 1
@@ -28,7 +28,7 @@ export fun kc_build_options(args, first, options, profile: int) -> int {
             o.address = o.address || word == "--asan"
             o.thread = o.thread || word == "--tsan"
             if o.address && o.thread {
-                cli_fatal("--asan и --tsan нельзя использовать одновременно")
+                cli_fatal((kc_english() ? "--asan and --tsan are mutually exclusive" : "--asan и --tsan нельзя использовать одновременно"))
             }
         case "--dev":
             o.dev = true
@@ -52,7 +52,7 @@ export fun kc_build_options(args, first, options, profile: int) -> int {
             o.report = true
         case "--cpu":
             if i >= count || tr_text(kc_native_word(args, i)) != "native" {
-                cli_fatal("--cpu native — под процессор этой машины")
+                cli_fatal((kc_english() ? "--cpu native is for this machine's CPU" : "--cpu native — под процессор этой машины"))
             }
             o.native = true
             i += 1
@@ -68,7 +68,7 @@ export fun kc_build_options(args, first, options, profile: int) -> int {
             }
             i = count
         default:
-            cli_fatal("непонятный аргумент: {word}")
+            cli_fatal((kc_english() ? "unknown argument: {word}" : "непонятный аргумент: {word}"))
         }
     }
     kc_cli_compile(options, o.debug, o.dev, o.address, o.thread, o.native, o.size, o.strict, o.report)

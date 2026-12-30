@@ -292,7 +292,7 @@ fun blanks(s: *Scanner) -> bool {
             if s.at.offset < s.limit {
                 skip_ascii(*s, 2)
             } else {
-                problem(s, opening, "комментарий /* ... */ не закрыт")
+                problem(s, opening, (kc_english() ? "unterminated /* ... */ comment" : "комментарий /* ... */ не закрыт"))
             }
         } else {
             break
@@ -352,7 +352,7 @@ fun number_token(s: *Scanner) -> LexKind {
             first := s.at.offset
             digits(*s, false)
             if first == s.at.offset {
-                problem(s, start, "после e в числе нужна степень: 1e3 или 1e-3")
+                problem(s, start, (kc_english() ? "expected an exponent after e, as in 1e3 or 1e-3" : "после e в числе нужна степень: 1e3 или 1e-3"))
             }
         }
     }
@@ -364,7 +364,7 @@ fun number_token(s: *Scanner) -> LexKind {
             after := i + 1 < s.at.offset && (hex ? hex_digit(right) >= 0 : digit(right))
             if (!before && !(hex && i == start.offset + 2)) || !after {
                 text := spelling(s, start.offset, s.at.offset)
-                problem(s, start, "_ в числе — между цифрами (или сразу после 0x): {text}")
+                problem(s, start, (kc_english() ? "place _ between digits or directly after 0x in {text}" : "_ в числе — между цифрами (или сразу после 0x): {text}"))
             }
         }
     }
@@ -426,7 +426,7 @@ fun char_token(s: *Scanner) -> int {
         skip_ascii(*s, 1)
         return code
     }
-    problem(s, start, "символ — одна буква в кавычках: 'a', 'п', '\\n' (строка — в двойных: \"...\")")
+    problem(s, start, (kc_english() ? "a character literal holds one character, such as 'a', 'π' or '\\n'. Use double quotes for strings: \"...\"" : "символ — одна буква в кавычках: 'a', 'п', '\\n' (строка — в двойных: \"...\")"))
     for s.at.offset < s.limit && look(s) != '\'' && look(s) != '\n' {
         step(*s)
     }
@@ -674,7 +674,7 @@ fun raw_string(s: *Scanner) -> int {
     if look(s) == '"' {
         skip_ascii(*s, 1)
     } else {
-        problem(s, opening, "строка r\"…\" не закрыта на своей строке")
+        problem(s, opening, (kc_english() ? "raw string r\"…\" must end on the same line" : "строка r\"…\" не закрыта на своей строке"))
     }
     return take_literal(*s)
 }
@@ -724,15 +724,15 @@ fun string_escape(s: *Scanner) {
         hi := hex_digit(look(s, 1))
         lo := hex_digit(look(s, 2))
         if hi < 0 || lo < 0 {
-            problem(s, s.at, "\\x — две шестнадцатеричные цифры: \\x00 … \\xff")
+            problem(s, s.at, (kc_english() ? "\\x needs two hexadecimal digits, from \\x00 to \\xff" : "\\x — две шестнадцатеричные цифры: \\x00 … \\xff"))
         } else {
             literal_byte(*s, u8(hi * 16 + lo), true)
             skip_ascii(*s, 2)
         }
     } else {
-        message: string = "в строке нет \\"
+        message: string = (kc_english() ? "unknown string escape \\" : "в строке нет \\")
         message.push(ch)
-        message.push(": есть \\n \\t \\r \\0 \\xFF \\\\ \\\"")
+        message.push((kc_english() ? ". Valid escapes: \\n \\t \\r \\0 \\xFF \\\\ \\\"" : ": есть \\n \\t \\r \\0 \\xFF \\\\ \\\""))
         problem(s, s.at, &message)
         s.literal.push(ch)
     }
@@ -799,7 +799,7 @@ fun string_token(s: *Scanner) -> int {
         }
     }
     if look(s) != '"' {
-        problem(s, start, "строка не закрыта: \"…\"")
+        problem(s, start, (kc_english() ? "unterminated string: \"…\"" : "строка не закрыта: \"…\""))
     } else {
         skip_ascii(*s, 1)
     }
@@ -831,7 +831,7 @@ fun read_token(s: *Scanner) -> Lexeme {
             } else if s.word == "file" {
                 t.hint = NameHint.File
             } else if s.word == "proc" {
-                problem(s, t.begin, "proc теперь пишется fun: fun имя(...) {{ }} (kontur fmt заменит сам)")
+                problem(s, t.begin, (kc_english() ? "proc was renamed to fun. Use fun name(...) {{ }} or run kontur fmt" : "proc теперь пишется fun: fun имя(...) {{ }} (kontur fmt заменит сам)"))
                 t.kind = LexKind.KwFun
             }
         }
@@ -853,7 +853,7 @@ fun read_token(s: *Scanner) -> Lexeme {
             skip_ascii(*s, 1)
             t.code = 1
         } else {
-            problem(s, t.begin, "тег не закрыт: `json:\"name\"` — на одной строке")
+            problem(s, t.begin, (kc_english() ? "a tag must close on the same line, as in `json:\"name\"`" : "тег не закрыт: `json:\"name\"` — на одной строке"))
         }
     } else {
         t.kind = operator_token(*s, c)
@@ -932,10 +932,10 @@ fun declarations(s: &Scanner, tokens: &list[Lexeme], allow_select: bool) {
             }
             if !is_file && !private_file && i > 0 && tokens[i - 1].kind == LexKind.Ident &&
             !(i > 1 && tokens[i - 2].kind == LexKind.At) {
-                problem(s, tokens[i].begin, "pub — перед объявлением: pub fun name(...), pub struct Name {{...}}, pub x: int")
+                problem(s, tokens[i].begin, (kc_english() ? "place pub before a declaration, as in pub fun name(...), pub struct Name {{...}} or pub x: int" : "pub — перед объявлением: pub fun name(...), pub struct Name {{...}}, pub x: int"))
             }
             if private_file || visible {
-                problem(s, tokens[i].begin, "у объявления одна видимость: file, pub или пакетная без модификатора")
+                problem(s, tokens[i].begin, (kc_english() ? "use only one visibility modifier, file or pub. Omit it for package visibility" : "у объявления одна видимость: file, pub или пакетная без модификатора"))
             }
             if is_file {
                 private_file = true
@@ -961,7 +961,7 @@ fun declarations(s: &Scanner, tokens: &list[Lexeme], allow_select: bool) {
                 if reserved {
                     if !(allow_select && name.kind == LexKind.KwSelect && tokens[k].kind == LexKind.KwFun) {
                         text := token_text(s, name)
-                        problem(s, name.begin, "{text} — ключевое слово, выберите другое имя")
+                        problem(s, name.begin, (kc_english() ? "{text} is a keyword. Choose another name" : "{text} — ключевое слово, выберите другое имя"))
                     }
                     name.kind = LexKind.Ident
                 }
@@ -988,13 +988,13 @@ fun declarations(s: &Scanner, tokens: &list[Lexeme], allow_select: bool) {
                 i = end + 1
                 continue
             }
-            problem(s, t.begin, "после модификатора видимости — fun, struct, enum, union, const или имя переменной/поля")
+            problem(s, t.begin, (kc_english() ? "expected fun, struct, enum, union, const, a variable or a field after the visibility modifier" : "после модификатора видимости — fun, struct, enum, union, const или имя переменной/поля"))
         }
         if t.kind == LexKind.Ident && i + 1 < tokens.len && !(i > 0 && tokens[i - 1].kind == LexKind.At) &&
         (declaration_word(tokens[i + 1]) || abi_prefix(tokens[i + 1].kind)) {
             head := token_text(s, tokens[i + 1])
             name := token_text(s, t)
-            problem(s, t.begin, "объявление начинается с ключевого слова: {head} {name} ...")
+            problem(s, t.begin, (kc_english() ? "a declaration starts with a keyword: {head} {name} ..." : "объявление начинается с ключевого слова: {head} {name} ..."))
         }
         emit_token(t)
         i += 1

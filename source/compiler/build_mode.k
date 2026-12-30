@@ -26,10 +26,10 @@ fun cc_build_mode(options: int, terminal, verifying, keep: bool) -> CcBuildPlan 
     info := config.cache_info || cc_switch("KONTUR_CACHE_INFO")
     if foreign && cc_explicit() == 0 && cc_cross() == 0 && cli_env("CC").len == 0 {
         hint := cc_hint(cc_kind(tc_text(13, 0)))
-        cli_fatal("сборка под {os} ({arch}) — нужен компилятор C под неё, здесь его нет: {hint}; или KONTUR_CC=...")
+        cli_fatal((kc_english() ? "building for {os} ({arch}) requires a suitable C compiler. {hint} or set KONTUR_CC=..." : "сборка под {os} ({arch}) — нужен компилятор C под неё, здесь его нет: {hint}; или KONTUR_CC=..."))
     }
     if config.hot && (os != "linux" || foreign || config.pgo || (config.shared && !config.module)) {
-        cli_fatal("--hot: разработка на native Linux, отдельный host; --hot-module собирает его код")
+        cli_fatal((kc_english() ? "--hot requires native Linux development with a separate host. Use --hot-module to build its code" : "--hot: разработка на native Linux, отдельный host; --hot-module собирает его код"))
     }
     if mode == CcMode.Release && !release {
         mode = CcMode.Debug

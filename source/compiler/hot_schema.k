@@ -75,7 +75,7 @@ when build.os != "web" {
                 input := kc_sh_fs(4, file, 0)
                 pointer := sh_read(input, 6, 0)
                 if pointer == 0 {
-                    cli_fatal("hotreload: не прочитать {key}")
+                    cli_fatal((kc_english() ? "hot reload: cannot read {key}" : "hotreload: не прочитать {key}"))
                 }
                 kc_ir_hash_text(digest, file)
                 kc_cache_raw(digest, pointer, sh_read(input, 6, 1))

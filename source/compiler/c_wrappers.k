@@ -100,7 +100,7 @@ fun cw_arguments(call: *CwCall, index: &CwIndex, declaration: &CwProcedure) -> b
     at := 0
     for arg in &declaration.arguments {
         if at >= count {
-            return cw_error(call, "аргументов больше, чем у {call.callee} (у неё {count})")
+            return cw_error(call, (kc_english() ? "too many arguments for {call.callee} (expected {count})" : "аргументов больше, чем у {call.callee} (у неё {count})"))
         }
         node := kc_ts_proc(call.procedure, 2, at)
         ct := cw_type(node, call.qualifier)
@@ -110,7 +110,7 @@ fun cw_arguments(call: *CwCall, index: &CwIndex, declaration: &CwProcedure) -> b
             call.arguments.push(name.clone())
         case NativeArgument.Output:
             if !cw_pointer(node) {
-                return cw_error(call, "out {name} — у {call.callee} здесь не указатель, а {ct}")
+                return cw_error(call, (kc_english() ? "out {name} requires a pointer here, but {call.callee} takes {ct}" : "out {name} — у {call.callee} здесь не указатель, а {ct}"))
             }
             inner := cw_type(tr_arg(node, 0), call.qualifier)
             call.locals.push("    {name}: {inner}\n")
@@ -122,11 +122,11 @@ fun cw_arguments(call: *CwCall, index: &CwIndex, declaration: &CwProcedure) -> b
             }
         case NativeArgument.Buffer:
             if at + 1 >= count || (tr_name(node) != "ptr" && tr_name(node) != "cstr") {
-                return cw_error(call, "{name}: {arg.spelling} — буфер: у {call.callee} здесь нужны указатель и за ним длина")
+                return cw_error(call, (kc_english() ? "{name} is a {arg.spelling} buffer. {call.callee} must take a pointer followed by a length" : "{name}: {arg.spelling} — буфер: у {call.callee} здесь нужны указатель и за ним длина"))
             }
             length := cw_type(kc_ts_proc(call.procedure, 2, at + 1), call.qualifier)
             if !cw_integer(&length) {
-                return cw_error(call, "{name} — буфер, а за указателем у {call.callee} не длина (целое), а {length}")
+                return cw_error(call, (kc_english() ? "{name} is a buffer. After the pointer, {call.callee} takes {length} instead of an integer length" : "{name} — буфер, а за указателем у {call.callee} не длина (целое), а {length}"))
             }
             call.parameters.push("{name}: &{arg.spelling}")
             pointer := ct.clone()
@@ -144,7 +144,7 @@ fun cw_arguments(call: *CwCall, index: &CwIndex, declaration: &CwProcedure) -> b
             } else if tr_name(node) == "ptr" {
                 resource := cw_pointer(node) ? cw_resource(index, call.binding, tr_arg(node, 0)) : 0
                 if resource == 0 {
-                    return cw_error(call, "{name} — указатель C ({ct}): объявите для него @resource, или out {name}, или буфер {name}: list[T]")
+                    return cw_error(call, (kc_english() ? "{name} is a C pointer ({ct}). Declare an @resource, out {name}, or a buffer {name}: list[T]" : "{name} — указатель C ({ct}): объявите для него @resource, или out {name}, или буфер {name}: list[T]"))
                 }
                 host = tr_text(resource)
                 value = "{name}.ptr"
@@ -154,7 +154,7 @@ fun cw_arguments(call: *CwCall, index: &CwIndex, declaration: &CwProcedure) -> b
                 if cw_narrow(&ct) {
                     bits := ct == "i8" ? 8 : ct == "i16" ? 16 : 32
                     limit := 1 << (bits - 1)
-                    call.checks.push("    if {name} < {-limit} || {name} > {limit - 1} {{ panic(\"{call.name}: {name} не помещается в {ct} (так его ждёт {call.callee})\") }}\n")
+                    call.checks.push((kc_english() ? "    if {name} < {-limit} || {name} > {limit - 1} {{ panic(\"{call.name}: {name} does not fit in {ct} (required by {call.callee})\") }}\n" : "    if {name} < {-limit} || {name} > {limit - 1} {{ panic(\"{call.name}: {name} не помещается в {ct} (так его ждёт {call.callee})\") }}\n"))
                 }
             }
             call.parameters.push("{name}: &{host}")
@@ -163,7 +163,7 @@ fun cw_arguments(call: *CwCall, index: &CwIndex, declaration: &CwProcedure) -> b
         at += 1
     }
     if at != count {
-        return cw_error(call, "у {call.callee} параметров {count}, а здесь — {at}")
+        return cw_error(call, (kc_english() ? "{call.callee} takes {count} parameters, got {at}" : "у {call.callee} параметров {count}, а здесь — {at}"))
     }
     return true
 }
@@ -191,7 +191,7 @@ fun cw_shape(text: &string, position: int) -> CwShape {
     }
     tagged := last < text.len
     if tagged && sh_trim(text[last + 4..]) != "string" {
-        sp_error(position, "@wrap возвращает текстовую ошибку: используйте T or string или void or string")
+        sp_error(position, (kc_english() ? "@wrap returns an error string. Use T or string or void or string" : "@wrap возвращает текстовую ошибку: используйте T or string или void or string"))
         return CwShape{count: -1}
     }
     value := sh_trim(text[..last])
@@ -213,7 +213,7 @@ fun cw_shape(text: &string, position: int) -> CwShape {
         } else if depth == 0 && ch == ',' {
             part := sh_trim(&value[first..i])
             if part == "err" {
-                sp_error(position, "@wrap: протокол err/nil удалён; используйте T or string или void or string")
+                sp_error(position, (kc_english() ? "@wrap: the err/nil protocol was removed. Use T or string or void or string" : "@wrap: протокол err/nil удалён; используйте T or string или void or string"))
                 return CwShape{count: -1}
             }
             if part.len != 0 {
@@ -236,11 +236,11 @@ fun cw_failure(out: *string, call: &CwCall, index: *CwIndex, condition: &string)
         method := cw_find(*index, header, mark.method)
         owner := tr_text(mark.owner)
         if method == 0 {
-            sp_error(mark.position, "@errors {tr_text(mark.qualifier)}: нет функции {owner}.{tr_text(mark.method)}")
+            sp_error(mark.position, (kc_english() ? "@errors {tr_text(mark.qualifier)}: unknown function {owner}.{tr_text(mark.method)}" : "@errors {tr_text(mark.qualifier)}: нет функции {owner}.{tr_text(mark.method)}"))
             return false
         }
         if cw_binding(index.package_id, mark.owner, call.source) != header {
-            return cw_error(call, "для @errors импортируйте {owner} из того же заголовка")
+            return cw_error(call, (kc_english() ? "@errors requires importing {owner} from the same header" : "для @errors импортируйте {owner} из того же заголовка"))
         }
         converts := cw_type(cw_return_node(method), &owner) == "ptr[u8]"
         message := "{owner}.{tc_text(6, method)}()"
@@ -250,7 +250,7 @@ fun cw_failure(out: *string, call: &CwCall, index: *CwIndex, condition: &string)
         out.push("            _m := {message}\n")
         out.push("            return fail \"{call.name}: {{_m}}\"\n")
     } else {
-        out.push("            return fail \"{call.name}: {call.callee} не смогла\"\n")
+        out.push((kc_english() ? "            return fail \"{call.name}: {call.callee} failed\"\n" : "            return fail \"{call.name}: {call.callee} не смогла\"\n"))
     }
     out.push("        }}\n")
     return true
@@ -266,7 +266,7 @@ fun cw_body(call: &CwCall, index: *CwIndex, declaration: &CwProcedure) -> string
     rule := &declaration.failure
     condition, value: string
     if rule.len != 0 && (!shape.tagged || !cw_integer(&result)) {
-        sp_error(call.origin, "@wrap: fail применяется к целому результату C с T or string")
+        sp_error(call.origin, (kc_english() ? "@wrap: fail requires an integer C result and T or string" : "@wrap: fail применяется к целому результату C с T or string"))
         return ""
     }
     if node != 0 && result == "bool" {
@@ -286,13 +286,13 @@ fun cw_body(call: &CwCall, index: *CwIndex, declaration: &CwProcedure) -> string
         } else if cw_type(inner, call.qualifier) == "u8" {
             value = "string(_r)"
         } else if shape.count > call.outputs.len {
-            _ = cw_error(call, "результат {call.callee} — указатель C ({result}): объявите для него @resource")
+            _ = cw_error(call, (kc_english() ? "{call.callee} returns a C pointer ({result}). Declare an @resource for it" : "результат {call.callee} — указатель C ({result}): объявите для него @resource"))
             return ""
         }
     } else if node != 0 && cw_integer(&result) {
         if shape.tagged {
             if rule.len == 0 {
-                _ = cw_error(call, "для целого статуса укажите условие ошибки: void or string fail negative, fail nonzero или fail zero")
+                _ = cw_error(call, (kc_english() ? "specify when the integer status signals an error. Use void or string fail negative, fail nonzero or fail zero" : "для целого статуса укажите условие ошибки: void or string fail negative, fail nonzero или fail zero"))
                 return ""
             }
             condition = rule == "nonzero" ? "_r != 0" : rule == "zero" ? "_r == 0" : "_r < 0"
@@ -310,13 +310,13 @@ fun cw_body(call: &CwCall, index: *CwIndex, declaration: &CwProcedure) -> string
         values.push(output.clone())
     }
     if values.len != shape.count {
-        prefix := value.len > 0 ? "своё значение и " : ""
-        missing := call.outputs.len == 0 ? "нет out: " : ""
-        _ = cw_error(call, "значений в результате {shape.count}, а {call.callee} даёт {values.len} ({prefix}{missing}out — по одному)")
+        prefix := value.len > 0 ? (kc_english() ? "one return value plus " : "своё значение и ") : ""
+        missing := call.outputs.len == 0 ? (kc_english() ? "no out parameters: " : "нет out: ") : ""
+        _ = cw_error(call, (kc_english() ? "expected {shape.count} results, but {call.callee} provides {values.len} ({prefix}{missing}one per out parameter)" : "значений в результате {shape.count}, а {call.callee} даёт {values.len} ({prefix}{missing}out — по одному)"))
         return ""
     }
     if shape.tagged && condition.len == 0 {
-        _ = cw_error(call, "результат с ошибкой, а {call.callee} не сообщает об отказе (её результат {result}: нужен bool, указатель или целое)")
+        _ = cw_error(call, (kc_english() ? "a fallible wrapper requires {call.callee} to signal failure. Got {result}, expected bool, a pointer or an integer" : "результат с ошибкой, а {call.callee} не сообщает об отказе (её результат {result}: нужен bool, указатель или целое)"))
         return ""
     }
     arrow := declaration.results.len == 0 ? "" : " -> "
@@ -346,7 +346,7 @@ fun cw_procedure(index: *CwIndex, declaration: &CwProcedure, source: int) -> str
     alias := tr_text(declaration.qualifier)
     binding := cw_binding(index.package_id, declaration.qualifier, source)
     if binding == 0 {
-        sp_error(declaration.position, "@wrap {name}: {alias} — не заголовок C (import {alias} \"x.h\")")
+        sp_error(declaration.position, (kc_english() ? "@wrap {name}: {alias} is not a C header (import {alias} \"x.h\")" : "@wrap {name}: {alias} — не заголовок C (import {alias} \"x.h\")"))
         return ""
     }
     procedure := cw_find(*index, binding, declaration.method)
@@ -354,9 +354,9 @@ fun cw_procedure(index: *CwIndex, declaration: &CwProcedure, source: int) -> str
         reason := kc_call_package(binding, 3, declaration.method)
         method := tr_text(declaration.method)
         if reason != 0 {
-            sp_error(declaration.position, "@wrap {name}: {alias}.{method} нет: {tr_text(reason)}")
+            sp_error(declaration.position, (kc_english() ? "@wrap {name}: no {alias}.{method} found: {tr_text(reason)}" : "@wrap {name}: {alias}.{method} нет: {tr_text(reason)}"))
         } else {
-            sp_error(declaration.position, "@wrap {name}: в {alias} нет функции {method}")
+            sp_error(declaration.position, (kc_english() ? "@wrap {name}: {alias} has no function {method}" : "@wrap {name}: в {alias} нет функции {method}"))
         }
         return ""
     }
@@ -375,7 +375,7 @@ fun cw_collect(index: *CwIndex, marks: &CwFile, source: int) {
         if binding == 0 {
             name := tr_text(resource.name)
             alias := tr_text(resource.qualifier)
-            sp_error(resource.position, "@resource {name}: {alias} — не заголовок C (import {alias} \"x.h\")")
+            sp_error(resource.position, (kc_english() ? "@resource {name}: {alias} is not a C header (import {alias} \"x.h\")" : "@resource {name}: {alias} — не заголовок C (import {alias} \"x.h\")"))
             continue
         }
         key := "{binding}:{tr_text(resource.c_type)}"
@@ -443,7 +443,7 @@ fun cw_expand(owner: int) {
             continue
         }
         text := cw_source(*index, &cw_files[slot], kc_sp_file(file))
-        path := "{tr_text(package_input_path(file))} (@resource и @wrap — так их видит Kontur)"
+        path := (kc_english() ? "{tr_text(package_input_path(file))} (@resource and @wrap as seen by Kontur)" : "{tr_text(package_input_path(file))} (@resource и @wrap — так их видит Kontur)")
         generated := kc_source_append(owner, tc_native_text(&path), tc_native_text(&text), file)
         cw_attach(owner, generated, &cw_files[slot])
     }

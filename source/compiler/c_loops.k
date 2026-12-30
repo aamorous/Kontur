@@ -14,7 +14,7 @@ fun cg_give_point(s: int, counter: &string) {
     case 2:
         step := cg_next_wait()
         if !kc_task_resume_valid(step) {
-            kc_cli_fatal(tc_native_text("в задаче больше 32767 ожиданий и циклов"))
+            kc_cli_fatal(tc_native_text((kc_english() ? "more than 32,767 waits and loops in one task" : "в задаче больше 32767 ожиданий и циклов")))
         }
         cg_line("if (__builtin_expect(K_LOAD_RELAXED(k_give_n) != 0, 0) && k_give_step()) {{")
         cg_line("\tfr->_w.w.st = {step};")

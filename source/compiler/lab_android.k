@@ -5,7 +5,7 @@ when build.os != "web" {
         project := kc_path_full(lab_directory(root))
         input := package_child(project, "dev/assemble.k")
         if kc_path_kind(input) != 1 {
-            cli_fatal("Kontur Lab: нет {tr_text(input)}")
+            cli_fatal((kc_english() ? "Kontur Lab: missing {tr_text(input)}" : "Kontur Lab: нет {tr_text(input)}"))
         }
         target := requested == 0 ? package_child(project, ".build/android/kontur-lab.apk") : requested
         path := tr_text(target)
@@ -18,7 +18,7 @@ when build.os != "web" {
         kc_sh_fs(8, folder, 0)
         work := kc_cli_workdir(folder)
         if work == 0 {
-            cli_fatal("Kontur Lab: нет рабочей папки рядом с {path}")
+            cli_fatal((kc_english() ? "Kontur Lab: cannot create a working directory next to {path}" : "Kontur Lab: нет рабочей папки рядом с {path}"))
         }
         defer kc_cli_remove_tree(work)
         exe := kc_sh_fs(6, 0, 0)
@@ -41,10 +41,10 @@ when build.os != "web" {
         signed := package_child(work, "kontur-lab.{format}")
         size := kc_info_size(signed)
         if size <= 0 || !kc_sh_replace(signed, out) {
-            cli_write("Kontur Lab: не удалось записать {path}\n", true)
+            cli_write((kc_english() ? "Kontur Lab: cannot write {path}\n" : "Kontur Lab: не удалось записать {path}\n"), true)
             return false
         }
-        cli_write("{path}: {size / 1024} КБ\n")
+        cli_write((kc_english() ? "{path}: {size / 1024} KB\n" : "{path}: {size / 1024} КБ\n"))
         return true
     }
 }

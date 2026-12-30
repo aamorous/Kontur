@@ -30,7 +30,7 @@
 
 @safe extern fun kc_sp_make_position(line, column, file: int) -> int
 
-@safe extern fun kc_sp_error(position, text: int)
+@safe extern fun kc_sp_error(position, text: int, suppress_followups: bool)
 
 @safe extern fun kc_sp_proc(node, field: int) -> int
 
@@ -44,8 +44,8 @@
 
 @safe extern fun kc_sp_error_note(procedure: int)
 
-fun sp_error(position: int, message: &string) {
-    kc_sp_error(position, tc_native_text(message))
+fun sp_error(position: int, message: &string, suppress_followups: bool = false) {
+    kc_sp_error(position, tc_native_text(message), suppress_followups)
 }
 
 fun sp_enter(pkg: int) {
@@ -78,7 +78,7 @@ export fun kc_check_program() {
         }
         tc_set_context(9, 1)
         if target == "web" || target == "windows" {
-            sp_error(sp_file_start(kc_sp_item(1, pkg, 0)), "std:net под {target} пока нет (сокеты: Linux, macOS, Android)")
+            sp_error(sp_file_start(kc_sp_item(1, pkg, 0)), (kc_english() ? "std:net is unavailable on {target}. Sockets are supported on Linux, macOS and Android" : "std:net под {target} пока нет (сокеты: Linux, macOS, Android)"))
         }
     }
     if target == "web" {
@@ -196,7 +196,7 @@ export fun kc_check_program() {
                     for previous_index in 0..procedure_index {
                         previous := kc_sp_item(6, symbol, previous_index)
                         if kc_tc_proc(previous, 0) != 0 && kc_sp_overlap(procedure, previous) {
-                            tc_error_at(2, procedure, "{name}: обобщённые перегрузки пересекаются (строка {kc_sp_proc(previous, 5)}); первый аргумент должен однозначно выбирать процедуру")
+                            tc_error_at(2, procedure, (kc_english() ? "{name}: overlapping generic overloads (line {kc_sp_proc(previous, 5)}). The first argument must uniquely identify the function" : "{name}: обобщённые перегрузки пересекаются (строка {kc_sp_proc(previous, 5)}); первый аргумент должен однозначно выбирать процедуру"))
                         }
                     }
                     procedure_index += 1
@@ -211,7 +211,7 @@ export fun kc_check_program() {
                         }
                     }
                     if other {
-                        tc_error_at(2, procedure, "процедур {name} несколько: у каждой должен быть первый параметр своего типа (без параметров — только одна)")
+                        tc_error_at(2, procedure, (kc_english() ? "overloads of {name} must have distinct first parameter types. Only one may take no arguments" : "процедур {name} несколько: у каждой должен быть первый параметр своего типа (без параметров — только одна)"))
                     }
                     procedure_index += 1
                     continue
@@ -220,7 +220,7 @@ export fun kc_check_program() {
                 for previous_index in 0..procedure_index {
                     previous := kc_sp_item(6, symbol, previous_index)
                     if kc_tc_proc(previous, 0) == 0 && kc_tc_proc(previous, 6) > 0 && kc_tc_parameter(previous, 0, 0) == first_type {
-                        tc_error_at(2, procedure, "{name} для {tc_name(first_type)} уже есть (строка {kc_sp_proc(previous, 5)})")
+                        tc_error_at(2, procedure, (kc_english() ? "{name} is already defined for {tc_name(first_type)} on line {kc_sp_proc(previous, 5)}" : "{name} для {tc_name(first_type)} уже есть (строка {kc_sp_proc(previous, 5)})"))
                     }
                 }
                 base := tr_text(ci_procedure_default(procedure, kc_tc_symbol(symbol, 37)))
@@ -244,15 +244,15 @@ export fun kc_check_program() {
                 binding := kc_sp_import(pkg, mark.qualifier, kc_sp_file(file))
                 position := mark.position
                 if binding == 0 && tc_builtin_module(&qualifier) {
-                    sp_error(position, "@safe {qualifier}.{name} — только для функций C (из заголовка: import sdl \"x.h\"); {qualifier} и так безопасен")
+                    sp_error(position, (kc_english() ? "@safe {qualifier}.{name} applies only to imported C functions (import sdl \"x.h\"). {qualifier} is already safe" : "@safe {qualifier}.{name} — только для функций C (из заголовка: import sdl \"x.h\"); {qualifier} и так безопасен"))
                     continue
                 }
                 if binding == 0 {
-                    sp_error(position, "нет пакета {qualifier}: заголовок C — import {qualifier} \"x.h\"")
+                    sp_error(position, (kc_english() ? "package {qualifier} not found. Import a C header with import {qualifier} \"x.h\"" : "нет пакета {qualifier}: заголовок C — import {qualifier} \"x.h\""))
                     continue
                 }
                 if kc_sp_package(binding, 1) == 0 {
-                    sp_error(position, "@safe {qualifier}.{name} — для функций из заголовка C (import {qualifier} \"x.h\"); у своих — @safe перед extern fun")
+                    sp_error(position, (kc_english() ? "@safe {qualifier}.{name} requires a C header (import {qualifier} \"x.h\"). For your own declarations put @safe before extern fun" : "@safe {qualifier}.{name} — для функций из заголовка C (import {qualifier} \"x.h\"); у своих — @safe перед extern fun"))
                     continue
                 }
                 symbol := kc_sp_scope_get(kc_sp_package(binding, 4), mark.name)
@@ -262,10 +262,10 @@ export fun kc_check_program() {
                     likely := tc_near_name(&name, false)
                     tc_set_context(19, saved)
                     if likely.len > 0 {
-                        sp_error(position, "в {qualifier} нет функции {name} — может, {likely}?")
+                        sp_error(position, (kc_english() ? "{qualifier} has no function {name}. Did you mean {likely}?" : "в {qualifier} нет функции {name} — может, {likely}?"))
                     }
                     else {
-                        sp_error(position, "в {qualifier} нет функции {name}")
+                        sp_error(position, (kc_english() ? "{qualifier} has no function {name}" : "в {qualifier} нет функции {name}"))
                     }
                     continue
                 }
@@ -323,7 +323,7 @@ export fun kc_check_program() {
         kc_tc_parameter(procedure, 0, 0) != 0 && tc_string(kc_tc_parameter(procedure, 0, 0)) &&
         kc_tc_proc(procedure, 1) == builtins.void_id && kc_tc_proc(procedure, 0) == 0
         if !valid {
-            tc_error_at(2, procedure, "on_panic — то, что программа делает при панике (сохранить, записать отчёт), её зовут так: on_panic fun(message: &string), без результата")
+            tc_error_at(2, procedure, (kc_english() ? "on_panic runs when the program panics. Use fun on_panic(message: &string) with no return value" : "on_panic — то, что программа делает при панике (сохранить, записать отчёт), её зовут так: on_panic fun(message: &string), без результата"))
         }
     }
     index = 0
@@ -354,7 +354,7 @@ export fun kc_check_program() {
                 continue
             }
             if kc_tc_proc(procedure, 0) > 0 || kc_tc_proc(procedure, 6) > 0 || !sp_entry_result(kc_tc_proc(procedure, 1)) || kc_tc_proc(procedure, 5) != 0 {
-                tc_error_at(2, procedure, "@test — процедура без параметров с результатом void или void or string: @test fun {tc_text(6, procedure)}() {{ ... }}")
+                tc_error_at(2, procedure, (kc_english() ? "@test requires a parameterless function returning void or void or string, as in @test fun {tc_text(6, procedure)}() {{ ... }}" : "@test — процедура без параметров с результатом void или void or string: @test fun {tc_text(6, procedure)}() {{ ... }}"))
                 continue
             }
             kc_sp_append(1, 0, procedure)
@@ -371,7 +371,7 @@ export fun kc_check_program() {
             continue
         }
         if entry != 0 {
-            tc_error_at(2, procedure, "в программе несколько main: предыдущая на строке {kc_sp_proc(entry, 5)}")
+            tc_error_at(2, procedure, (kc_english() ? "multiple main functions. The previous one is on line {kc_sp_proc(entry, 5)}" : "в программе несколько main: предыдущая на строке {kc_sp_proc(entry, 5)}"))
         }
         entry = procedure
     }
@@ -382,12 +382,12 @@ export fun kc_check_program() {
     if (kc_sp_context(2, 0, false) != 0 || kc_sp_context(3, 0, false) != 0) &&
     (main_symbol == 0 || TcSymbolKind(kc_tc_symbol(main_symbol, 0)) != TcSymbolKind.Procedure) {
     } else if main_symbol == 0 || TcSymbolKind(kc_tc_symbol(main_symbol, 0)) != TcSymbolKind.Procedure {
-        sp_error(sp_file_start(kc_sp_item(1, main_package, 0)), "нет процедуры main")
+        sp_error(sp_file_start(kc_sp_item(1, main_package, 0)), (kc_english() ? "missing main function" : "нет процедуры main"))
     } else {
         entry = kc_sp_item(6, main_symbol, 0)
         _ = kc_sp_context(4, entry, true)
         if kc_sp_count(6, main_symbol) > 1 {
-            tc_error_at(2, kc_sp_item(6, main_symbol, 1), "в программе может быть только одна процедура main")
+            tc_error_at(2, kc_sp_item(6, main_symbol, 1), (kc_english() ? "a program may have only one main function" : "в программе может быть только одна процедура main"))
         }
         count := kc_tc_proc(entry, 6)
         valid_args := count == 0
@@ -399,7 +399,7 @@ export fun kc_check_program() {
             kc_tc_type(type_id, 1) == builtins.string_id
         }
         if !valid_args || !sp_entry_result(kc_tc_proc(entry, 1)) || kc_tc_proc(entry, 0) != 0 || kc_tc_proc(entry, 5) != 0 {
-            tc_error_at(2, entry, "точка входа — fun main() или fun main(args: list[string]) с результатом void или void or string")
+            tc_error_at(2, entry, (kc_english() ? "use fun main() or fun main(args: list[string]) returning void or void or string" : "точка входа — fun main() или fun main(args: list[string]) с результатом void или void or string"))
         }
     }
 }

@@ -8,7 +8,7 @@ when build.os != "web" {
 
     fun doc_render(builder: *DocBuilder, lines: &list[string], first, end, depth: int) -> string {
         out, paragraph: string
-        section: string = "начало"
+        section: string = (kc_english() ? "top" : "начало")
         i := first
         for i < end {
             line := &lines[i]

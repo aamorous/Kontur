@@ -44,7 +44,7 @@ fun vf_call_part(context: *VrBody, expression, part: int) -> VrOrigin {
             }
         }
         if !borrowed_result {
-            return vf_own("новая строка", position)
+            return vf_own((kc_english() ? "a new string" : "новая строка"), position)
         }
         result := vf_static()
         for index in 0..kc_tc_expr(expression, 12) {
@@ -70,7 +70,7 @@ fun vf_call_part(context: *VrBody, expression, part: int) -> VrOrigin {
     bits: u64
     for procedure in &callees {
         if kc_ob_read(2, procedure, 7) == 0 || (part >= 0 && !kc_view_result_slot(procedure, part)) {
-            return vf_own("{tc_text(6, procedure)}(...) даёт своё значение", position)
+            return vf_own((kc_english() ? "{tc_text(6, procedure)}(...) returns an owned value" : "{tc_text(6, procedure)}(...) даёт своё значение"), position)
         }
         bits |= vf_slot_bits(procedure, part)
     }

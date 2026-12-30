@@ -122,7 +122,7 @@ fun eb_program(e: int) -> int {
     count := kc_tc_expr(e, 12)
     pair := count > 1 && tc_expr_kind(kc_tc_item(0, e, 0)) == ExprKind.Ident
     if count == 0 || (!pair && tc_expr_kind(kc_tc_item(0, e, 0)) != ExprKind.String) {
-        tc_error(e, "embed.program: ожидается файл .k или пара функций @vertex и @fragment")
+        tc_error(e, (kc_english() ? "embed.program expects a .k file or an @vertex and @fragment pair" : "embed.program: ожидается файл .k или пара функций @vertex и @fragment"))
         return result
     }
     name := 0
@@ -165,7 +165,7 @@ fun eb_program(e: int) -> int {
     file := kc_tc_item(0, e, 0)
     if pair {
         if name != 0 || eb_key(e, 0).len != 0 || eb_key(e, 1).len != 0 {
-            tc_error(e, "embed.program: укажите две функции по порядку, без name")
+            tc_error(e, (kc_english() ? "embed.program: provide two positional functions without name" : "embed.program: укажите две функции по порядку, без name"))
             return result
         }
         linked := kg_link_pair(e, file, kc_tc_item(0, e, 1), false)
@@ -175,7 +175,7 @@ fun eb_program(e: int) -> int {
         return eb_link(e, linked.project, linked.program, target, &layout)
     }
     if eb_key(e, 0) == "source" {
-        tc_error(e, "embed.program: исходный GLSL удалён, объявите @vertex и @fragment на Контуре")
+        tc_error(e, (kc_english() ? "embed.program: raw GLSL was removed. Define @vertex and @fragment in Kontur" : "embed.program: исходный GLSL удалён, объявите @vertex и @fragment на Контуре"))
         return result
     }
     if !eb_literal(file, "path") {
@@ -196,7 +196,7 @@ fun eb_program(e: int) -> int {
     program := name == 0 ? 0 : sh_program(project, tr_text(name))
     if program == 0 {
         suffix := name == 0 ? "" : ": {tr_text(name)}"
-        tc_error(e, "embed.program: укажите имя @fragment или @compute{suffix}")
+        tc_error(e, (kc_english() ? "embed.program: specify the name of the @fragment or @compute function{suffix}" : "embed.program: укажите имя @fragment или @compute{suffix}"))
         return result
     }
     return eb_link(e, project, program, target, &layout)
@@ -220,7 +220,7 @@ fun eb_link(e, project, program, target: int, layout: &EbOptions) -> int {
             return result
         }
     } else {
-        tc_error(e, "embed.program: компиляция шейдеров доступна в настольном компиляторе")
+        tc_error(e, (kc_english() ? "embed.program: shader compilation requires the desktop compiler" : "embed.program: компиляция шейдеров доступна в настольном компиляторе"))
         return result
     }
     for part in 0..3 {
@@ -278,7 +278,7 @@ fun eb_options(e: int) -> EbOptions {
         switch key {
         case "target", "stage", "name":
             if duplicate || tc_expr_kind(arg) != ExprKind.String {
-                tc_error(arg, "embed.shader: {key} — одна строка в кавычках")
+                tc_error(arg, (kc_english() ? "embed.shader: {key} expects one quoted string" : "embed.shader: {key} — одна строка в кавычках"))
                 continue
             }
             value := sh_store(tc_text(2, arg))
@@ -291,7 +291,7 @@ fun eb_options(e: int) -> EbOptions {
             }
         case "vertex", "uniform", "push":
             if duplicate {
-                tc_error(arg, "embed.shader: {key} указан дважды")
+                tc_error(arg, (kc_english() ? "embed.shader: duplicate argument {key}" : "embed.shader: {key} указан дважды"))
             }
             record := kc_typecheck_shader_layout(arg)
             if key == "vertex" {
@@ -302,7 +302,7 @@ fun eb_options(e: int) -> EbOptions {
                 options.push = record
             }
         default:
-            tc_error(arg, "embed.shader: параметры target, stage, name, vertex, uniform, push; неизвестный {key}")
+            tc_error(arg, (kc_english() ? "embed.shader: expected target, stage, name, vertex, uniform or push. Unknown argument {key}" : "embed.shader: параметры target, stage, name, vertex, uniform, push; неизвестный {key}"))
         }
     }
     return options
@@ -352,7 +352,7 @@ fun eb_shader(e, file, path, data, input: int, formula: bool, options: *EbOption
         key := "{tr_text(path)}#shader:{tr_text(options.target)}:{tr_text(options.stage)}"
         kc_tc_expr_set(e, 17, eb_intern(sh_store(&key), bytes, kc_shader_job_size(job)))
     } else {
-        tc_error(e, "embed.shader: компиляция шейдеров доступна в настольном компиляторе")
+        tc_error(e, (kc_english() ? "embed.shader: shader compilation requires the desktop compiler" : "embed.shader: компиляция шейдеров доступна в настольном компиляторе"))
     }
 }
 
@@ -362,7 +362,7 @@ fun eb_file(e: int, name: &string, internal_stage: int = 0) -> int {
     }
     shader := name == "shader"
     if name != "file" && !shader {
-        tc_error(e, "в embed есть file, shader и program: embed.file(\"data.bin\") — байты файла в программе, embed.shader(paint) — шейдер под эту платформу")
+        tc_error(e, (kc_english() ? "embed provides file, shader and program. Use embed.file(\"data.bin\") to include bytes or embed.shader(paint) for the target platform" : "в embed есть file, shader и program: embed.file(\"data.bin\") — байты файла в программе, embed.shader(paint) — шейдер под эту платформу"))
         return builtins.text_view
     }
     tc_set_call_kind(e, CallKind.EmbedFile)
@@ -370,11 +370,11 @@ fun eb_file(e: int, name: &string, internal_stage: int = 0) -> int {
     file := count > 0 ? kc_tc_item(0, e, 0) : 0
     formula := shader && file != 0 && tc_expr_kind(file) == ExprKind.Ident
     if shader && eb_key(e, 0) == "source" {
-        tc_error(e, "embed.shader: исходный GLSL удалён, используйте функцию на Контуре")
+        tc_error(e, (kc_english() ? "embed.shader: raw GLSL was removed. Use a Kontur function" : "embed.shader: исходный GLSL удалён, используйте функцию на Контуре"))
         return builtins.text_view
     }
     if file == 0 || (!shader && count != 1) || (!formula && tc_expr_kind(file) != ExprKind.String) {
-        tc_error(e, "embed.{name}(\"путь\"): путь — строкой в кавычках (файл читается при сборке)")
+        tc_error(e, (kc_english() ? "embed.{name}(\"path\") expects a quoted path. The file is read at compile time" : "embed.{name}(\"путь\"): путь — строкой в кавычках (файл читается при сборке)"))
         return builtins.text_view
     }
     errors := kc_error_count()
@@ -391,7 +391,7 @@ fun eb_file(e: int, name: &string, internal_stage: int = 0) -> int {
         if procedure != 0 && sh_with_uniform(procedure) {
             declared := kc_tc_parameter(procedure, 1, 0)
             if options.settings != 0 && options.settings != declared {
-                tc_error(e, "embed.shader: uniform не совпадает с параметром функции")
+                tc_error(e, (kc_english() ? "embed.shader: uniform does not match the function parameter" : "embed.shader: uniform не совпадает с параметром функции"))
             }
             options.settings = declared
         }
@@ -430,14 +430,14 @@ fun eb_file(e: int, name: &string, internal_stage: int = 0) -> int {
             if (options.name == 0 || sh_text(candidate, 2, 0) == tr_text(options.name)) &&
             (options.stage == 0 || sh_stage(candidate) == tr_text(options.stage)) {
                 if block != 0 {
-                    tc_error(file, "embed.shader: укажите имя функции через name")
+                    tc_error(file, (kc_english() ? "embed.shader: supply the function name via name" : "embed.shader: укажите имя функции через name"))
                     return builtins.text_view
                 }
                 block = candidate
             }
         }
         if block == 0 {
-            tc_error(file, "embed.shader: в модуле нет подходящей стадии")
+            tc_error(file, (kc_english() ? "embed.shader: no matching stage in this module" : "embed.shader: в модуле нет подходящей стадии"))
             return builtins.text_view
         }
         path = sh_read(block, 2, 5)
@@ -448,7 +448,7 @@ fun eb_file(e: int, name: &string, internal_stage: int = 0) -> int {
     input := sh_filesystem(3, path) != 0 ? sh_filesystem(4, path) : 0
     data := input != 0 ? sh_read(input, 6, 0) : 0
     if data == 0 {
-        tc_error(file, "нет файла {tr_text(relative)} (путь — от папки этого файла: {tr_text(sh_filesystem(0, eb_directory(e)))})")
+        tc_error(file, (kc_english() ? "file {tr_text(relative)} not found. Paths are relative to {tr_text(sh_filesystem(0, eb_directory(e)))}" : "нет файла {tr_text(relative)} (путь — от папки этого файла: {tr_text(sh_filesystem(0, eb_directory(e)))})"))
         return builtins.text_view
     }
     if shader {

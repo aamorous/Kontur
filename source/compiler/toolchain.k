@@ -178,15 +178,15 @@ fun cc_platforms(alias: &string) -> string {
 fun cc_hint(alias: &string) -> string {
     switch alias {
     case "mingw":
-        return "llvm-mingw с Clang для целевой архитектуры"
+        return (kc_english() ? "llvm-mingw with Clang for the target architecture" : "llvm-mingw с Clang для целевой архитектуры").clone()
     case "ndk":
-        return "Android NDK: ANDROID_NDK_HOME=папка NDK или ANDROID_HOME с ndk/ внутри (Android Studio → SDK Manager → NDK)"
+        return (kc_english() ? "Android NDK. Set ANDROID_NDK_HOME to the NDK directory or ANDROID_HOME to the SDK containing ndk/ (Android Studio → SDK Manager → NDK)" : "Android NDK: ANDROID_NDK_HOME=папка NDK или ANDROID_HOME с ndk/ внутри (Android Studio → SDK Manager → NDK)").clone()
     case "emcc":
-        return "emcc из emsdk (source emsdk_env.sh) или EMSDK=папка emsdk"
+        return (kc_english() ? "emcc from emsdk (source emsdk_env.sh) or EMSDK pointing to the emsdk directory" : "emcc из emsdk (source emsdk_env.sh) или EMSDK=папка emsdk").clone()
     case "xcode":
-        return "Xcode — только на macOS (xcrun, clang)"
+        return (kc_english() ? "Xcode requires macOS (xcrun, clang)" : "Xcode — только на macOS (xcrun, clang)").clone()
     case "gnu":
-        return "Clang с библиотеками целевой архитектуры Linux"
+        return (kc_english() ? "Clang with the target Linux libraries" : "Clang с библиотеками целевой архитектуры Linux").clone()
     }
     return ""
 }
@@ -254,12 +254,12 @@ fun cc_resolve(option: int) -> int {
     }
     os := tc_text(13, 0)
     if cc_kind(&os) != alias {
-        cli_fatal("компилятор C «{alias}» собирает под {platforms} — не под {os}")
+        cli_fatal((kc_english() ? "C compiler '{alias}' targets {platforms}, expected {os}" : "компилятор C «{alias}» собирает под {platforms} — не под {os}"))
     }
     driver := cc_cross()
     if driver == 0 {
         arch := tc_text(14, 0)
-        cli_fatal("компилятор C «{alias}» под {os} ({arch}): здесь его нет — {cc_hint(&alias)}")
+        cli_fatal((kc_english() ? "C compiler '{alias}' for {os} ({arch}) unavailable. Install {cc_hint(&alias)}" : "компилятор C «{alias}» под {os} ({arch}): здесь его нет — {cc_hint(&alias)}"))
     }
     return driver
 }

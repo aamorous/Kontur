@@ -61,7 +61,7 @@ fun package_dependency(request, file, declaration: int) -> PackageDependency {
     }
     at := kc_package_import(request, file, declaration, 2)
     if name == "std:runtime_task" {
-        sp_error(at, "std:runtime_task — внутренний пакет компилятора")
+        sp_error(at, (kc_english() ? "std:runtime_task is reserved for the compiler" : "std:runtime_task — внутренний пакет компилятора"))
         return PackageDependency{}
     }
     target := origin
@@ -71,7 +71,7 @@ fun package_dependency(request, file, declaration: int) -> PackageDependency {
             return PackageDependency{}
         }
         if !package_path_found(target) {
-            sp_error(at, "нет пакета {name}: нет папки или файла .k {tr_text(target)}")
+            sp_error(at, (kc_english() ? "package {name} not found. Expected a directory or a .k file at {tr_text(target)}" : "нет пакета {name}: нет папки или файла .k {tr_text(target)}"))
             return PackageDependency{}
         }
     }
@@ -110,7 +110,7 @@ export fun kc_load_package_graph(root: int) -> int {
                 continue
             case PackagePhase.Loading:
                 path := tr_text(kc_package_origin(request, false))
-                sp_error(kc_package_origin(request, true), "пакеты подключают друг друга по кругу (через {path}): общее вынесите в третий пакет")
+                sp_error(kc_package_origin(request, true), (kc_english() ? "import cycle through {path}. Move the shared code to a third package" : "пакеты подключают друг друга по кругу (через {path}): общее вынесите в третий пакет"))
                 continue
             case PackagePhase.Failed:
                 continue

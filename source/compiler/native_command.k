@@ -62,7 +62,7 @@ fun cc_release(command: int, config: &CliBuild, os: &string, tiny: bool) {
 
 fun cc_flags(command: int, mode: CcMode, config: &CliBuild, os: &string, verify, tiny, arm_clang: bool) {
     if (mode == CcMode.Address || mode == CcMode.Thread) && tiny {
-        cli_fatal("TinyCC не поддерживает --asan и --tsan, укажите GCC или Clang через --cc")
+        cli_fatal((kc_english() ? "TinyCC does not support --asan or --tsan. Select GCC or Clang with --cc" : "TinyCC не поддерживает --asan и --tsan, укажите GCC или Clang через --cc"))
     }
     cli_word(command, "-std=c99")
     if verify {

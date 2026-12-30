@@ -52,7 +52,7 @@ fun sl_vertex(origin, inputs, record: int) {
     label := tc_name(record)
     count := kc_tc_type(record, 23)
     if inputs == 0 || kc_jv_count(inputs) != count {
-        tc_error(origin, "embed.shader: vertex {label}: число полей не совпадает с входами шейдера")
+        tc_error(origin, (kc_english() ? "embed.shader: vertex {label}: field count differs from shader input count" : "embed.shader: vertex {label}: число полей не совпадает с входами шейдера"))
         return
     }
     names: map[string, int]
@@ -63,7 +63,7 @@ fun sl_vertex(origin, inputs, record: int) {
             name = name[5..].clone()
         }
         if names.has(&name) {
-            tc_error(origin, "embed.shader: vertex {label}: повторяется вход {name}")
+            tc_error(origin, (kc_english() ? "embed.shader: vertex {label}: duplicate input {name}" : "embed.shader: vertex {label}: повторяется вход {name}"))
             return
         }
         names[name] = input
@@ -72,7 +72,7 @@ fun sl_vertex(origin, inputs, record: int) {
         name := tc_text(15, record, index)
         input := names.get(&name) or 0
         if input == 0 {
-            tc_error(origin, "embed.shader: vertex {label}: нет входа {name}")
+            tc_error(origin, (kc_english() ? "embed.shader: vertex {label}: missing input {name}" : "embed.shader: vertex {label}: нет входа {name}"))
             continue
         }
         kind := jv_text(input, "type")
@@ -89,21 +89,21 @@ fun sl_vertex(origin, inputs, record: int) {
             item = sl_base(kc_tc_type(item, 1))
         }
         if depth != 0 {
-            tc_error(origin, "embed.shader: vertex {label}.{name}: размеры массива входа шейдера не совпадают с Kontur {tc_name(field)}")
+            tc_error(origin, (kc_english() ? "embed.shader: vertex {label}.{name}: shader array dimensions differ from Kontur {tc_name(field)}" : "embed.shader: vertex {label}.{name}: размеры массива входа шейдера не совпадают с Kontur {tc_name(field)}"))
         } else if !sl_vertex_type(item, &kind) {
-            tc_error(origin, "embed.shader: vertex {label}.{name}: Kontur {tc_name(field)}, шейдер {kind}")
+            tc_error(origin, (kc_english() ? "embed.shader: vertex {label}.{name}: Kontur {tc_name(field)}, shader {kind}" : "embed.shader: vertex {label}.{name}: Kontur {tc_name(field)}, шейдер {kind}"))
         }
     }
 }
 
 fun sl_struct(origin, types, block, record: int, label: &string, depth: int) {
     if depth > 32 {
-        tc_error(origin, "embed.shader: слишком глубокая структура {label}")
+        tc_error(origin, (kc_english() ? "embed.shader: struct {label} nested too deeply" : "embed.shader: слишком глубокая структура {label}"))
         return
     }
     members := jv_get(block, "members")
     if members == 0 || kc_jv_count(members) != kc_tc_type(record, 23) {
-        tc_error(origin, "embed.shader: {label}: число полей структуры не совпадает с шейдером")
+        tc_error(origin, (kc_english() ? "embed.shader: {label}: struct field count differs from the shader" : "embed.shader: {label}: число полей структуры не совпадает с шейдером"))
         return
     }
     cursor := 0
@@ -117,39 +117,39 @@ fun sl_struct(origin, types, block, record: int, label: &string, depth: int) {
         cursor = ce_after(&info)
         expected := jv_int(member, "offset", -1)
         if name != field || info.offset != expected {
-            tc_error(origin, "embed.shader: {path}: поле/offset не совпадает: Kontur {field} @{info.offset}, шейдер {name} @{expected} (std140)")
+            tc_error(origin, (kc_english() ? "embed.shader: {path}: field or offset mismatch. Kontur {field} @{info.offset}, shader {name} @{expected} (std140)" : "embed.shader: {path}: поле/offset не совпадает: Kontur {field} @{info.offset}, шейдер {name} @{expected} (std140)"))
         }
         item := sl_base(kc_tc_field(record, i, 0))
         array := jv_get(member, "array")
         if kc_jv_count(array) != 0 {
             literal := jv_get(member, "array_size_is_literal")
             if kc_jv_count(array) != 1 || !sl_fixed(array, literal, 0, item) {
-                tc_error(origin, "embed.shader: {path}: длина массива не совпадает с std140")
+                tc_error(origin, (kc_english() ? "embed.shader: {path}: array length differs from std140" : "embed.shader: {path}: длина массива не совпадает с std140"))
                 continue
             }
             stride := jv_int(member, "array_stride", -1)
             item = sl_base(kc_tc_type(item, 1))
             size := ce_layout(item).size
             if size != stride {
-                tc_error(origin, "embed.shader: {path}: шаг массива Kontur {size}, std140 {stride}")
+                tc_error(origin, (kc_english() ? "embed.shader: {path}: Kontur array stride {size}, std140 stride {stride}" : "embed.shader: {path}: шаг массива Kontur {size}, std140 {stride}"))
             }
         } else if tc_kind(item) == TcTypeKind.Array {
-            tc_error(origin, "embed.shader: {path}: шейдер ожидает не массив")
+            tc_error(origin, (kc_english() ? "embed.shader: {path}: shader expects a non-array value" : "embed.shader: {path}: шейдер ожидает не массив"))
             continue
         }
         nested := jv_get(types, &kind)
         if nested != 0 {
             if tc_kind(item) != TcTypeKind.Struct || tc_algebra(item) {
-                tc_error(origin, "embed.shader: {path}: нужна вложенная структура")
+                tc_error(origin, (kc_english() ? "embed.shader: {path}: expected a nested struct" : "embed.shader: {path}: нужна вложенная структура"))
             } else {
                 sl_struct(origin, types, nested, item, &path, depth + 1)
             }
         } else if !sl_type(item, &kind) {
-            tc_error(origin, "embed.shader: {path}: Kontur {tc_name(item)}, шейдер {kind}")
+            tc_error(origin, (kc_english() ? "embed.shader: {path}: Kontur {tc_name(item)}, shader {kind}" : "embed.shader: {path}: Kontur {tc_name(item)}, шейдер {kind}"))
         }
         width := kc_tc_type(item, 4)
         if width != 0 && (jv_int(member, "matrix_stride") != width * 4 || kc_jv_true(jv_get(member, "row_major"))) {
-            tc_error(origin, "embed.shader: {path}: matrix stride/major не совпадает с раскладкой Kontur")
+            tc_error(origin, (kc_english() ? "embed.shader: {path}: matrix stride or major order differs from the Kontur layout" : "embed.shader: {path}: matrix stride/major не совпадает с раскладкой Kontur"))
         }
     }
 }
@@ -157,12 +157,12 @@ fun sl_struct(origin, types, block, record: int, label: &string, depth: int) {
 fun sl_block(origin, root, item: int, key: &string) {
     blocks := jv_get(root, key)
     if kc_jv_count(blocks) != 1 {
-        tc_error(origin, "embed.shader: {tc_name(item)}: ожидается ровно один блок {key}")
+        tc_error(origin, (kc_english() ? "embed.shader: {tc_name(item)}: expected exactly one {key} block" : "embed.shader: {tc_name(item)}: ожидается ровно один блок {key}"))
         return
     }
     entry := kc_jv_at(blocks, 0)
     if kc_jv_count(jv_get(entry, "array")) != 0 {
-        tc_error(origin, "embed.shader: {tc_name(item)}: массив блоков {key} не соответствует одной структуре")
+        tc_error(origin, (kc_english() ? "embed.shader: {tc_name(item)}: an array of {key} blocks cannot match a single struct" : "embed.shader: {tc_name(item)}: массив блоков {key} не соответствует одной структуре"))
         return
     }
     types := jv_get(root, "types")
@@ -176,14 +176,14 @@ fun sl_block(origin, root, item: int, key: &string) {
         }
         size := ce_layout(item).size
         if size != expected || size == 2147483647 {
-            tc_error(origin, "embed.shader: {tc_name(item)}: размер Kontur {size}, std140 {expected}")
+            tc_error(origin, (kc_english() ? "embed.shader: {tc_name(item)}: Kontur size {size}, std140 size {expected}" : "embed.shader: {tc_name(item)}: размер Kontur {size}, std140 {expected}"))
         }
     }
 }
 
 fun sl_layout(origin, root, vertex, settings, push: int) {
     if root == 0 {
-        tc_error(origin, "embed.shader: некорректное описание интерфейса SPIR-V")
+        tc_error(origin, (kc_english() ? "embed.shader: invalid SPIR-V interface description" : "embed.shader: некорректное описание интерфейса SPIR-V"))
         return
     }
     if vertex != 0 {
@@ -210,7 +210,7 @@ fun sl_program(origin, project, program: int, layout: &EbOptions) {
         }
         root := sh_read(block, 2, 6)
         if root == 0 {
-            tc_error(origin, "embed.program: {name}: некорректное описание интерфейса SPIR-V")
+            tc_error(origin, (kc_english() ? "embed.program: {name}: invalid SPIR-V interface description" : "embed.program: {name}: некорректное описание интерфейса SPIR-V"))
             return
         }
         ub := kc_jv_count(jv_get(root, "ubos")) != 0

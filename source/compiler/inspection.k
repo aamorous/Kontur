@@ -73,7 +73,7 @@
             }
             source := inspect_arg(args, 2)
             if count < 4 || source == 0 {
-                cli_fatal("kontur ir файл.k|папка --hir|--mir|--optimized|--pretty|--asm")
+                cli_fatal((kc_english() ? "kontur ir file.k|dir --hir|--mir|--optimized|--pretty|--asm" : "kontur ir файл.k|папка --hir|--mir|--optimized|--pretty|--asm"))
             }
             stage := IrStage.None
             listing, pretty, positions := false, false, false

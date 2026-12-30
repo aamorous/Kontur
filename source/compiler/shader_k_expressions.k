@@ -3,7 +3,7 @@ fun kg_sample(m: *KgModule, g: *KgBody, name: &string, args: &list[KgValue]) -> 
     fetch := name == "texel_fetch"
     grad := name == "sample_grad"
     if args.len < 2 || !kg_resource(args[0].ty) || args[0].ty == "sampler" {
-        kg_error(*m, "{name}: нужна текстура и координаты")
+        kg_error(*m, (kc_english() ? "{name}: expected a texture and coordinates" : "{name}: нужна текстура и координаты"))
         return {}
     }
     texture := args[0].ty.clone()
@@ -12,20 +12,20 @@ fun kg_sample(m: *KgModule, g: *KgBody, name: &string, args: &list[KgValue]) -> 
     base := paired ? 2 : 1
     expected := grad ? 3 : name == "sample" || size ? 1 : 2
     if args.len != base + expected {
-        kg_error(*m, "{name}: неправильное число аргументов")
+        kg_error(*m, (kc_english() ? "{name}: incorrect argument count" : "{name}: неправильное число аргументов"))
         return {}
     }
     if size || fetch {
         lod := args.len - 1
         if !args[lod].literal || args[lod].ty != "i32" || args[lod].code != "0" {
-            kg_error(*m, "{name}: для прямого доступа к текстуре укажите уровень 0")
+            kg_error(*m, (kc_english() ? "{name}: specify level 0 for direct texture access" : "{name}: для прямого доступа к текстуре укажите уровень 0"))
             return {}
         }
     }
     if !size {
         coords := texture == "texture2D" ? "vec2" : "vec3"
         if (fetch && texture == "textureCube") || args[base].ty != (fetch ? "i{coords}" : coords.clone()) || args[base].count != 0 {
-            kg_error(*m, "{name}: неверный тип координат для {texture}")
+            kg_error(*m, (kc_english() ? "{name}: invalid coordinate type for {texture}" : "{name}: неверный тип координат для {texture}"))
             return {}
         }
     }
@@ -76,11 +76,11 @@ fun kg_intrinsic(m: *KgModule, g: *KgBody, name: &string, args: &list[KgValue]) 
     case "all", "any":
         output = "bool"
     default:
-        kg_error(*m, "Функция {name} недоступна на GPU")
+        kg_error(*m, (kc_english() ? "Function {name} is unavailable on the GPU" : "Функция {name} недоступна на GPU"))
         return {}
     }
     if args.len < minimum || args.len > maximum {
-        kg_error(*m, "Неверное число аргументов {name}")
+        kg_error(*m, (kc_english() ? "Incorrect argument count for {name}" : "Неверное число аргументов {name}"))
         return {}
     }
     if output.len == 0 {
@@ -90,7 +90,7 @@ fun kg_intrinsic(m: *KgModule, g: *KgBody, name: &string, args: &list[KgValue]) 
     code: string
     for arg in &args {
         if !kg_value_type(arg.ty) || arg.count != 0 {
-            kg_error(*m, "{name}: требуется скаляр, вектор или матрица")
+            kg_error(*m, (kc_english() ? "{name}: expected a scalar, vector or matrix" : "{name}: требуется скаляр, вектор или матрица"))
         }
         if arg.literal && arg.ty == "i32" && kg_component(&output) == "f32" {
             kg_append(*code, "float({arg.code})")
@@ -109,7 +109,7 @@ fun kg_constructor(m: *KgModule, g: *KgBody, ty: &string, args: *list[KgValue], 
         seen: map[string, int]
         for i in 0..keys.len {
             if keys[i].len == 0 || seen.has(keys[i]) {
-                kg_error(*m, "Для {ty} укажите поля по именам, без повторов")
+                kg_error(*m, (kc_english() ? "Specify each field of {ty} once by name" : "Для {ty} укажите поля по именам, без повторов"))
                 return {}
             }
             seen[keys[i].clone()] = i
@@ -121,29 +121,29 @@ fun kg_constructor(m: *KgModule, g: *KgBody, ty: &string, args: *list[KgValue], 
                 kg_append(*code, args[index].code)
                 found += 1
             } else if f.role == "position" || (f.role == "" && f.name == "position" && f.ty == "vec4") {
-                kg_error(*m, "В {ty} не задана позиция {f.name}")
+                kg_error(*m, (kc_english() ? "{ty} is missing position {f.name}" : "В {ty} не задана позиция {f.name}"))
                 return {}
             } else {
                 kg_append(*code, kg_zero(*m, f.ty))
             }
         }
         if found != keys.len {
-            kg_error(*m, "Неизвестное поле {ty}")
+            kg_error(*m, (kc_english() ? "Unknown field {ty}" : "Неизвестное поле {ty}"))
         }
     } else {
         if !kg_value_type(ty) {
-            kg_error(*m, "Неизвестный тип {ty}")
+            kg_error(*m, (kc_english() ? "Unknown type {ty}" : "Неизвестный тип {ty}"))
             return {}
         }
         if args.len == 0 {
             return KgValue{ty: ty.clone(), code: kg_zero(*m, ty)}
         }
         if kg_scalar(ty) && args.len != 1 {
-            kg_error(*m, "Преобразование в {ty} требует один аргумент")
+            kg_error(*m, (kc_english() ? "Conversion to {ty} requires one argument" : "Преобразование в {ty} требует один аргумент"))
         }
         for i in 0..args.len {
             if keys[i].len != 0 || args[i].count != 0 || !kg_value_type(args[i].ty) {
-                kg_error(*m, "Некорректный аргумент конструктора {ty}")
+                kg_error(*m, (kc_english() ? "Invalid constructor argument for {ty}" : "Некорректный аргумент конструктора {ty}"))
                 return {}
             }
             kg_append(*code, args[i].code)
@@ -166,7 +166,7 @@ fun kg_call(m: *KgModule, g: *KgBody, name: &string, literal: bool) -> KgValue {
         keys.push(key)
         args.push(kg_expr(*m, *g))
         if args.len > 128 {
-            kg_error(*m, "Слишком много аргументов в шейдере")
+            kg_error(*m, (kc_english() ? "Too many shader arguments" : "Слишком много аргументов в шейдере"))
         }
         kg_breaks(*m)
         if !kg_eat(*m, LexKind.Comma) {
@@ -183,7 +183,7 @@ fun kg_call(m: *KgModule, g: *KgBody, name: &string, literal: bool) -> KgValue {
     }
     if id := m.names.get(name) {
         if m.functions[id].stage != "" || args.len != m.functions[id].args.len {
-            kg_error(*m, "Нельзя вызвать стадию как помощник или нарушено число аргументов {name}")
+            kg_error(*m, (kc_english() ? "Cannot call a stage as a helper or incorrect argument count for {name}" : "Нельзя вызвать стадию как помощник или нарушено число аргументов {name}"))
             return {}
         }
         values: string
@@ -211,7 +211,7 @@ fun kg_primary(m: *KgModule, g: *KgBody) -> KgValue {
             item.lo, item.hi = -item.hi, -item.lo
         }
         if kind == LexKind.Bang && item.ty != "bool" {
-            kg_error(*m, "Операция ! требует bool")
+            kg_error(*m, (kc_english() ? "Operator ! requires bool" : "Операция ! требует bool"))
         }
         if kind == LexKind.Tilde {
             item.bounded, item.literal = false, false
@@ -231,7 +231,7 @@ fun kg_primary(m: *KgModule, g: *KgBody) -> KgValue {
         for i in 0..word.len {
             c := word[i]
             if !digit(c) && c != '.' && c != '+' && c != '-' && c != 'e' && c != 'E' {
-                kg_error(*m, "Недопустимый литерал f32")
+                kg_error(*m, (kc_english() ? "Invalid f32 literal" : "Недопустимый литерал f32"))
                 return {}
             }
         }
@@ -257,7 +257,7 @@ fun kg_primary(m: *KgModule, g: *KgBody) -> KgValue {
 // operations with a defined lowering and whitelisted, side-effect-free calls.
 fun kg_expr(m: *KgModule, g: *KgBody, minimum: int = 1) -> KgValue {
     if m.failed || g.depth >= 64 {
-        kg_error(*m, "Слишком глубокое выражение в шейдере")
+        kg_error(*m, (kc_english() ? "Shader expression nested too deeply" : "Слишком глубокое выражение в шейдере"))
         return {}
     }
     g.depth += 1
@@ -267,7 +267,7 @@ fun kg_expr(m: *KgModule, g: *KgBody, minimum: int = 1) -> KgValue {
     for !m.failed {
         ops += 1
         if ops > 256 || v.code.len > 65536 {
-            kg_error(*m, "Слишком большое выражение в шейдере")
+            kg_error(*m, (kc_english() ? "Shader expression too large" : "Слишком большое выражение в шейдере"))
             break
         }
         if kg_eat(*m, LexKind.Dot) {
@@ -287,7 +287,7 @@ fun kg_expr(m: *KgModule, g: *KgBody, minimum: int = 1) -> KgValue {
             break
         }
         if kind == LexKind.KwIn || kind == LexKind.PlusWrap || kind == LexKind.MinusWrap || kind == LexKind.StarWrap {
-            kg_error(*m, "Оператор не поддерживается в шейдере")
+            kg_error(*m, (kc_english() ? "Unsupported shader operator" : "Оператор не поддерживается в шейдере"))
             break
         }
         op := kg_word(m)
@@ -297,7 +297,7 @@ fun kg_expr(m: *KgModule, g: *KgBody, minimum: int = 1) -> KgValue {
     }
     if minimum == 1 && !m.failed && kg_eat(*m, LexKind.Question) {
         if v.ty != "bool" {
-            kg_error(*m, "Условие должно быть типа bool")
+            kg_error(*m, (kc_english() ? "Condition must be bool" : "Условие должно быть типа bool"))
             return {}
         }
         left := kg_expr(*m, *g)

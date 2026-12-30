@@ -8,39 +8,39 @@ when build.os != "web" {
         e := LabExample{section: file.clone(), title: file.clone(), code: code.clone(), source: file.clone(), anchor: file.clone(),
             kind: "run", origin: "bench", line: 1, availability: "native"}
         if engine {
-            e.group = "Движок Kontur"
+            e.group = (kc_english() ? "Kontur engine" : "Движок Kontur").clone()
         } else if db {
-            e.group = "База данных и задачи"
+            e.group = (kc_english() ? "Database and tasks" : "База данных и задачи").clone()
         } else if key == "rpc_game" {
-            e.group = "Игра, RPC и база данных"
+            e.group = (kc_english() ? "Game, RPC and database" : "Игра, RPC и база данных").clone()
         } else if key == "list_retain" {
-            e.group = "Списки Kontur"
+            e.group = (kc_english() ? "Kontur lists" : "Списки Kontur").clone()
         } else if key == "task_latency" {
-            e.group = "Задержки задач Kontur"
+            e.group = (kc_english() ? "Kontur task latency" : "Задержки задач Kontur").clone()
         } else if key == "http_routes" {
-            e.group = "HTTP в Kontur и Go"
+            e.group = (kc_english() ? "HTTP in Kontur and Go" : "HTTP в Kontur и Go").clone()
         } else if local {
-            e.group = "Kontur: RPC и JSON"
+            e.group = (kc_english() ? "Kontur RPC and JSON" : "Kontur: RPC и JSON").clone()
         } else if sh_starts(key, "goose_") {
-            e.group = "Сравнение с Goose"
+            e.group = (kc_english() ? "Goose comparison" : "Сравнение с Goose").clone()
         } else if sh_starts(file, "bench/compare/") {
-            e.group = "Сравнение с Rust и Zig"
+            e.group = (kc_english() ? "Rust and Zig comparison" : "Сравнение с Rust и Zig").clone()
         } else if sh_starts(key, "sc_") {
-            e.group = "Сравнение: сценарии"
+            e.group = (kc_english() ? "Scenario comparisons" : "Сравнение: сценарии").clone()
         } else {
-            e.group = "Сравнение с Go и Odin (замеры)"
+            e.group = (kc_english() ? "Go and Odin benchmarks" : "Сравнение с Go и Odin (замеры)").clone()
         }
         if local || sh_starts(file, "bench/compare/") {
-            e.requirements = "Нативный измеряемый тест из вкладки «Замеры»."
+            e.requirements = (kc_english() ? "Native test from the Benchmarks tab." : "Нативный измеряемый тест из вкладки «Замеры».").clone()
         } else if key == "nbody" {
-            e.requirements = "Нужен нативный компилятор с заголовком math.h; импорт заголовка не поддержан xcc."
+            e.requirements = (kc_english() ? "Requires a native compiler with math.h. xcc does not import headers." : "Нужен нативный компилятор с заголовком math.h; импорт заголовка не поддержан xcc.").clone()
         } else if sh_starts(key, "http") {
-            e.requirements = "Нужен нативный HTTP-сервер; нагрузка — bench/http/load.go. Сокеты std:net недоступны в песочнице."
+            e.requirements = (kc_english() ? "Requires a native HTTP server and bench/http/load.go. The sandbox has no std:net sockets." : "Нужен нативный HTTP-сервер; нагрузка — bench/http/load.go. Сокеты std:net недоступны в песочнице.").clone()
         } else if sh_starts(file, "bench/tasks/") || key == "spawn" || key == "pipeline" || key == "parsum" || key == "sc_tasks" {
-            e.requirements = "Нативный тест задач и потоков запускается во вкладке «Замеры». Одностековая браузерная среда не поддерживает нужное возобновление задач и обратное давление каналов."
+            e.requirements = (kc_english() ? "Run the native task and thread benchmark in the Benchmarks tab. The browser uses a single stack." : "Нативный тест задач и потоков запускается во вкладке «Замеры». Одностековая браузерная среда не поддерживает нужное возобновление задач и обратное давление каналов.").clone()
         } else {
             e.availability = "web"
-            e.requirements = "Программа сравнения с полным объёмом работы из bench/."
+            e.requirements = (kc_english() ? "Full comparison workload from bench/." : "Программа сравнения с полным объёмом работы из bench/.").clone()
         }
         return e
     }

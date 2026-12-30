@@ -1,7 +1,7 @@
 fun kg_local(m: *KgModule, g: *KgBody, name: &string, value: KgValue) {
     for i in g.base..g.locals.len {
         if g.locals[i].name == name {
-            kg_error(*m, "Переменная {name} уже объявлена в этом блоке")
+            kg_error(*m, (kc_english() ? "Variable {name} is already declared in this block" : "Переменная {name} уже объявлена в этом блоке"))
             return
         }
     }
@@ -16,7 +16,7 @@ fun kg_init(m: *KgModule, g: *KgBody) {
         kg_require(*m, LexKind.Colon, ":")
         kg_type(*m, *field)
         if field.role != "" || field.count != 0 || field.ty == "void" || kg_resource(field.ty) {
-            kg_error(*m, "Недопустимый локальный тип {field.ty} в шейдере")
+            kg_error(*m, (kc_english() ? "Invalid local type {field.ty} in shader" : "Недопустимый локальный тип {field.ty} в шейдере"))
             return
         }
         kg_known(*m, *g, field.ty)
@@ -26,7 +26,7 @@ fun kg_init(m: *KgModule, g: *KgBody) {
         value = kg_expr(*m, *g)
         if inferred {
             if value.count != 0 || value.ty == "void" || kg_resource(value.ty) {
-                kg_error(*m, "Недопустимое локальное значение {value.ty}")
+                kg_error(*m, (kc_english() ? "Invalid local value {value.ty}" : "Недопустимое локальное значение {value.ty}"))
                 return
             }
             field.ty = value.ty.clone()
@@ -64,7 +64,7 @@ fun kg_loop(m: *KgModule, g: *KgBody) {
     end := kg_loop_bound(*m) + (closed ? 1 : 0)
     count := end - first
     if count <= 0 || count > 4096 || g.trips * count > 65536 {
-        kg_error(*m, "Цикл GPU должен иметь 1..4096 итераций и не более 65536 во вложенных циклах")
+        kg_error(*m, (kc_english() ? "GPU loops require 1 to 4096 iterations and at most 65,536 iterations across nested loops" : "Цикл GPU должен иметь 1..4096 итераций и не более 65536 во вложенных циклах"))
         return
     }
     base := g.locals.len
@@ -140,7 +140,7 @@ fun kg_statement(m: *KgModule, g: *KgBody) -> bool {
     }
     if kg_kind(m) == LexKind.KwBreak || kg_kind(m) == LexKind.KwContinue {
         if g.loop_depth == 0 {
-            kg_error(*m, "Переход за пределами цикла шейдера")
+            kg_error(*m, (kc_english() ? "Jump outside a shader loop" : "Переход за пределами цикла шейдера"))
         }
         g.code.push("{kg_word(m)};\n")
         m.at += 1
@@ -157,11 +157,11 @@ fun kg_statement(m: *KgModule, g: *KgBody) -> bool {
     }
     op := kg_word(m)
     if !place.write || place.count != 0 {
-        kg_error(*m, "Можно изменять только локальную переменную шейдера", line)
+        kg_error(*m, (kc_english() ? "Only shader local variables can be modified" : "Можно изменять только локальную переменную шейдера"), line)
         return false
     }
     if op != "=" && op != "+=" && op != "-=" && op != "*=" && op != "/=" {
-        kg_error(*m, "Ожидалось присваивание в шейдере", line)
+        kg_error(*m, (kc_english() ? "Expected an assignment in the shader" : "Ожидалось присваивание в шейдере"), line)
         return false
     }
     m.at += 1
@@ -178,7 +178,7 @@ fun kg_statement(m: *KgModule, g: *KgBody) -> bool {
 
 fun kg_block(m: *KgModule, g: *KgBody) -> bool {
     if g.nested >= 32 {
-        kg_error(*m, "Слишком глубокая вложенность шейдера")
+        kg_error(*m, (kc_english() ? "Shader nesting too deep" : "Слишком глубокая вложенность шейдера"))
         return false
     }
     kg_require(*m, LexKind.LBrace, "{{")
@@ -192,18 +192,18 @@ fun kg_block(m: *KgModule, g: *KgBody) -> bool {
     kg_breaks(*m)
     for !m.failed && kg_kind(m) != LexKind.RBrace {
         if kg_kind(m) == LexKind.EOF {
-            kg_error(*m, "Не закрыто тело шейдера")
+            kg_error(*m, (kc_english() ? "Unterminated shader body" : "Не закрыто тело шейдера"))
             break
         }
         g.work += g.trips
         if g.work > 1048576 || g.code.len > 1048576 {
-            kg_error(*m, "Превышен предел размера тела шейдера")
+            kg_error(*m, (kc_english() ? "Shader body size limit exceeded" : "Превышен предел размера тела шейдера"))
             break
         }
         terminated := kg_statement(*m, *g)
         exits = exits || terminated
         if kg_kind(m) != LexKind.RBrace && !kg_eat(*m, LexKind.Semi) {
-            kg_error(*m, "Ожидался конец строки в шейдере")
+            kg_error(*m, (kc_english() ? "Expected the end of a shader line" : "Ожидался конец строки в шейдере"))
         }
         kg_breaks(*m)
     }
@@ -234,10 +234,10 @@ fun kg_check_function(m: *KgModule, id: int) -> KgBody {
         kg_return(*m, *g)
         g.code.push("}\n")
     } else if !kg_block(*m, *g) && f.result_type != "void" {
-        kg_error(*m, "{f.name}: не все ветви возвращают значение", f.line)
+        kg_error(*m, (kc_english() ? "{f.name}: some paths return no value" : "{f.name}: не все ветви возвращают значение"), f.line)
     }
     if m.at != f.end {
-        kg_error(*m, "Неожиданное продолжение функции {f.name}")
+        kg_error(*m, (kc_english() ? "Unexpected continuation of function {f.name}" : "Неожиданное продолжение функции {f.name}"))
     }
     g.locals.clear()
     return g

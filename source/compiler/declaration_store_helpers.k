@@ -33,7 +33,7 @@ fun da_parts(type_id, count: int) -> DaParts {
     } else if tc_kind(type_id) == TcTypeKind.Option && count == 2 {
         statement := sc_context(0)
         at := statement != 0 ? kc_sc_position(1, statement) : kc_sp_make_position(0, 0, 0)
-        kc_vm_require_empty(kc_tc_type(type_id, 1), at, tc_native_text("разбор T? на значение и bool создаёт пустой T при none; используйте if binding или or"))
+        kc_vm_require_empty(kc_tc_type(type_id, 1), at, tc_native_text((kc_english() ? "splitting T? into a value and bool would create an empty T for none. Use an if binding or or" : "разбор T? на значение и bool создаёт пустой T при none; используйте if binding или or")))
         result.types.push(kc_tc_type(type_id, 1))
         result.types.push(builtins.bool_id)
         result.valid = true
@@ -54,7 +54,7 @@ fun kc_warn_discard(type_id, position: int) {
             return
         }
     }
-    kc_da_warning(position, tc_native_text("результат T or E отброшен. Обработайте fail или передайте ошибку через ?"))
+    kc_da_warning(position, tc_native_text((kc_english() ? "discarded T or E result. Handle fail or propagate the error with ?" : "результат T or E отброшен. Обработайте fail или передайте ошибку через ?")))
 }
 
 fun da_string_type(statement, value: int) -> int {
@@ -79,9 +79,9 @@ fun da_moved_into(value, destination, reason, line: int, operation: &string) {
     kc_da_write(1, value, 0, 1)
     target := tc_text(11, destination)
     name := tc_text(0, value)
-    suffix := reason != 0 ? ", потому что {tc_text(11, reason)}" : ""
+    suffix := reason != 0 ? (kc_english() ? " because {tc_text(11, reason)}" : ", потому что {tc_text(11, reason)}") : ""
     symbol := kc_tc_expr(value, 8)
-    kc_da_write(2, symbol, 3, tc_native_text("{target} {operation} {name}.clone()|в {target} (строка {line}){suffix}"))
+    kc_da_write(2, symbol, 3, tc_native_text((kc_english() ? "{target} {operation} {name}.clone()|in {target} (line {line}){suffix}" : "{target} {operation} {name}.clone()|в {target} (строка {line}){suffix}")))
     kc_da_write(2, symbol, 4, kc_vs_read(4, kc_sc_position(0, value), 1))
 }
 
@@ -149,10 +149,10 @@ fun kc_given_back(destination: int) {
 
 fun kc_arena_assign(destination, type_id: int) {
     if type_id == builtins.arena_id {
-        tc_error(destination, "арену не присвоить: то, что в ней, осталось бы без памяти; освободить всё — {tc_expr_name(destination)}.reset()")
+        tc_error(destination, (kc_english() ? "cannot assign an arena because its contents would lose their storage. Use {tc_expr_name(destination)}.reset() to release everything" : "арену не присвоить: то, что в ней, осталось бы без памяти; освободить всё — {tc_expr_name(destination)}.reset()"))
     } else if ((tc_expr_kind(destination) == ExprKind.Ident && kc_tc_expr(destination, 8) != 0 && kc_da_read(2, kc_tc_expr(destination, 8), 0) != 0) || vc_arena_field(destination) >= 0) && !tc_string(type_id) {
         name := tc_expr_name(destination)
-        tc_error(destination, "{name} живёт в арене: другой список ему не присвоить; заново — {name}.clear() и push")
+        tc_error(destination, (kc_english() ? "{name} belongs to an arena. Use {name}.clear() and push to refill it" : "{name} живёт в арене: другой список ему не присвоить; заново — {name}.clear() и push"))
     }
 }
 
@@ -183,7 +183,7 @@ fun da_after(value: int) -> int {
 fun da_integer_divisor(value, position: int) {
     if divisor := ce_integer(value) {
         if divisor == 0 {
-            vm_error(position, "деление на ноль")
+            vm_error(position, (kc_english() ? "division by zero" : "деление на ноль"))
         }
     }
 }

@@ -11,12 +11,12 @@ when build.os != "web" {
     fun packed_name(path: int) -> string {
         base := tr_text(kc_cli_base(path))
         if !path_suffix(&base, ".inc.kxz") || base[0] == '.' {
-            cli_fatal("недопустимое имя упакованного файла {tr_text(path)}")
+            cli_fatal((kc_english() ? "invalid packed file name {tr_text(path)}" : "недопустимое имя упакованного файла {tr_text(path)}"))
         }
         for i in 0..base.len {
             c := base[i]
             if c >= 128 || (!letter(c) && !digit(c) && c != '.' && c != '-') {
-                cli_fatal("недопустимое имя упакованного файла {tr_text(path)}")
+                cli_fatal((kc_english() ? "invalid packed file name {tr_text(path)}" : "недопустимое имя упакованного файла {tr_text(path)}"))
             }
         }
         return base[..base.len - 4].clone()
@@ -36,7 +36,7 @@ when build.os != "web" {
                 device := &lower[..i]
                 if device == "con" || device == "nul" || device == "prn" || device == "aux" ||
                 (i == 4 && (device[..3] == "com" || device[..3] == "lpt") && digit(device[3])) {
-                    cli_fatal("недопустимое имя упакованного файла {name}")
+                    cli_fatal((kc_english() ? "invalid packed file name {name}" : "недопустимое имя упакованного файла {name}"))
                 }
                 break
             }
@@ -47,7 +47,7 @@ when build.os != "web" {
     fun packed_header(path: int) -> string {
         reader := kc_stream_open(path, false)
         if reader == 0 {
-            cli_fatal("нет упакованного файла {tr_text(path)}")
+            cli_fatal((kc_english() ? "missing packed file {tr_text(path)}" : "нет упакованного файла {tr_text(path)}"))
         }
         buffer: u8[96]
         bytes: CachePart
@@ -56,7 +56,7 @@ when build.os != "web" {
             bytes.size = kc_stream_read(reader, addr(buffer[0]), buffer.len)
         }
         if !kc_stream_close(reader) || bytes.size <= 0 {
-            cli_fatal("не прочитать упакованный файл {tr_text(path)}")
+            cli_fatal((kc_english() ? "cannot read packed file {tr_text(path)}" : "не прочитать упакованный файл {tr_text(path)}"))
         }
         return cache_prefix(bytes, buffer.len)
     }
@@ -65,22 +65,22 @@ when build.os != "web" {
         header := packed_header(path)
         space := header.len - 65
         if space < 1 || space > 8 || header[space] != ' ' {
-            cli_fatal("неверный заголовок упакованного файла {tr_text(path)}")
+            cli_fatal((kc_english() ? "invalid packed file header {tr_text(path)}" : "неверный заголовок упакованного файла {tr_text(path)}"))
         }
         size := 0
         for i in 0..space {
             if !digit(header[i]) {
-                cli_fatal("неверный заголовок упакованного файла {tr_text(path)}")
+                cli_fatal((kc_english() ? "invalid packed file header {tr_text(path)}" : "неверный заголовок упакованного файла {tr_text(path)}"))
             }
             size = size * 10 + int(header[i]) - 48
         }
         if size > 64 * 1024 * 1024 {
-            cli_fatal("слишком большой упакованный файл {tr_text(path)}")
+            cli_fatal((kc_english() ? "packed file too large: {tr_text(path)}" : "слишком большой упакованный файл {tr_text(path)}"))
         }
         for i in space + 1..header.len {
             c := header[i]
             if !digit(c) && (c < 'a' || c > 'f') {
-                cli_fatal("неверный заголовок упакованного файла {tr_text(path)}")
+                cli_fatal((kc_english() ? "invalid packed file header {tr_text(path)}" : "неверный заголовок упакованного файла {tr_text(path)}"))
             }
         }
         return PackedInclude{path: path, name: name, digest: tc_native_text(header[space + 1..]), size: size, offset: header.len + 1}
@@ -114,7 +114,7 @@ when build.os != "web" {
             }
             value := packed_digit(c)
             if value < 0 || padding != 0 {
-                cli_fatal("неверный base64 упакованного файла {tr_text(source.path)}")
+                cli_fatal((kc_english() ? "invalid base64 in packed file {tr_text(source.path)}" : "неверный base64 упакованного файла {tr_text(source.path)}"))
             }
             bits = (bits << 6) | value
             remaining += 6
@@ -125,7 +125,7 @@ when build.os != "web" {
             }
         }
         if compressed.len == 0 || remaining != 2 * padding || bits != 0 {
-            cli_fatal("неверный base64 упакованного файла {tr_text(source.path)}")
+            cli_fatal((kc_english() ? "invalid base64 in packed file {tr_text(source.path)}" : "неверный base64 упакованного файла {tr_text(source.path)}"))
         }
         return compressed
     }
@@ -133,7 +133,7 @@ when build.os != "web" {
     fun packed_read(source: PackedInclude) -> string {
         input := cache_open_text(source.path, 96 * 1024 * 1024)
         if input == 0 {
-            cli_fatal("не прочитать упакованный файл {tr_text(source.path)}")
+            cli_fatal((kc_english() ? "cannot read packed file {tr_text(source.path)}" : "не прочитать упакованный файл {tr_text(source.path)}"))
         }
         defer kc_drop_input(input)
         unsafe {
@@ -148,13 +148,13 @@ when build.os != "web" {
             plain = kc_xz_expand(ptr[u8](compressed), compressed.len, source.size)
         }
         if plain == 0 {
-            cli_fatal("повреждён XZ упакованного файла {tr_text(source.path)}")
+            cli_fatal((kc_english() ? "corrupt XZ data in packed file {tr_text(source.path)}" : "повреждён XZ упакованного файла {tr_text(source.path)}"))
         }
         defer kc_cli_drop_binary(plain)
         hash := kc_ir_digest()
         kc_cache_raw(hash, plain, source.size)
         if !kc_bf_text_equal(kc_ir_finish(hash), source.digest) {
-            cli_fatal("SHA-256 упакованного файла не совпадает с {tr_text(source.digest)}")
+            cli_fatal((kc_english() ? "packed file SHA-256 does not match {tr_text(source.digest)}" : "SHA-256 упакованного файла не совпадает с {tr_text(source.digest)}"))
         }
         return kc_cv_text_size(plain) == source.size && kc_sh_fs(9, path, plain) != 0
     }
@@ -177,7 +177,7 @@ when build.os != "web" {
             name := packed_name(path)
             id := packed_identifier(&name)
             if seen.has(&id) {
-                cli_fatal("повторное имя упакованного файла {name}")
+                cli_fatal((kc_english() ? "duplicate packed file name {name}" : "повторное имя упакованного файла {name}"))
             }
             seen[id] = true
             source := packed_entry(path, tc_native_text(&name))
@@ -207,7 +207,7 @@ when build.os != "web" {
         if private_dir {
             work = kc_cli_workdir(kc_cli_tmp())
             if work == 0 {
-                cli_fatal("не создать временную папку для исходников")
+                cli_fatal((kc_english() ? "cannot create a temporary source directory" : "не создать временную папку для исходников"))
             }
         }
         kc_cli_temporary(work, true)
@@ -220,12 +220,12 @@ when build.os != "web" {
             written := packed_write(pending, source)
             if private_dir {
                 if !written {
-                    cli_fatal("не записать исходник {tr_text(source.name)}")
+                    cli_fatal((kc_english() ? "cannot write source {tr_text(source.name)}" : "не записать исходник {tr_text(source.name)}"))
                 }
             } else {
                 path := kc_path_join(folder, source.name)
                 if (!written || !kc_sh_replace(pending, path)) && !packed_matches(path, source.digest) {
-                    cli_fatal("не записать исходник: {tr_text(path)}")
+                    cli_fatal((kc_english() ? "cannot write source: {tr_text(path)}" : "не записать исходник: {tr_text(path)}"))
                 }
             }
         }

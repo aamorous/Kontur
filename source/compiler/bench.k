@@ -42,14 +42,14 @@ when build.os != "web" {
         start := kc_ir_tick()
         child := bench_start(b, words)
         if child <= 0 {
-            return fail "не запустить {words[0]}"
+            return fail (kc_english() ? "cannot start {words[0]}" : "не запустить {words[0]}").clone()
         }
         code := bench_wait(child, false, *sample.peak)
         sample.elapsed = kc_ir_tick() - start
         text := bench_read(b.out)
         sample.output = sh_trim(&text)
         if code != 0 || sample.output.len == 0 {
-            return fail "сбой {words[0]} (код {code}): {sample.output} {bench_read(b.errors)}"
+            return fail (kc_english() ? "{words[0]} failed (code {code}): {sample.output} {bench_read(b.errors)}" : "сбой {words[0]} (код {code}): {sample.output} {bench_read(b.errors)}").clone()
         }
         return ok sample
     }
@@ -68,7 +68,7 @@ when build.os != "web" {
         for i in 0..3 {
             // Invalidate Go's final program without rebuilding the standard library.
             if folder != 0 && !cli_save(package_child(folder, "main.go"), "{source}\n// {i} {kc_ir_tick()}\n") {
-                return fail "не записать main.go"
+                return fail (kc_english() ? "cannot write main.go" : "не записать main.go").clone()
             }
             start := kc_ir_tick()
             bench_command(words, folder)?
@@ -87,7 +87,7 @@ when build.os != "web" {
                 return ok kc_jv_real(number)
             }
         }
-        return fail "некорректное время в выводе теста: {s}"
+        return fail (kc_english() ? "invalid benchmark time: {s}" : "некорректное время в выводе теста: {s}").clone()
     }
 
     fun bench_integer(s: &string) -> int {
@@ -108,7 +108,7 @@ when build.os != "web" {
 
     fun self_bench(root, args: int) -> int {
         if kc_sp_host_windows() {
-            cli_fatal("kontur self bench — на Linux и macOS")
+            cli_fatal((kc_english() ? "kontur self bench runs on Linux and macOS" : "kontur self bench — на Linux и macOS"))
         }
         count := kc_native_word(args, -1)
         option := count > 3 ? driver_arg(args, 3) : ""

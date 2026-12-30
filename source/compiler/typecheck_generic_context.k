@@ -32,7 +32,7 @@ fun kc_typecheck_bind_generic_result(expression, procedure, bindings: int) -> bo
     matched := tc_unify(pattern, expected, &parameters, bindings)
     tc_generic_restore(saved)
     if !matched {
-        tc_error(expression, "{tc_text(6, procedure)}: результат не соответствует ожидаемому {tc_name(expected)}")
+        tc_error(expression, (kc_english() ? "{tc_text(6, procedure)}: result does not match the expected {tc_name(expected)}" : "{tc_text(6, procedure)}: результат не соответствует ожидаемому {tc_name(expected)}"))
     }
     return matched
 }

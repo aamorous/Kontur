@@ -102,7 +102,7 @@ fun kc_typecheck_slice_passes() {
                     text = "{tc_text(6, target)} ({tr_text(reason)})"
                 } else {
                     name := kc_call_proc(target, 3, 0)
-                    text = "{name != 0 ? tr_text(name) : \"fun\"} — внутрь не видно"
+                    text = (kc_english() ? "{name != 0 ? tr_text(name) : \"fun\"} has no visible implementation" : "{name != 0 ? tr_text(name) : \"fun\"} — внутрь не видно").clone()
                 }
                 kc_sp_reason_write(procedure, from, tc_native_text(&text), kc_sp_given_at(procedure, given))
                 more = true
@@ -114,25 +114,25 @@ fun kc_typecheck_slice_passes() {
         parameter := kc_sp_slice(index, 1)
         origin := kc_sp_slice_at(index)
         if kc_tc_proc(target, 5) != 0 {
-            sp_error(origin, "часть списка — в C-функцию {tc_text(6, target)} нельзя: длину там не видно; дайте весь список")
+            sp_error(origin, (kc_english() ? "cannot pass a slice to C function {tc_text(6, target)} because it cannot see the length. Pass the whole list" : "часть списка — в C-функцию {tc_text(6, target)} нельзя: длину там не видно; дайте весь список"))
         } else if kc_tc_proc(target, 17) == 0 {
-            sp_error(origin, "часть списка — в процедуру-значение нельзя: что она сделает с длиной, не видно; дайте весь список или позовите процедуру по имени")
+            sp_error(origin, (kc_english() ? "a function value could change a slice's length. Pass the whole list or call the function by name" : "часть списка — в процедуру-значение нельзя: что она сделает с длиной, не видно; дайте весь список или позовите процедуру по имени"))
         } else if kc_sp_reason(target, parameter) != 0 {
             source := tr_text(kc_sp_resize_source(target, parameter))
             filename := path_leaf(&source)
-            sp_error(origin, "{tc_text(6, target)} меняет длину {tr_text(kc_call_proc(target, 2, parameter))} ({tr_text(kc_sp_reason(target, parameter))}, {filename}:{kc_sp_resize_line(target, parameter)}), а это часть чужого списка: её длина — не своя; дайте весь список или копию — .clone()")
+            sp_error(origin, (kc_english() ? "{tc_text(6, target)} changes the length of {tr_text(kc_call_proc(target, 2, parameter))} ({tr_text(kc_sp_reason(target, parameter))}, {filename}:{kc_sp_resize_line(target, parameter)}), which is a borrowed slice. Pass the whole list or a copy made with .clone()" : "{tc_text(6, target)} меняет длину {tr_text(kc_call_proc(target, 2, parameter))} ({tr_text(kc_sp_reason(target, parameter))}, {filename}:{kc_sp_resize_line(target, parameter)}), а это часть чужого списка: её длина — не своя; дайте весь список или копию — .clone()"))
         }
     }
 }
 
 fun kc_typecheck_mutable_receiver(expression: int) {
     if tc_unaligned(expression) {
-        tc_error(expression, "изменяющий метод требует выровненную ссылку: поле @packed сначала вынесите в отдельную переменную")
+        tc_error(expression, (kc_english() ? "a mutating method requires an aligned reference. Copy the @packed field to a variable first" : "изменяющий метод требует выровненную ссылку: поле @packed сначала вынесите в отдельную переменную"))
     }
     kc_note_mutation(expression, kc_tc_expr(expression, 54))
     if !tc_place(expression) {
-        tc_error(expression, "менять можно переменную, поле или элемент, а это временное значение")
+        tc_error(expression, (kc_english() ? "expected a variable, field or element to modify, found a temporary" : "менять можно переменную, поле или элемент, а это временное значение"))
     } else if !kc_place_mutable(expression) {
-        tc_error(expression, "{tc_expr_name(expression)} нельзя менять: {move_why_immutable(expression)}")
+        tc_error(expression, (kc_english() ? "cannot modify {tc_expr_name(expression)}: {move_why_immutable(expression)}" : "{tc_expr_name(expression)} нельзя менять: {move_why_immutable(expression)}"))
     }
 }

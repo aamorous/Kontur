@@ -83,18 +83,18 @@ export fun kc_declare_local(name, position, type_id: int) -> int {
     }
     old := kc_sp_scope_get(ob_context(0), name)
     if old != 0 {
-        vm_error(position, "имя {text} уже объявлено здесь (строка {kc_ob_read(3, old, 0)})")
+        vm_error(position, (kc_english() ? "name {text} was already declared here on line {kc_ob_read(3, old, 0)}" : "имя {text} уже объявлено здесь (строка {kc_ob_read(3, old, 0)})"))
         return symbol
     }
     if kc_ti_lookup(name) != 0 {
-        vm_error(position, "{text} — имя типа, переменную так назвать нельзя")
+        vm_error(position, (kc_english() ? "{text} is a type name. Choose another variable name" : "{text} — имя типа, переменную так назвать нельзя"))
         return symbol
     }
     conflict := kc_local_name_conflict(name, position)
     if conflict != 0 {
         kind := TcSymbolKind(kc_tc_symbol(conflict, 0))
-        description := kind == TcSymbolKind.Type ? "типа" : (kind == TcSymbolKind.Package ? "пакета" : "модуля")
-        vm_error(position, "{text} — имя {description}, переменную так назвать нельзя")
+        description := kind == TcSymbolKind.Type ? (kc_english() ? "type" : "типа") : (kind == TcSymbolKind.Package ? (kc_english() ? "package" : "пакета") : (kc_english() ? "module" : "модуля"))
+        vm_error(position, (kc_english() ? "{text} names a {description}. Choose another variable name" : "{text} — имя {description}, переменную так назвать нельзя"))
         return symbol
     }
     kc_sp_scope_put(ob_context(0), name, symbol)
@@ -134,12 +134,12 @@ fun kc_check_procedure_body(procedure: int) {
     ob_set(3, kc_vs_read(4, position, 0))
     name := tc_text(6, procedure)
     if ts_has_attr(procedure, "drop") && kc_ob_read(2, procedure, 1) == 0 {
-        vm_error(position, "@drop {name}: первый параметр — *T или T, где T — структура этого пакета (её и отпускает)")
+        vm_error(position, (kc_english() ? "@drop {name}: the first parameter must be *T or T, where T is a struct defined in this package" : "@drop {name}: первый параметр — *T или T, где T — структура этого пакета (её и отпускает)"))
     }
     if (kc_declares_view_result(procedure) || ts_has_attr(procedure, "view")) && kc_ob_read(2, procedure, 2) == 0 && kc_tc_proc(procedure, 0) == 0 {
         reason := kc_ob_read(2, procedure, 3)
         suffix := reason != 0 ? ": {tc_text(11, reason)}" : ""
-        vm_error(position, "заимствование требует результат, который ссылается только на заимствованные параметры или статические данные{suffix}")
+        vm_error(position, (kc_english() ? "a borrowed result may refer only to borrowed parameters or static data{suffix}" : "заимствование требует результат, который ссылается только на заимствованные параметры или статические данные{suffix}"))
     }
     if kc_tc_proc(procedure, 5) != 0 {
         kc_ob_write(2, procedure, 9, 2)
@@ -206,7 +206,7 @@ fun kc_check_procedure_body(procedure: int) {
     }
     result := kc_tc_proc(procedure, 1)
     if sc_context(2) == 0 && result != builtins.void_id && result != builtins.error_id {
-        vm_error(position, "процедура {name} должна вернуть {tc_name(result)} на каждом пути (нет return в конце)")
+        vm_error(position, (kc_english() ? "function {name} must return {tc_name(result)} on every path. Missing return at the end" : "процедура {name} должна вернуть {tc_name(result)} на каждом пути (нет return в конце)"))
     }
     kc_borrow_save_procedure(procedure)
     kc_pop_local_scope()

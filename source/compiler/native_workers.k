@@ -204,21 +204,21 @@ when build.os != "web" {
             result = cli_capture(direct)
         }
         if result.code < 0 {
-            cli_write("kontur: компилятор C ({driver_arg(command, 0)}) не запустился\n", true)
+            cli_write((kc_english() ? "kontur: cannot start the C compiler ({driver_arg(command, 0)})\n" : "kontur: компилятор C ({driver_arg(command, 0)}) не запустился\n"), true)
             return false
         }
         if result.code != 0 {
             file := tr_text(source)
             if inline_asm {
-                cli_write("kontur: ошибка нативной сборки программы с asm ({file}):\n", true)
+                cli_write((kc_english() ? "kontur: native build failed for a program with asm ({file}):\n" : "kontur: ошибка нативной сборки программы с asm ({file}):\n"), true)
             } else if uses_c {
-                cli_write("kontur: компилятор C не собрал {file} — проверьте C-код, заголовки и extern fun (их типы — как в C):\n", true)
+                cli_write((kc_english() ? "kontur: C compiler failed on {file}. Check the C source, headers and extern fun signatures against the C declarations:\n" : "kontur: компилятор C не собрал {file} — проверьте C-код, заголовки и extern fun (их типы — как в C):\n"), true)
             } else {
-                cli_write("kontur: компилятор C не собрал {file} (это ошибка компилятора Kontur, а не программы):\n", true)
+                cli_write((kc_english() ? "kontur: C compilation failed for {file}. This indicates a Kontur compiler bug:\n" : "kontur: компилятор C не собрал {file} (это ошибка компилятора Kontur, а не программы):\n"), true)
             }
             cli_write("{result.output}{result.errors}\n", true)
             if inline_asm && tiny {
-                cli_write("Для полного набора регистров asm используйте --cc clang или --cc gcc.\n", true)
+                cli_write((kc_english() ? "Use --cc clang or --cc gcc for the full set of asm registers.\n" : "Для полного набора регистров asm используйте --cc clang или --cc gcc.\n"), true)
             }
             return false
         }

@@ -46,7 +46,7 @@ const server = http.createServer((request, response) => {
         "Content-Type",
         name.endsWith(".js") ? "text/javascript; charset=utf-8" : "text/html; charset=utf-8",
     );
-    response.end(fs.readFileSync(path.join(docs, name.slice(1))));
+    response.end(fs.readFileSync(path.join(docs, name === "/index.html" && fs.existsSync(path.join(docs, "ru.html")) ? "ru.html" : name.slice(1))));
 });
 (async () => {
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -78,7 +78,22 @@ const server = http.createServer((request, response) => {
         result = await check('fun main() { value: int = "bad" }\n');
         assert.notEqual(result.code, 0);
         assert(JSON.parse(result.out).diagnostics.length > 0);
-        cases.push("WASM type diagnostic");
+        const english = JSON.parse(result.out).diagnostics[0];
+        assert.match(english.msg, /expected int, found &string/);
+        await page.evaluate(() => document.documentElement.lang = "ru");
+        const russian = JSON.parse((await check('fun main() { value: int = "bad" }\n')).out).diagnostics[0];
+        assert.match(russian.msg, /нужен int/);
+        assert.deepEqual({ ...english, msg: russian.msg }, russian);
+        const twoErrors = 'fun accept(x: int, y: int) {}\nfun main() { accept("a", "b") }\n';
+        const positions = async () => JSON.parse((await check(twoErrors)).out)
+            .diagnostics.map(({ line, col }) => [line, col]);
+        const expectedPositions = await positions();
+        assert.equal(expectedPositions.length, 2);
+        await page.evaluate(() => document.documentElement.lang = "en");
+        assert.deepEqual(await positions(), expectedPositions);
+        await page.evaluate(() => document.documentElement.lang = "ru");
+        cases.push("WASM English and Russian diagnostics in the same worker");
+        cases.push("Independent errors on one line survive translation");
         result = await check(
             "import \"std:strings\"\nfun main() -> void or string { n := strings.parse_int(\"12\") or return; ok() }\n",
         );
@@ -503,7 +518,7 @@ fun main() -> void or string {
             if (external) {
                 truncate = true;
                 try {
-                    await assert.rejects(check(hello), /архив|неполный|compressed|stream|data/i);
+                    await assert.rejects(check(hello), /архив|неполный|archive|compressed|stream|data/i);
                 } finally {
                     truncate = false;
                 }

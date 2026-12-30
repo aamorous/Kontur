@@ -51,7 +51,7 @@ fun gv_reject(effects: *GlobalEffects, problem: string) -> bool {
 
 fun gv_pure_procedure(effects: *GlobalEffects, procedure: int) -> bool {
     if procedure == 0 || kc_tc_proc(procedure, 5) != 0 || kc_tc_proc(procedure, 17) == 0 {
-        return gv_reject(*effects, "вызов внешнего кода")
+        return gv_reject(*effects, (kc_english() ? "call to external code" : "вызов внешнего кода"))
     }
     state := effects.procedures.get(procedure) or 0
     if state == 2 {
@@ -59,22 +59,22 @@ fun gv_pure_procedure(effects: *GlobalEffects, procedure: int) -> bool {
     }
     name := tc_text(6, procedure)
     if state == 1 {
-        return gv_reject(*effects, "рекурсивный вызов {name}")
+        return gv_reject(*effects, (kc_english() ? "recursive call to {name}" : "рекурсивный вызов {name}").clone())
     }
     result_type := kc_tc_proc(procedure, 1)
     if sc_has_error(result_type) {
-        return gv_reject(*effects, "{name} возвращает ошибку; обработайте её при запуске программы")
+        return gv_reject(*effects, (kc_english() ? "{name} returns an error. Handle it at program startup" : "{name} возвращает ошибку; обработайте её при запуске программы").clone())
     }
     if kc_contains_view(result_type) {
-        return gv_reject(*effects, "{name} возвращает заимствованный вид; глобальному значению нужно своё владение")
+        return gv_reject(*effects, (kc_english() ? "{name} returns a borrow. A global needs an owned value" : "{name} возвращает заимствованный вид; глобальному значению нужно своё владение").clone())
     }
     for index in 0..kc_tc_proc(procedure, 6) {
         if ParameterMode(kc_tc_parameter(procedure, index, 1)) == ParameterMode.Mutate || !tc_auto_copy(kc_tc_parameter(procedure, index, 0)) {
-            return gv_reject(*effects, "{name} принимает изменяемое или не-Copy значение")
+            return gv_reject(*effects, (kc_english() ? "{name} takes a mutable or non-Copy value" : "{name} принимает изменяемое или не-Copy значение").clone())
         }
     }
     if kc_tc_proc(procedure, 19) != 1 || StmtKind(kc_tc_proc(procedure, 20)) != StmtKind.Return {
-        return gv_reject(*effects, "{name}: глобальная фабрика содержит только return с конструкцией значения")
+        return gv_reject(*effects, (kc_english() ? "{name}: a global initializer function may only return a constructed value" : "{name}: глобальная фабрика содержит только return с конструкцией значения").clone())
     }
     effects.procedures[procedure] = 1
     statement := kc_sc_item(1, kc_tc_proc(procedure, 17), 0)
@@ -136,14 +136,14 @@ fun gv_pure_call(effects: *GlobalEffects, expression: int) -> bool {
             return false
         }
         if gv_resource(kc_tc_expr(receiver, 2), true, *effects.cloned) {
-            return gv_reject(*effects, "клонирование ресурса с пользовательским освобождением")
+            return gv_reject(*effects, (kc_english() ? "cloning a resource with custom cleanup" : "клонирование ресурса с пользовательским освобождением"))
         }
         return true
     }
     if call == CallKind.BoxNew {
         return gv_pure_args(*effects, expression, false)
     }
-    return gv_reject(*effects, "действие во время инициализации; выполните его при запуске программы")
+    return gv_reject(*effects, (kc_english() ? "side effect in an initializer. Run it at program startup" : "действие во время инициализации; выполните его при запуске программы"))
 }
 
 fun gv_pure_expression(effects: *GlobalEffects, expression: int) -> bool {
@@ -151,7 +151,7 @@ fun gv_pure_expression(effects: *GlobalEffects, expression: int) -> bool {
         return true
     }
     if kc_tc_expr(expression, 48) != 0 && gv_resource(kc_tc_expr(expression, 2), false, *effects.dropped) {
-        return gv_reject(*effects, "освобождение временного ресурса с пользовательскими действиями")
+        return gv_reject(*effects, (kc_english() ? "custom cleanup for a temporary resource" : "освобождение временного ресурса с пользовательскими действиями"))
     }
     part switch tc_expr_kind(expression) {
     case ExprKind.Integer, ExprKind.Float, ExprKind.Boolean, ExprKind.None, ExprKind.Nil, ExprKind.Procedure:
@@ -161,7 +161,7 @@ fun gv_pure_expression(effects: *GlobalEffects, expression: int) -> bool {
     case ExprKind.Ident:
         symbol := kc_tc_expr(expression, 8)
         if symbol != 0 && TcSymbolKind(kc_tc_symbol(symbol, 0)) == TcSymbolKind.Global {
-            return gv_reject(*effects, "чтение или изменение глобальной переменной {tc_text(4, symbol)}")
+            return gv_reject(*effects, (kc_english() ? "reading or modifying global variable {tc_text(4, symbol)}" : "чтение или изменение глобальной переменной {tc_text(4, symbol)}").clone())
         }
         return true
     case ExprKind.Field, ExprKind.OptionalField:
@@ -171,7 +171,7 @@ fun gv_pure_expression(effects: *GlobalEffects, expression: int) -> bool {
         gv_pure_expression(*effects, kc_tc_expr(expression, 3)) && gv_pure_expression(*effects, kc_tc_expr(expression, 4))
     case ExprKind.Unary:
         if LexKind(kc_tc_expr(expression, 1)) == LexKind.Amp {
-            return gv_reject(*effects, "заимствование изменяемого места")
+            return gv_reject(*effects, (kc_english() ? "borrowing a mutable location" : "заимствование изменяемого места"))
         }
         return gv_pure_expression(*effects, kc_tc_expr(expression, 3))
     case ExprKind.String, ExprKind.Literal:
@@ -179,7 +179,7 @@ fun gv_pure_expression(effects: *GlobalEffects, expression: int) -> bool {
     case ExprKind.Call:
         return gv_pure_call(*effects, expression)
     }
-    return gv_reject(*effects, "глобальная фабрика возвращает конструкцию значения без действий")
+    return gv_reject(*effects, (kc_english() ? "a global initializer must construct and return a value without side effects" : "глобальная фабрика возвращает конструкцию значения без действий"))
 }
 
 fun gv_check_effects() {
@@ -195,13 +195,13 @@ fun gv_check_effects() {
         type_id, expression := kc_tc_symbol(symbol, 1), kc_tc_symbol(symbol, 20)
         effects: GlobalEffects
         if sc_has_error(type_id) {
-            effects.problem = "инициализатор возвращает ошибку; обработайте её при запуске программы"
+            effects.problem = (kc_english() ? "the initializer can fail. Handle the error at program startup" : "инициализатор возвращает ошибку; обработайте её при запуске программы").clone()
         } else if kc_contains_view(type_id) {
-            effects.problem = "результат — заимствованный вид; глобальному значению нужно своё владение"
+            effects.problem = (kc_english() ? "the result is borrowed. A global needs an owned value" : "результат — заимствованный вид; глобальному значению нужно своё владение").clone()
         } else if gv_pure_expression(*effects, expression) {
             continue
         }
-        tc_error(expression, "глобальная переменная {tc_text(4, symbol)}: {effects.problem}")
+        tc_error(expression, (kc_english() ? "global variable {tc_text(4, symbol)}: {effects.problem}" : "глобальная переменная {tc_text(4, symbol)}: {effects.problem}"))
     }
 }
 

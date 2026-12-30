@@ -84,7 +84,7 @@ fun cxx_materialize() {
                 source = cache_cpp_source(tc_native_text(&native))
             }
             if source == 0 {
-                kc_cli_fatal(tc_native_text("не записывается сгенерированная C++-обёртка"))
+                kc_cli_fatal(tc_native_text((kc_english() ? "cannot write the generated C++ wrapper" : "не записывается сгенерированная C++-обёртка")))
                 return
             }
             native_input(header.binding, NativeInput.Link, source)

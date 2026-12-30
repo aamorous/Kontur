@@ -101,13 +101,13 @@ fun asm_line(code: *AsmTemplate, token: int) {
                 }
             }
             if start == i || i == text.len || text[i] != '}' {
-                asm_problem(token, start, "asm: внутри {{…}} нужно имя из списка операндов")
+                asm_problem(token, start, (kc_english() ? "asm: expected a listed operand name inside {{…}}" : "asm: внутри {{…}} нужно имя из списка операндов"))
                 return
             }
             name := &text[start..i]
             index := code.indices.get(name) or -1
             if index < 0 {
-                asm_problem(token, start, "asm: «{name}» отсутствует в списке операндов")
+                asm_problem(token, start, (kc_english() ? "asm: '{name}' is missing from the operand list" : "asm: «{name}» отсутствует в списке операндов"))
                 return
             }
             asm_flush(*code)
@@ -115,10 +115,10 @@ fun asm_line(code: *AsmTemplate, token: int) {
             code.used[index] = true
             i += 1
         } else if ch == '}' {
-            asm_problem(token, i - 1, "asm: лишняя «}}», для буквальной скобки напишите «}}}}»")
+            asm_problem(token, i - 1, (kc_english() ? "asm: unexpected '}}'. Escape a literal brace with '}}}}'" : "asm: лишняя «}}», для буквальной скобки напишите «}}}}»"))
             return
         } else if ch == 0xc0 && i < text.len && text[i] == 0x80 {
-            asm_problem(token, i - 1, "asm: нулевой байт в инструкции")
+            asm_problem(token, i - 1, (kc_english() ? "asm: null byte in instruction" : "asm: нулевой байт в инструкции"))
             return
         } else {
             if ch == '%' {
@@ -140,11 +140,11 @@ fun parse_assembly() -> int {
         if output {
             _ = kc_advance()
         }
-        token := expect(LexKind.Ident, "имя операнда asm")
+        token := expect(LexKind.Ident, (kc_english() ? "an asm operand name" : "имя операнда asm"))
         name := token_spelling(token)
         prior := code.indices.get(name) or -2
         if prior != -2 {
-            syntax_error(token, "asm: операнд «{name}» указан дважды")
+            syntax_error(token, (kc_english() ? "asm: duplicate operand '{name}'" : "asm: операнд «{name}» указан дважды"))
         }
         arg := record(Expression{kind: ExprKind.Ident, token: token})
         if output {
@@ -181,7 +181,7 @@ fun parse_assembly() -> int {
         if consume(LexKind.Semi) {
             continue
         }
-        line := expect(LexKind.String, "строка с инструкцией asm в кавычках")
+        line := expect(LexKind.String, (kc_english() ? "a quoted asm instruction" : "строка с инструкцией asm в кавычках"))
         if LexKind(kc_token_kind(line)) == LexKind.String {
             if !first {
                 code.literal.push("\n\t")
@@ -190,7 +190,7 @@ fun parse_assembly() -> int {
             first = false
         }
         if !end_block() {
-            _ = expect(LexKind.Semi, "конец строки инструкции asm")
+            _ = expect(LexKind.Semi, (kc_english() ? "end of asm instruction line" : "конец строки инструкции asm"))
         }
     }
     asm_flush(*code)
@@ -198,7 +198,7 @@ fun parse_assembly() -> int {
     if kc_error_count() == before {
         for i in 0..outputs.len {
             if !code.used.has(i) {
-                syntax_error(outputs[i], "asm: выход «{token_spelling(outputs[i])}» не указан в тексте инструкций")
+                syntax_error(outputs[i], (kc_english() ? "asm: output '{token_spelling(outputs[i])}' is missing from the instructions" : "asm: выход «{token_spelling(outputs[i])}» не указан в тексте инструкций"))
             }
         }
     }

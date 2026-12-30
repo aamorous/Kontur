@@ -16,7 +16,7 @@ fun kg_record_code(m: *KgModule, stage: *KgStage, id: int, depth: int = 0) {
         return
     }
     if depth > 12 {
-        kg_error(*m, "Циклическая или слишком глубокая структура", m.records[id].line)
+        kg_error(*m, (kc_english() ? "Recursive or deeply nested struct" : "Циклическая или слишком глубокая структура"), m.records[id].line)
         return
     }
     r := m.records[id].clone()
@@ -25,7 +25,7 @@ fun kg_record_code(m: *KgModule, stage: *KgStage, id: int, depth: int = 0) {
         if !kg_value_type(f.ty) {
             child := m.types.get(f.ty) or -1
             if child < 0 || f.count != 0 {
-                kg_error(*m, "Недопустимый тип {f.ty} поля {f.name}", f.line)
+                kg_error(*m, (kc_english() ? "Invalid type {f.ty} for field {f.name}" : "Недопустимый тип {f.ty} поля {f.name}"), f.line)
                 return
             }
             kg_record_code(*m, *stage, child, depth + 1)
@@ -45,13 +45,13 @@ fun kg_reachable(m: *KgModule, bodies: &list[KgBody], stage: *KgStage, id, depth
         return 0
     }
     if depth > 32 || stage.active.has(id) {
-        kg_error(*m, "Рекурсия или цепочка вызовов GPU длиннее 32", m.functions[id].line)
+        kg_error(*m, (kc_english() ? "GPU recursion or call chain longer than 32" : "Рекурсия или цепочка вызовов GPU длиннее 32"), m.functions[id].line)
         return 0
     }
     stage.active[id] = true
     body := &bodies[id]
     if (stage.vertex || stage.compute) && body.fragment_only {
-        kg_error(*m, "discard, производные и неявный уровень текстуры требуют @fragment", m.functions[id].line)
+        kg_error(*m, (kc_english() ? "discard, derivatives and implicit texture levels require @fragment" : "discard, производные и неявный уровень текстуры требуют @fragment"), m.functions[id].line)
         return 0
     }
     for r in &body.records {
@@ -62,12 +62,12 @@ fun kg_reachable(m: *KgModule, bodies: &list[KgBody], stage: *KgStage, id, depth
         per_call := kg_reachable(*m, bodies, *stage, call, depth + 1)
         cost += per_call * body.repeats[index]
         if m.failed || cost > 4194304 {
-            kg_error(*m, "Слишком большой объём работы в одной стадии GPU", m.functions[id].line)
+            kg_error(*m, (kc_english() ? "Too much work in one GPU stage" : "Слишком большой объём работы в одной стадии GPU"), m.functions[id].line)
             return 0
         }
     }
     if stage.helpers.len > 4194304 - body.code.len {
-        kg_error(*m, "Слишком большая стадия GPU", m.functions[id].line)
+        kg_error(*m, (kc_english() ? "GPU stage too large" : "Слишком большая стадия GPU"), m.functions[id].line)
         return 0
     }
     stage.helpers.push("#line {m.functions[id].line}\n")
@@ -152,7 +152,7 @@ fun kg_interface(m: *KgModule, stage: *KgStage, ty: &string, input: bool) -> str
     }
     id := m.types.get(ty) or -1
     if id < 0 || !m.records[id].shader {
-        kg_error(*m, "Тип {ty} на границе стадий требует @shader struct")
+        kg_error(*m, (kc_english() ? "Stage interface type {ty} requires @shader struct" : "Тип {ty} на границе стадий требует @shader struct"))
         return ""
     }
     record := m.records[id].clone()
@@ -162,13 +162,13 @@ fun kg_interface(m: *KgModule, stage: *KgStage, ty: &string, input: bool) -> str
     lanes: list[KgLane]
     for f in &record.fields {
         if f.count != 0 || (!kg_scalar(f.ty) && kg_width(f.ty) == 0) {
-            kg_error(*m, "Недопустимый тип интерфейса {f.ty}", f.line)
+            kg_error(*m, (kc_english() ? "Invalid interface type {f.ty}" : "Недопустимый тип интерфейса {f.ty}"), f.line)
             return ""
         }
         if f.role == "position" || (!fields && f.name == "position" && f.ty == "vec4" && f.role == "") {
             positions += 1
             if fields || f.ty != "vec4" || positions != 1 {
-                kg_error(*m, "position — единственное поле vec4 в результате @vertex", f.line)
+                kg_error(*m, (kc_english() ? "The @vertex result must contain exactly one position field of type vec4" : "position — единственное поле vec4 в результате @vertex"), f.line)
                 return ""
             }
             if vertex {
@@ -180,7 +180,7 @@ fun kg_interface(m: *KgModule, stage: *KgStage, ty: &string, input: bool) -> str
         }
         if f.role == "vertex_id" || f.role == "instance_id" {
             if !fields || f.ty != "u32" {
-                kg_error(*m, "{f.role} допустим только как вход u32 в @vertex", f.line)
+                kg_error(*m, (kc_english() ? "{f.role} is only valid as a u32 input to @vertex" : "{f.role} допустим только как вход u32 в @vertex"), f.line)
                 return ""
             }
             kg_append(*arguments, f.role == "vertex_id" ? "uint(gl_VertexIndex)" : "uint(gl_InstanceIndex)")
@@ -188,7 +188,7 @@ fun kg_interface(m: *KgModule, stage: *KgStage, ty: &string, input: bool) -> str
         }
         if f.role == "frag_coord" || f.role == "front_facing" {
             if vertex || (f.role == "frag_coord" ? f.ty != "vec4" : f.ty != "bool") {
-                kg_error(*m, "Проверьте тип и стадию {f.role}", f.line)
+                kg_error(*m, (kc_english() ? "Check the type and stage for {f.role}" : "Проверьте тип и стадию {f.role}"), f.line)
                 return ""
             }
             lanes.push({slot: -1})
@@ -196,11 +196,11 @@ fun kg_interface(m: *KgModule, stage: *KgStage, ty: &string, input: bool) -> str
         }
         if (fields && f.role != "") || kg_component(f.ty) == "bool" ||
         (!fields && kg_component(f.ty) != "f32" && f.role != "flat") {
-            kg_error(*m, "Для целочисленных полей между стадиями нужен flat, атрибуты вершин передаются без него", f.line)
+            kg_error(*m, (kc_english() ? "Integer fields between stages require flat. Vertex attributes omit it" : "Для целочисленных полей между стадиями нужен flat, атрибуты вершин передаются без него"), f.line)
             return ""
         }
         if location >= 16 {
-            kg_error(*m, "Не более 16 полей на границе стадий", f.line)
+            kg_error(*m, (kc_english() ? "Stage interfaces support up to 16 fields" : "Не более 16 полей на границе стадий"), f.line)
             return ""
         }
         if fields {
@@ -231,7 +231,7 @@ fun kg_interface(m: *KgModule, stage: *KgStage, ty: &string, input: bool) -> str
         }
     }
     if vertex && !input && positions != 1 {
-        kg_error(*m, "Результат @vertex должен содержать поле position vec4", record.line)
+        kg_error(*m, (kc_english() ? "The @vertex result requires a position field of type vec4" : "Результат @vertex должен содержать поле position vec4"), record.line)
     }
     return "{kg_gl_type(ty)}({arguments})"
 }
@@ -239,7 +239,7 @@ fun kg_interface(m: *KgModule, stage: *KgStage, ty: &string, input: bool) -> str
 fun kg_uniform(m: *KgModule, s: *KgStage, arg: &KgField) -> string {
     id := m.types.get(arg.ty) or -1
     if id < 0 || m.records[id].shader || s.settings != "" {
-        kg_error(*m, "Для uniform используйте одну обычную структуру настроек", arg.line)
+        kg_error(*m, (kc_english() ? "Use a single regular settings struct for uniform" : "Для uniform используйте одну обычную структуру настроек"), arg.line)
         return ""
     }
     s.settings = arg.ty.clone()
@@ -250,7 +250,7 @@ fun kg_uniform(m: *KgModule, s: *KgStage, arg: &KgField) -> string {
     vectors := 0
     for f in &m.records[id].fields {
         if !kg_value_type(f.ty) || kg_component(f.ty) == "bool" {
-            kg_error(*m, "Поле {f.name} несовместимо с uniform", f.line)
+            kg_error(*m, (kc_english() ? "Field {f.name} is incompatible with uniform" : "Поле {f.name} несовместимо с uniform"), f.line)
             return ""
         }
         vectors += (f.count == 0 ? 1 : f.count) * (kg_matrix(f.ty) ? int(f.ty[3]) - 48 : 1)
@@ -258,7 +258,7 @@ fun kg_uniform(m: *KgModule, s: *KgStage, arg: &KgField) -> string {
         kg_append(*fields, "ku_params.{f.name}")
     }
     if vectors > 1024 {
-        kg_error(*m, "Блок uniform превышает бюджет 1024 векторных слотов", arg.line)
+        kg_error(*m, (kc_english() ? "Uniform block exceeds 1024 vector slots" : "Блок uniform превышает бюджет 1024 векторных слотов"), arg.line)
     }
     s.declarations.push("} ku_params;\n")
     return "{kg_gl_type(arg.ty)}({fields})"
@@ -267,7 +267,7 @@ fun kg_uniform(m: *KgModule, s: *KgStage, arg: &KgField) -> string {
 fun kg_resource_arg(m: *KgModule, s: *KgStage, arg: &KgField) -> string {
     sampler := arg.ty == "sampler"
     if s.bindings >= 16 || (s.attached && (s.bindings > 3 || (s.bindings == 2 ? arg.ty != "texture2D" : !sampler))) {
-        kg_error(*m, "Проверьте порядок и число текстур и семплеров", arg.line)
+        kg_error(*m, (kc_english() ? "Check texture and sampler count and order" : "Проверьте порядок и число текстур и семплеров"), arg.line)
         return ""
     }
     name := s.attached ? (sampler ? "linear_sampler" : "atlas") : arg.name.clone()
@@ -283,7 +283,7 @@ fun kg_resource_arg(m: *KgModule, s: *KgStage, arg: &KgField) -> string {
 fun kg_storage_element(m: *KgModule, s: *KgStage, f: &KgFunction) -> string {
     ty := &f.args[0].ty
     if f.result_type != ty || f.args.len > 2 {
-        kg_error(*m, "@compute возвращает входной тип, второй параметр может быть uniform", f.line)
+        kg_error(*m, (kc_english() ? "@compute must return its input type. The optional second parameter may be uniform" : "@compute возвращает входной тип, второй параметр может быть uniform"), f.line)
         return ""
     }
     if ty == "f32" {
@@ -291,13 +291,13 @@ fun kg_storage_element(m: *KgModule, s: *KgStage, f: &KgFunction) -> string {
     }
     id := m.types.get(ty) or -1
     if id < 0 || !m.records[id].shader || m.records[id].fields.len == 0 || m.records[id].fields.len > 16 {
-        kg_error(*m, "@compute работает с f32 или записью @shader из 1..16 векторов", f.line)
+        kg_error(*m, (kc_english() ? "@compute requires f32 or an @shader record of 1 to 16 vectors" : "@compute работает с f32 или записью @shader из 1..16 векторов"), f.line)
         return ""
     }
     for field in &m.records[id].fields {
         if field.role != "" || field.count != 0 || field.precision != "" ||
         (field.ty != "vec4" && field.ty != "uvec4" && field.ty != "ivec4") {
-            kg_error(*m, "В записи @compute допустимы только поля vec4, uvec4 и ivec4 без модификаторов", field.line)
+            kg_error(*m, (kc_english() ? "@compute records support only unqualified vec4, uvec4 and ivec4 fields" : "В записи @compute допустимы только поля vec4, uvec4 и ivec4 без модификаторов"), field.line)
             return ""
         }
     }
@@ -307,11 +307,11 @@ fun kg_storage_element(m: *KgModule, s: *KgStage, f: &KgFunction) -> string {
 
 fun kg_io(m: *KgModule, s: *KgStage, f: &KgFunction) {
     if f.args.len == 0 {
-        kg_error(*m, "Стадии нужен входной параметр", f.line)
+        kg_error(*m, (kc_english() ? "Stage requires an input parameter" : "Стадии нужен входной параметр"), f.line)
         return
     }
     if f.args[0].role != "" {
-        kg_error(*m, "Первый параметр стадии — входные данные", f.line)
+        kg_error(*m, (kc_english() ? "The first stage parameter must carry input data" : "Первый параметр стадии — входные данные"), f.line)
         return
     }
     if s.vertex && s.attached {
@@ -330,7 +330,7 @@ fun kg_io(m: *KgModule, s: *KgStage, f: &KgFunction) {
             _ = kg_interface(*m, *s, f.result_type, false)
         } else {
             if f.result_type != "vec4" {
-                kg_error(*m, "@fragment возвращает vec4", f.line)
+                kg_error(*m, (kc_english() ? "@fragment must return vec4" : "@fragment возвращает vec4"), f.line)
                 return
             }
             s.declarations.push("layout(location=0) out vec4 k_color;\n")
@@ -345,14 +345,14 @@ fun kg_io(m: *KgModule, s: *KgStage, f: &KgFunction) {
         } else if kg_resource(arg.ty) && !s.compute {
             value = kg_resource_arg(*m, *s, arg)
         } else {
-            kg_error(*m, "После входных данных нужны uniform, текстура или семплер", arg.line)
+            kg_error(*m, (kc_english() ? "Expected a uniform block, texture or sampler after the input" : "После входных данных нужны uniform, текстура или семплер"), arg.line)
             return
         }
         kg_append(*s.arguments, &value)
     }
     if s.sampler_needed {
         if s.bindings >= 16 || (s.attached && s.bindings != 3) {
-            kg_error(*m, "Не удалось назначить автоматический семплер", f.line)
+            kg_error(*m, (kc_english() ? "Could not assign an automatic sampler" : "Не удалось назначить автоматический семплер"), f.line)
             return
         }
         name := s.attached ? "linear_sampler" : "ku_default_sampler"
@@ -409,7 +409,7 @@ fun kg_stage_code(m: *KgModule, bodies: &list[KgBody], id: int, stage: *KgStage,
     if !stage.attached && f.stage == "fragment" {
         stage.uniform_slot = kg_fragment_slot(m, partner, id, stage.sampler_needed)
         if stage.uniform_slot >= 16 {
-            kg_error(*m, "Недостаточно слотов для второго блока uniform", f.line)
+            kg_error(*m, (kc_english() ? "Insufficient slots for a second uniform block" : "Недостаточно слотов для второго блока uniform"), f.line)
             return ""
         }
     }

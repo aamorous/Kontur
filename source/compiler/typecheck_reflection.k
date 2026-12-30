@@ -15,17 +15,17 @@ fun tc_reflect_text(origin, text: int) -> int {
 // Lower reflection to typed literals. No runtime registry is required.
 fun tc_check_reflect(expression: int, name: &string, argument: int) -> int {
     if name != "fields" && name != "name" && name != "size" && name != "align" && name != "uniform_layout" && name != "uniform_identity" {
-        tc_error(expression, "в reflect есть fields[T](), name[T](), size[T](), align[T]() uniform_layout[T]() и uniform_identity[T]()")
+        tc_error(expression, (kc_english() ? "reflect provides fields[T](), name[T](), size[T](), align[T](), uniform_layout[T]() and uniform_identity[T]()" : "в reflect есть fields[T](), name[T](), size[T](), align[T]() uniform_layout[T]() и uniform_identity[T]()"))
         return builtins.int_id
     }
     if argument == 0 || kc_tc_expr(expression, 12) != 0 {
-        tc_error(expression, "reflect.{name}[T](): один тип в [ ], без аргументов")
+        tc_error(expression, (kc_english() ? "reflect.{name}[T]() expects one type in brackets and no arguments" : "reflect.{name}[T](): один тип в [ ], без аргументов"))
         return builtins.int_id
     }
     node := tc_type_of_expr(argument)
     type_id := node != 0 ? kc_typecheck_resolve_type(node) : 0
     if type_id == 0 || type_id == builtins.void_id || kc_tc_type(type_id, 31) != 0 || kc_tr_type(type_id, 0) != 0 || kc_tc_type(type_id, 30) != 0 || kc_tc_type(type_id, 16) == 0 || !tc_constant_layout(type_id) {
-        tc_error(argument, "reflect.{name}: нужен разрешённый тип с известной раскладкой Kontur")
+        tc_error(argument, (kc_english() ? "reflect.{name} requires an accessible type with a known Kontur layout" : "reflect.{name}: нужен разрешённый тип с известной раскладкой Kontur"))
         return builtins.int_id
     }
     if name == "uniform_layout" || name == "uniform_identity" {
@@ -50,7 +50,7 @@ fun tc_check_reflect(expression: int, name: &string, argument: int) -> int {
     layout := ce_layout(type_id)
     size := layout.size
     if size == 2147483647 {
-        tc_error(argument, "reflect.{name}: раскладка {tc_name(type_id)} слишком велика")
+        tc_error(argument, (kc_english() ? "reflect.{name}: the layout of {tc_name(type_id)} is too large" : "reflect.{name}: раскладка {tc_name(type_id)} слишком велика"))
         return builtins.int_id
     }
     if name == "size" || name == "align" {
@@ -58,7 +58,7 @@ fun tc_check_reflect(expression: int, name: &string, argument: int) -> int {
         return builtins.int_id
     }
     if tc_kind(type_id) != TcTypeKind.Struct {
-        tc_error(argument, "reflect.fields[T](): нужен тип структуры, а здесь {tc_name(type_id)}")
+        tc_error(argument, (kc_english() ? "reflect.fields[T]() requires a struct type, got {tc_name(type_id)}" : "reflect.fields[T](): нужен тип структуры, а здесь {tc_name(type_id)}"))
         return builtins.int_id
     }
     array := ast_like(ExprKind.Literal, expression)
@@ -97,12 +97,12 @@ fun kc_typecheck_shader_layout(argument: int) -> int {
     }
     type_id := node != 0 ? kc_typecheck_resolve_type(node) : 0
     if type_id == 0 || tc_kind(type_id) != TcTypeKind.Struct || tc_algebra(type_id) || kc_tc_type(type_id, 12) != 0 || kc_tc_type(type_id, 30) != 0 {
-        tc_error(argument, "embed.shader: раскладка — структура Kontur без владения памятью")
+        tc_error(argument, (kc_english() ? "embed.shader requires a Kontur layout struct without owned data" : "embed.shader: раскладка — структура Kontur без владения памятью"))
         return 0
     }
     kc_typecheck_resolve_struct(type_id)
     if kc_tc_type(type_id, 12) != 0 {
-        tc_error(argument, "embed.shader: структура не должна владеть памятью")
+        tc_error(argument, (kc_english() ? "embed.shader: the struct must not own memory" : "embed.shader: структура не должна владеть памятью"))
         return 0
     }
     return type_id

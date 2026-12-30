@@ -78,7 +78,7 @@ export fun kc_statement_limit() -> int = int(StmtKind.Defer)
 @safe extern fun kc_stmt_value_count(stmt: int) -> int
 
 fun syntax_view(stmt, at: int) {
-    message := "view: одно имя и значение — part := &source"
+    message := (kc_english() ? "a borrow binds one name to one value, as in part := &source" : "view: одно имя и значение — part := &source")
     if stmt == 0 {
         syntax_error(at, message)
         return
@@ -91,7 +91,7 @@ fun syntax_view(stmt, at: int) {
 
 fun syntax_variable_target(stmt, value: int) {
     if tc_expr_kind(kc_expr_node(value)) != ExprKind.Ident {
-        syntax_report(SyntaxSite.Expression, value, "слева от «:=» — только имена")
+        syntax_report(SyntaxSite.Expression, value, (kc_english() ? "only names can appear to the left of ':='" : "слева от «:=» — только имена"))
         return
     }
     kc_variable_target(stmt, value)
@@ -183,7 +183,7 @@ fun parse_block() -> int {
         if kc_error_count() > errors {
             recover_statement()
         } else if !end_block() {
-            _ = expect(LexKind.Semi, "конец строки")
+            _ = expect(LexKind.Semi, (kc_english() ? "end of line" : "конец строки"))
         }
     }
     closing := expect(LexKind.RBrace, "«}}»")
@@ -229,7 +229,7 @@ fun simple_statement() -> int {
         return stmt
     }
     if rest.len != 0 {
-        syntax_report(SyntaxSite.Expression, rest[0], "несколько выражений через запятую — это не оператор")
+        syntax_report(SyntaxSite.Expression, rest[0], (kc_english() ? "comma-separated expressions do not form a statement" : "несколько выражений через запятую — это не оператор"))
     }
     return statement(Statement{kind: StmtKind.Expression, token: at, value: first})
 }
@@ -259,10 +259,10 @@ fun parse_if() -> int {
         if initial != 0 {
             kind := StmtKind(kc_statement_kind(initial))
             if kind != StmtKind.Variable && kind != StmtKind.Assign && kind != StmtKind.Expression {
-                syntax_report(SyntaxSite.Statement, initial, "перед ; в if — объявление, присваивание или вызов")
+                syntax_report(SyntaxSite.Statement, initial, (kc_english() ? "expected a declaration, assignment or call before the separator in if" : "перед ; в if — объявление, присваивание или вызов"))
             }
         }
-        _ = expect(LexKind.Semi, "«;» после инициализации if")
+        _ = expect(LexKind.Semi, (kc_english() ? "';' after the if initializer" : "«;» после инициализации if"))
     }
     name := -1
     borrowed, by_ref := false, false
@@ -274,7 +274,7 @@ fun parse_if() -> int {
     }
     value := condition()
     if peek() == LexKind.Assign {
-        syntax_error(kc_cursor(), "в условии if сравнивают через ==, а = — присваивание: if x == 5 {{ }}")
+        syntax_error(kc_cursor(), (kc_english() ? "use == for comparison in if, as in if x == 5 {{ }}. A single = assigns a value" : "в условии if сравнивают через ==, а = — присваивание: if x == 5 {{ }}"))
         skip_to_block()
     }
     yes := parse_block()
@@ -332,7 +332,7 @@ fun parse_for() -> int {
         predicate := 0
         if peek() == LexKind.Ident && peek(1) == LexKind.Define {
             name := token_spelling(kc_cursor())
-            syntax_error(kc_cursor(), "for с тремя частями (i := 0; i < n; i++) в Kontur нет: for {name} in 0..n — от 0 до n-1 (a..=b — с концом, по списку — for x in xs, с номером — for i, x in xs)")
+            syntax_error(kc_cursor(), (kc_english() ? "three-part loops are unsupported. Use for {name} in 0..n for 0 through n-1, a..=b to include b, for x in xs for values, or for i, x in xs for indices and values" : "for с тремя частями (i := 0; i < n; i++) в Kontur нет: for {name} in 0..n — от 0 до n-1 (a..=b — с концом, по списку — for x in xs, с номером — for i, x in xs)"))
             skip_to_block()
         } else {
             predicate = condition()
@@ -343,21 +343,21 @@ fun parse_for() -> int {
     kc_set_no_literal(true)
     by_ref := consume(LexKind.Amp)
     if by_ref {
-        syntax_error(kc_cursor(), "укажите режим после in: for item in &items или for item in *items")
+        syntax_error(kc_cursor(), (kc_english() ? "put the access mode after in, as in for item in &items or for item in *items" : "укажите режим после in: for item in &items или for item in *items"))
     }
-    value := expect(LexKind.Ident, "имя")
+    value := expect(LexKind.Ident, (kc_english() ? "a name" : "имя"))
     key := -1
     if consume(LexKind.Comma) {
         key = value
         if by_ref {
-            syntax_error(value, "индекс нельзя брать по ссылке: for i, item in *items")
+            syntax_error(value, (kc_english() ? "the index cannot be borrowed. Use for i, item in *items" : "индекс нельзя брать по ссылке: for i, item in *items"))
             by_ref = false
         }
         if consume(LexKind.Amp) {
-            syntax_error(kc_cursor(), "укажите режим после in: for i, item in *items")
+            syntax_error(kc_cursor(), (kc_english() ? "put the access mode after in, as in for i, item in *items" : "укажите режим после in: for i, item in *items"))
             by_ref = true
         }
-        value = expect(LexKind.Ident, "имя")
+        value = expect(LexKind.Ident, (kc_english() ? "a name" : "имя"))
     }
     _ = expect(LexKind.KwIn, "in")
     shared := consume(LexKind.Amp)
@@ -365,7 +365,7 @@ fun parse_for() -> int {
         by_ref = true
     }
     if (shared && by_ref) || peek() == LexKind.Amp || peek() == LexKind.Star {
-        syntax_error(value, "укажите один режим обхода: in &items или in *items")
+        syntax_error(value, (kc_english() ? "choose one iteration mode, in &items or in *items" : "укажите один режим обхода: in &items или in *items"))
     }
     iter := range_value(true)
     kc_set_no_literal(saved)
@@ -401,7 +401,7 @@ fun payload_clause(clause, at: int) {
     names: list[int]
     if peek() != LexKind.RParen {
         for {
-            names.push(expect(LexKind.Ident, "имя значения результата"))
+            names.push(expect(LexKind.Ident, (kc_english() ? "a name for the result value" : "имя значения результата")))
             if !consume(LexKind.Comma) {
                 break
             }
@@ -418,7 +418,7 @@ fun payload_clause(clause, at: int) {
         }
         kc_unpack_case(clause, unpack, int(ExprKind.Ident), tc_native_text("$result_payload"))
     }
-    _ = expect(LexKind.RParen, "«)» после имени значения результата")
+    _ = expect(LexKind.RParen, (kc_english() ? "')' after the result binding" : "«)» после имени значения результата"))
 }
 
 fun switch_labels(clause, at: int) {
@@ -436,7 +436,7 @@ fun switch_labels(clause, at: int) {
                 type_id := parse_type()
                 if peek() == LexKind.Ident && peek(1) == LexKind.Colon {
                     binding := kc_advance()
-                    syntax_error(binding, "имя — у switch: switch {token_spelling(binding)} in ... {{ case {tr_text(kc_type_spelling(type_id))}: ... }}")
+                    syntax_error(binding, (kc_english() ? "bind the name in the switch header: switch {token_spelling(binding)} in ... {{ case {tr_text(kc_type_spelling(type_id))}: ... }}" : "имя — у switch: switch {token_spelling(binding)} in ... {{ case {tr_text(kc_type_spelling(type_id))}: ... }}"))
                 } else {
                     kc_seek(start)
                 }
@@ -462,7 +462,7 @@ fun parse_cases(stmt: int, channel: bool, expression_form: bool = false) {
         at := kc_cursor()
         clause := kc_case(stmt, at)
         if !consume(LexKind.KwDefault) {
-            _ = expect(LexKind.KwCase, "case или default")
+            _ = expect(LexKind.KwCase, (kc_english() ? "case or default" : "case или default"))
             if channel {
                 if peek() == LexKind.Ident && peek(1) == LexKind.Define {
                     kc_case_name(clause, kc_advance())
@@ -481,7 +481,7 @@ fun parse_cases(stmt: int, channel: bool, expression_form: bool = false) {
             kc_case_statement(clause, arm)
             for consume(LexKind.Semi) {}
             if peek() != LexKind.KwCase && peek() != LexKind.KwDefault && !end_block() {
-                syntax_error(kc_cursor(), "ветка switch-выражения содержит одно выражение")
+                syntax_error(kc_cursor(), (kc_english() ? "each arm of a switch expression must contain one expression" : "ветка switch-выражения содержит одно выражение"))
                 for peek() != LexKind.KwCase && peek() != LexKind.KwDefault && !end_block() {
                     _ = kc_advance()
                 }
@@ -497,7 +497,7 @@ fun parse_cases(stmt: int, channel: bool, expression_form: bool = false) {
                 kc_case_statement(clause, child)
             }
             if peek() != LexKind.RBrace && peek() != LexKind.KwCase && peek() != LexKind.KwDefault {
-                _ = expect(LexKind.Semi, "конец строки")
+                _ = expect(LexKind.Semi, (kc_english() ? "end of line" : "конец строки"))
             }
         }
     }
@@ -558,7 +558,7 @@ fun typed_local() -> int {
 fun task_statement() -> int {
     token := kc_advance()
     if word_is(token, "go") {
-        syntax_error(token, "go нет — задача запускается так: task f(x)")
+        syntax_error(token, (kc_english() ? "use task f(x) to start a task" : "go нет — задача запускается так: task f(x)"))
     }
     value := parse_expression()
     target := syntax_task_target(token, "#run")
@@ -579,12 +579,12 @@ fun lock_statement() -> int {
     }
     reading := consume(LexKind.Amp)
     if !reading {
-        _ = expect(LexKind.Star, "* для записи или & для чтения")
+        _ = expect(LexKind.Star, (kc_english() ? "* for write access or & for read access" : "* для записи или & для чтения"))
     }
     mutex := condition()
     block := parse_block()
     if name < 0 && tc_expr_kind(kc_expr_node(mutex)) != ExprKind.Ident {
-        syntax_report(SyntaxSite.Expression, mutex, "lock — у переменной: lock *m {{ ... }}; у поля — с именем: lock s := *game.stats {{ s.hits += 1 }}")
+        syntax_report(SyntaxSite.Expression, mutex, (kc_english() ? "use lock *m {{ ... }} for a variable. Bind a field to a name with lock s := *game.stats {{ s.hits += 1 }}" : "lock — у переменной: lock *m {{ ... }}; у поля — с именем: lock s := *game.stats {{ s.hits += 1 }}"))
     } else {
         kc_lock_block(block, mutex, name, reading)
     }
@@ -599,7 +599,7 @@ fun parse_statement() -> int {
         return parse_assembly()
     }
     if kind == LexKind.Ident && word_is(at, "view") && peek(1) == LexKind.Ident {
-        syntax_error(kc_advance(), "для чтения используйте part := &source либо part: &T")
+        syntax_error(kc_advance(), (kc_english() ? "use part := &source or part: &T for read access" : "для чтения используйте part := &source либо part: &T"))
         local := parse_statement()
         syntax_view(local, at)
         return local
@@ -655,7 +655,7 @@ fun parse_statement() -> int {
         if peek(1) == LexKind.KwSwitch && (word_is(at, "part") || word_is(at, "partial")) {
             _ = kc_advance()
             if word_is(at, "partial") {
-                syntax_error(at, "partial switch больше нет: part switch x {{ ... }} (не все значения — нарочно)")
+                syntax_error(at, (kc_english() ? "partial switch was renamed to part switch x {{ ... }} for intentionally incomplete matches" : "partial switch больше нет: part switch x {{ ... }} (не все значения — нарочно)"))
             }
             stmt := parse_switch()
             kc_partial(stmt)
@@ -667,7 +667,7 @@ fun parse_statement() -> int {
             if StmtKind(kc_statement_kind(loop)) == StmtKind.Range {
                 kc_mark_parallel(loop)
             } else {
-                syntax_report(SyntaxSite.Statement, loop, "parallel for — по диапазону, списку или массиву: parallel for i in 0..n {{ }}")
+                syntax_report(SyntaxSite.Statement, loop, (kc_english() ? "parallel for expects a range, list or array, as in parallel for i in 0..n {{ }}" : "parallel for — по диапазону, списку или массиву: parallel for i in 0..n {{ }}"))
             }
             return loop
         }

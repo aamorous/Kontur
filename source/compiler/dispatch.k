@@ -50,7 +50,7 @@ export fun kc_dispatch(args, os, arch, cc: int, keep: bool) -> int {
         return cli_lsp(warn)
     case "bind":
         if count < 4 {
-            cli_fatal("kontur bind \"заголовок.h\" имя — например: kontur bind \"SDL3/SDL.h\" sdl")
+            cli_fatal((kc_english() ? "kontur bind \"header.h\" name, for example kontur bind \"SDL3/SDL.h\" sdl" : "kontur bind \"заголовок.h\" имя — например: kontur bind \"SDL3/SDL.h\" sdl"))
         }
         kc_ed_project(tc_native_text("."))
         kc_cli_write(kc_bind_header(kc_native_word(args, 2), kc_native_word(args, 3)), false)

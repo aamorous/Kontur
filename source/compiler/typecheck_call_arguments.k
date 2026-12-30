@@ -27,10 +27,10 @@ fun kc_typecheck_gather_variadic(expression, procedure, receiver: int) {
     for index in first..given {
         argument := kc_tc_item(0, expression, index)
         if tc_text(18, expression, index).len != 0 {
-            tc_error(argument, "аргументы ..T — без имён")
+            tc_error(argument, (kc_english() ? "..T arguments must be positional" : "аргументы ..T — без имён"))
         }
         if kc_ga_expr(argument, 1, 0) != 0 && !spread {
-            tc_error(argument, "..xs — один, на месте всех остальных: f(a, ..xs)")
+            tc_error(argument, (kc_english() ? "pass ..xs once in place of all remaining arguments, as in f(a, ..xs)" : "..xs — один, на месте всех остальных: f(a, ..xs)"))
         }
         kc_ga_push(gathered, argument)
     }

@@ -6,7 +6,7 @@ fun ed_parameter_type(procedure, i: int) -> string {
     type_id := kc_tc_parameter(procedure, i, 0)
     if type_id != 0 {
         if type_id == builtins.cstr_id {
-            return "string (строка C: ноль в конце — сам)"
+            return (kc_english() ? "string (automatically null-terminated for C)" : "string (строка C: ноль в конце — сам)").clone()
         }
         return type_id == builtins.text_view ? "string" : tc_name(type_id)
     }
@@ -70,7 +70,7 @@ fun ed_signature(procedure: int) -> string {
         }
     }
     if kc_vc_read(7, procedure, 2) != 0 {
-        text.push("\n// результат → ")
+        text.push((kc_english() ? "\n// result → " : "\n// результат → "))
         from := kc_vc_view_from(procedure, false)
         found := false
         for i in 0..count {
@@ -86,11 +86,11 @@ fun ed_signature(procedure: int) -> string {
             }
         }
         if !found {
-            text.push("литерал")
+            text.push((kc_english() ? "literal" : "литерал"))
         }
-        text.push(": вид, без копии")
+        text.push((kc_english() ? ": borrow without a copy" : ": вид, без копии"))
     } else if kc_cg_proc_reason(procedure) != 0 {
-        text.push("\n// результат — своя строка: {cg_proc_reason(procedure)} (строка {cg_reason_line(procedure)})")
+        text.push((kc_english() ? "\n// returns an owned string: {cg_proc_reason(procedure)} (line {cg_reason_line(procedure)})" : "\n// результат — своя строка: {cg_proc_reason(procedure)} (строка {cg_reason_line(procedure)})"))
     }
     return text
 }
@@ -104,7 +104,7 @@ fun ed_type_summary(type_id: int) -> string {
     text: string
     if kind == TcTypeKind.Struct && !tc_algebra(type_id) {
         if kc_tr_type(type_id, 0) != 0 {
-            return "struct {name} {{}}   // только *{name}: что внутри, C не показывает"
+            return (kc_english() ? "struct {name} {{}}   // opaque C type. Use ptr[{name}] only" : "struct {name} {{}}   // только *{name}: что внутри, C не показывает").clone()
         }
         text.push("struct {name} {{ ")
         for i in 0..kc_tc_type(type_id, 23) {
@@ -150,7 +150,7 @@ fun ed_symbol_detail(symbol: int) -> string {
         return ed_type_summary(kc_tc_symbol(symbol, 1))
     }
     if kind == TcSymbolKind.Package {
-        return "пакет"
+        return (kc_english() ? "package" : "пакет").clone()
     }
     if kind == TcSymbolKind.Module {
         return "std"

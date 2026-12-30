@@ -38,7 +38,7 @@ fun kc_snapshot_argument(expression: int) {
         return
     }
     if type_id != 0 && (kc_tc_type(type_id, 12) != 0 || kc_contains_view(type_id)) {
-        tc_error(expression, "читающий аргумент пересекается с изменением источника; сохраните явную .clone() до вызова")
+        tc_error(expression, (kc_english() ? "a read argument overlaps a mutation of its source. Save an explicit .clone() before the call" : "читающий аргумент пересекается с изменением источника; сохраните явную .clone() до вызова"))
         return
     }
     if kc_vm_read(2, expression, 0) != 0 || (!tc_auto_copy(type_id) && type_id != builtins.text_view) {
@@ -52,7 +52,7 @@ fun kc_snapshot_argument(expression: int) {
     kc_cv_expression_end(copy, expression)
     tc_set_call_kind(copy, CallKind.Clone)
     kc_tc_expr_set(copy, 2, type_id == builtins.text_view ? builtins.string_id : type_id)
-    kc_tc_expr_set(copy, 61, tc_native_text("аргумент сохраняет значение до изменения источника другим аргументом или вызовом"))
+    kc_tc_expr_set(copy, 61, tc_native_text((kc_english() ? "this argument preserves the value before another argument or the call modifies the source" : "аргумент сохраняет значение до изменения источника другим аргументом или вызовом")))
     kc_vm_expr_copy(expression, copy)
     kc_use_value(expression, false)
 }

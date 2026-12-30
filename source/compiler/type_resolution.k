@@ -100,12 +100,12 @@ fun tc_array_index_type(node: int) -> int {
 fun tc_enum_array_dense(type_id, origin: int) -> bool {
     count := kc_tc_type(type_id, 11)
     if count == 0 {
-        tc_error(origin, "индексу массива {tc_name(type_id)} нужен хотя бы один вариант")
+        tc_error(origin, (kc_english() ? "array index type {tc_name(type_id)} needs at least one variant" : "индексу массива {tc_name(type_id)} нужен хотя бы один вариант"))
         return false
     }
     for index in 0..kc_tc_type(type_id, 34) {
         if kc_tc_item(7, type_id, index) != index {
-            tc_error(origin, "индекс массива {tc_name(type_id)}: нужны варианты 0..{count - 1} по порядку, без пропусков и повторов")
+            tc_error(origin, (kc_english() ? "array index type {tc_name(type_id)} must have consecutive values 0..{count - 1} without gaps or duplicates" : "индекс массива {tc_name(type_id)}: нужны варианты 0..{count - 1} по порядку, без пропусков и повторов"))
             return false
         }
     }
@@ -130,7 +130,7 @@ fun tc_array_count(node: int, report: bool) -> int? {
             return tc_array_length(value)
         }
         if report && kc_error_count() == before {
-            sp_error(tr_position(node), "размер массива — постоянное целое: числа и константы")
+            sp_error(tr_position(node), (kc_english() ? "array length must be a constant integer" : "размер массива — постоянное целое: числа и константы"))
         }
         return none
     }
@@ -172,7 +172,7 @@ fun tc_borrowed_result(type_id, origin: int) -> int {
         return type_id
     }
     if type_id == builtins.void_id || kc_tc_type(type_id, 18) != 0 || kc_tr_type(type_id, 0) != 0 {
-        tc_error(origin, "заимствование требует существующее значение с известным представлением, а здесь {tc_name(type_id)}")
+        tc_error(origin, (kc_english() ? "borrowing requires an existing value with a known representation, got {tc_name(type_id)}" : "заимствование требует существующее значение с известным представлением, а здесь {tc_name(type_id)}"))
         return type_id
     }
     return ti_type(TcTypeKind.View, type_id)

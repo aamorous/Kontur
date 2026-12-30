@@ -73,12 +73,12 @@ fun cli_define(text: &string) {
     }
     name := &text[..end]
     if name.len == 0 || !letter(name[0]) || name == "os" || name == "arch" || name == "debug" || name == "hotreload" {
-        kc_cli_fatal(tc_native_text("-D{text}: имя флага не может быть пустым, os, arch, debug или hotreload"))
+        kc_cli_fatal(tc_native_text((kc_english() ? "-D{text}: flag name cannot be empty, os, arch, debug or hotreload" : "-D{text}: имя флага не может быть пустым, os, arch, debug или hotreload")))
         return
     }
     for i in 0..name.len {
         if !letter(name[i]) && !digit(name[i]) {
-            kc_cli_fatal(tc_native_text("-D{text}: имя флага — идентификатор"))
+            kc_cli_fatal(tc_native_text((kc_english() ? "-D{text}: flag name must be an identifier" : "-D{text}: имя флага — идентификатор")))
             return
         }
     }
@@ -143,14 +143,14 @@ fun when_atom(w: *WhenCursor) -> WhenValue {
     part switch when_kind(w) {
     case LexKind.LParen:
         if w.depth >= 128 {
-            return when_error(*w, at, "слишком глубокая вложенность условия when")
+            return when_error(*w, at, (kc_english() ? "when condition nested too deeply" : "слишком глубокая вложенность условия when"))
         }
         w.depth += 1
         w.at += 1
         value := when_logic(*w, false)
         w.depth -= 1
         if when_kind(w) != LexKind.RParen {
-            return when_error(*w, w.at, "в условии when не закрыта скобка «)»")
+            return when_error(*w, w.at, (kc_english() ? "missing ')' in when condition" : "в условии when не закрыта скобка «)»"))
         }
         w.at += 1
         return value
@@ -179,10 +179,10 @@ fun when_atom(w: *WhenCursor) -> WhenValue {
                 }
                 return WhenValue{is_string: true, text: value}
             }
-            return when_error(*w, at + 2, "в build есть os, arch, debug и флаги -D: when build.os == \"windows\" {{ ... }}")
+            return when_error(*w, at + 2, (kc_english() ? "build exposes os, arch, debug and -D flags. Example: when build.os == \"windows\" {{ ... }}" : "в build есть os, arch, debug и флаги -D: when build.os == \"windows\" {{ ... }}"))
         }
     }
-    return when_error(*w, at, "условие when известно при сборке: build.os, build.arch, строки, true, false и == != && || ! — when build.os == \"android\" {{ ... }}")
+    return when_error(*w, at, (kc_english() ? "when requires a compile-time condition using build.os, build.arch, strings, true, false or == != && || !. Example: when build.os == \"android\" {{ ... }}" : "условие when известно при сборке: build.os, build.arch, строки, true, false и == != && || ! — when build.os == \"android\" {{ ... }}"))
 }
 
 fun when_target(w: *WhenCursor, at: int, a, b: &WhenValue) {
@@ -195,7 +195,7 @@ fun when_target(w: *WhenCursor, at: int, a, b: &WhenValue) {
     }
     values := os ? TargetSystems : TargetMachines
     field := os ? "build.os" : "build.arch"
-    _ = when_error(*w, at, "{field} не бывает \"{b.text}\": есть {values}")
+    _ = when_error(*w, at, (kc_english() ? "{field} cannot be \"{b.text}\". Valid values: {values}" : "{field} не бывает \"{b.text}\": есть {values}"))
 }
 
 fun when_compare(w: *WhenCursor) -> WhenValue {
@@ -211,7 +211,7 @@ fun when_compare(w: *WhenCursor) -> WhenValue {
         w.at += 1
         b := when_atom(*w)
         if a.is_string != b.is_string {
-            return when_error(*w, at, "в when сравнивают строку со строкой: build.os == \"linux\"")
+            return when_error(*w, at, (kc_english() ? "compare two strings in when, as in build.os == \"linux\"" : "в when сравнивают строку со строкой: build.os == \"linux\""))
         }
         when_target(*w, at, &a, &b)
         when_target(*w, at, &b, &a)
@@ -219,7 +219,7 @@ fun when_compare(w: *WhenCursor) -> WhenValue {
         a = WhenValue{truth: op == LexKind.Eq ? same : !same}
     }
     if negations > 0 && a.is_string {
-        return when_error(*w, prefix + negations - 1, "! — у условия, а здесь строка")
+        return when_error(*w, prefix + negations - 1, (kc_english() ? "! expects a condition, got a string" : "! — у условия, а здесь строка"))
     }
     if (negations & 1) != 0 {
         a.truth = !a.truth
@@ -235,7 +235,7 @@ fun when_logic(w: *WhenCursor, conjunction: bool) -> WhenValue {
         w.at += 1
         b := conjunction ? when_compare(*w) : when_logic(*w, true)
         if a.is_string || b.is_string {
-            return when_error(*w, at, "обе части && и || в when должны быть логическими")
+            return when_error(*w, at, (kc_english() ? "both operands of && and || in when must be boolean" : "обе части && и || в when должны быть логическими"))
         }
         a.truth = conjunction ? a.truth && b.truth : a.truth || b.truth
     }
@@ -244,15 +244,15 @@ fun when_logic(w: *WhenCursor, conjunction: bool) -> WhenValue {
 
 fun when_condition(start, end: int) -> bool {
     if end <= start {
-        syntax_error(start - 1, "when без условия: when build.os == \"windows\" {{ ... }}")
+        syntax_error(start - 1, (kc_english() ? "missing when condition. Example: when build.os == \"windows\" {{ ... }}" : "when без условия: when build.os == \"windows\" {{ ... }}"))
         return false
     }
     w := WhenCursor{at: start, end: end}
     value := when_logic(*w, false)
     if w.at < end {
-        _ = when_error(*w, w.at, "лишнее в условии when")
+        _ = when_error(*w, w.at, (kc_english() ? "unexpected tokens in when condition" : "лишнее в условии when"))
     } else if value.is_string {
-        _ = when_error(*w, start, "условие when — да или нет: build.os == \"linux\"")
+        _ = when_error(*w, start, (kc_english() ? "when requires a boolean condition, as in build.os == \"linux\"" : "условие when — да или нет: build.os == \"linux\""))
     }
     return !w.bad && value.truth
 }
@@ -288,7 +288,7 @@ fun when_branches(start, limit, depth: int) -> int {
         }
         at = when_semis(at, limit)
         if at >= limit || LexKind(kc_token_kind(at)) != LexKind.LBrace {
-            syntax_error(at < limit ? at : limit - 1, "ожидалось «{{»: when условие {{ ... }}")
+            syntax_error(at < limit ? at : limit - 1, (kc_english() ? "expected '{{' in when condition {{ ... }}" : "ожидалось «{{»: when условие {{ ... }}"), true)
             break
         }
         first := at + 1
@@ -307,7 +307,7 @@ fun when_branches(start, limit, depth: int) -> int {
             at += 1
         }
         if balance > 0 {
-            syntax_error(first - 1, "у when не закрыта «}}»")
+            syntax_error(first - 1, (kc_english() ? "missing '}}' after when" : "у when не закрыта «}}»"))
             break
         }
         if enabled && keep < 0 {
@@ -325,7 +325,7 @@ fun when_branches(start, limit, depth: int) -> int {
     }
     if keep >= 0 {
         if depth >= 128 {
-            syntax_error(start, "слишком глубокая вложенность when")
+            syntax_error(start, (kc_english() ? "when blocks nested too deeply" : "слишком глубокая вложенность when"))
             return at
         }
         kc_token_append(keep, keep, int(LexKind.Semi))

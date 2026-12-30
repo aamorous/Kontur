@@ -35,7 +35,7 @@ when build.os != "web" {
             return ""
         }
         tens, units := rules % 100, rules % 10
-        label := units == 0 || units >= 5 || (tens >= 11 && tens <= 14) ? "правил" : units == 1 ? "правило" : "правила"
+        label := units == 0 || units >= 5 || (tens >= 11 && tens <= 14) ? (kc_english() ? "rules" : "правил") : units == 1 ? (kc_english() ? "rule" : "правило") : (kc_english() ? "rules" : "правила")
         return "{rules} {label}"
     }
 
@@ -55,13 +55,13 @@ when build.os != "web" {
                 depth += 1
             }
         }
-        cli_fatal("{source}:{first + 1}: не закрыт блок :::")
+        cli_fatal((kc_english() ? "{source}:{first + 1}: unclosed ::: block" : "{source}:{first + 1}: не закрыт блок :::"))
         return limit
     }
 
     fun doc_group(builder: *DocBuilder, lines: &list[string], first, limit, depth: int) -> DocRows {
         if depth >= 128 {
-            cli_fatal("{builder.source}:{first + 1}: слишком глубокая вложенность блоков")
+            cli_fatal((kc_english() ? "{builder.source}:{first + 1}: blocks nested too deeply" : "{builder.source}:{first + 1}: слишком глубокая вложенность блоков"))
         }
         end := doc_block_end(lines, first, limit, &builder.source)
         kind := doc_trim(lines[first][3..])

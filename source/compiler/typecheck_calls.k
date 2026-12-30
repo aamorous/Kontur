@@ -123,7 +123,7 @@ fun tc_type_of_expr(expression: int) -> int {
 fun tc_check_value_call(expression, type_id: int) -> int {
     callee := kc_tc_expr(expression, 3)
     if tc_kind(type_id) != TcTypeKind.Procedure {
-        tc_error(callee, "{tc_expr_name(callee)} — не процедура ({tc_name(type_id)}): вызвать нечего")
+        tc_error(callee, (kc_english() ? "{tc_expr_name(callee)} is not callable (type {tc_name(type_id)})" : "{tc_expr_name(callee)} — не процедура ({tc_name(type_id)}): вызвать нечего"))
         tc_call_check_arguments(expression)
         return builtins.int_id
     }
@@ -200,7 +200,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                 kc_call_replace(expression, fallback)
                 return kc_typecheck_expr(expression, wanted)
             }
-            tc_error(expression, "{tc_text(0, callee)} — объявленное имя: обычную процедуру вызывают со скобками")
+            tc_error(expression, (kc_english() ? "{tc_text(0, callee)} is a declared name. Use parentheses to call a regular function" : "{tc_text(0, callee)} — объявленное имя: обычную процедуру вызывают со скобками"))
             tc_call_check_arguments(expression)
             return builtins.int_id
         }
@@ -213,7 +213,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
         module := tc_lookup_ident(subject)
         if module != 0 && TcSymbolKind(kc_tc_symbol(module, 0)) == TcSymbolKind.Module && tc_text(11, kc_call_module(module)) == "reflect" {
             if tc_expr_kind(callee) == ExprKind.Index && kc_tc_expr(callee, 12) != 0 {
-                tc_error(callee, "reflect.{tc_text(0, reflected)}[T](): ровно один тип")
+                tc_error(callee, (kc_english() ? "reflect.{tc_text(0, reflected)}[T]() requires exactly one type" : "reflect.{tc_text(0, reflected)}[T](): ровно один тип"))
                 return builtins.int_id
             }
             return tc_check_reflect(expression, tc_text(0, reflected), tc_expr_kind(callee) == ExprKind.Index ? kc_tc_expr(callee, 4) : 0)
@@ -233,10 +233,10 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
         node := kc_tc_expr(expression, 6)
         target := kc_typecheck_resolve_type(node)
         if kc_call_node(node, 0) != 0 {
-            sp_error(tr_position(node), "справа от is укажите тип без знака заимствования &")
+            sp_error(tr_position(node), (kc_english() ? "omit the borrow marker & from the type on the right of is" : "справа от is укажите тип без знака заимствования &"))
         }
         if source == builtins.void_id {
-            tc_error(value, "is проверяет значение: вызов без результата проверять нельзя")
+            tc_error(value, (kc_english() ? "is requires a value. This call returns nothing" : "is проверяет значение: вызов без результата проверять нельзя"))
         }
         tc_used(value)
         kc_tc_expr_set(expression, 24, target)
@@ -262,7 +262,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
             for syntax in &types {
                 node := tc_type_of_expr(syntax)
                 if node == 0 {
-                    tc_error(syntax, "параметр обобщённой процедуры — тип")
+                    tc_error(syntax, (kc_english() ? "expected a type argument for the generic function" : "параметр обобщённой процедуры — тип"))
                     return builtins.int_id
                 }
                 kc_call_explicit(expression, node)
@@ -283,7 +283,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                 return tc_check_module_call(expression, tr_text(kc_call_module(module)), tc_text(0, callee), wanted)
             }
             if tc_text(1, receiver).len == 0 && tc_builtin_module(&receiver_name) && module == 0 {
-                tc_error(receiver, "{receiver_name} не подключён: import \"std:{receiver_name}\"")
+                tc_error(receiver, (kc_english() ? "{receiver_name} is not imported. Add import \"std:{receiver_name}\"" : "{receiver_name} не подключён: import \"std:{receiver_name}\""))
                 if kc_tc_expr(expression, 12) > 0 && tc_expr_kind(kc_tc_item(0, expression, 0)) == ExprKind.String {
                     kc_tc_expr_set(kc_tc_item(0, expression, 0), 9, 1)
                 }
@@ -296,17 +296,17 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                 if tc_kind(target) == TcTypeKind.Enum && tc_text(0, callee) == "parse" {
                     tc_set_call_kind(expression, CallKind.EnumParse)
                     kc_tc_expr_set(expression, 24, target)
-                    if tc_need_args(expression, 1, "Enum.parse(x): число или строка") {
+                    if tc_need_args(expression, 1, (kc_english() ? "Enum.parse(x) expects a number or a string" : "Enum.parse(x): число или строка")) {
                         argument := kc_tc_item(0, expression, 0)
                         type_id := kc_typecheck_expr(argument, 0)
                         tc_used(argument)
                         if !tc_integer(type_id) && !tc_string(type_id) {
-                            tc_error(expression, "Enum.parse(x): число или строка, а здесь {tc_name(type_id)}")
+                            tc_error(expression, (kc_english() ? "Enum.parse(x) expects a number or a string, got {tc_name(type_id)}" : "Enum.parse(x): число или строка, а здесь {tc_name(type_id)}"))
                         }
                     }
                     return ti_type(TcTypeKind.Option, target)
                 }
-                tc_error(callee, "{tc_text(4, symbol)}.{tc_text(0, callee)}(...): у типа нет процедур; вызывайте у значения")
+                tc_error(callee, (kc_english() ? "{tc_text(4, symbol)}.{tc_text(0, callee)}(...): call the method on a value of this type" : "{tc_text(4, symbol)}.{tc_text(0, callee)}(...): у типа нет процедур; вызывайте у значения"))
                 return builtins.int_id
             }
         }
@@ -321,7 +321,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
         }
     }
     if tc_expr_kind(callee) != ExprKind.Ident {
-        tc_error(callee, "вызвать можно процедуру по имени")
+        tc_error(callee, (kc_english() ? "expected the name of a function to call" : "вызвать можно процедуру по имени"))
         return builtins.int_id
     }
     name := tc_text(0, callee)
@@ -357,16 +357,16 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
     if qualifier.len == 0 && name == "debug" && current_lookup == 0 {
         tc_set_call_kind(expression, CallKind.Debug)
         if kc_tc_expr(expression, 12) == 0 {
-            tc_error(expression, "debug(x, ...): что показать — хотя бы одно значение")
+            tc_error(expression, (kc_english() ? "debug(x, ...) needs at least one value to display" : "debug(x, ...): что показать — хотя бы одно значение"))
         }
         for index in 0..kc_tc_expr(expression, 12) {
             argument := kc_tc_item(0, expression, index)
             if tc_text(18, expression, index).len != 0 {
-                tc_error(argument, "у debug нет имён параметров: debug(x, y)")
+                tc_error(argument, (kc_english() ? "debug takes positional arguments, as in debug(x, y)" : "у debug нет имён параметров: debug(x, y)"))
             }
             type_id := tc_check_print_value(argument)
             if type_id == builtins.void_id {
-                tc_error(argument, "у этого нет значения — показывать нечего")
+                tc_error(argument, (kc_english() ? "this expression has no value to display" : "у этого нет значения — показывать нечего"))
             }
             tc_note_print_type(type_id, 0)
         }
@@ -375,21 +375,21 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
     if qualifier.len == 0 {
         if name == "len" {
             tc_set_call_kind(expression, CallKind.Len)
-            if !tc_need_args(expression, 1, "len(x): один аргумент") {
+            if !tc_need_args(expression, 1, (kc_english() ? "len(x) takes one argument" : "len(x): один аргумент")) {
                 return builtins.int_id
             }
             argument := kc_tc_item(0, expression, 0)
             type_id := kc_typecheck_expr(argument, 0)
             tc_used(argument)
             if tc_kind(type_id) != TcTypeKind.List && tc_kind(type_id) != TcTypeKind.Array && !tc_string(type_id) {
-                tc_error(argument, "len — у списка, массива или строки, а здесь {tc_name(type_id)}")
+                tc_error(argument, (kc_english() ? "len expects a list, array or string, got {tc_name(type_id)}" : "len — у списка, массива или строки, а здесь {tc_name(type_id)}"))
             }
             return builtins.int_id
         }
         if (name == "size_of" || name == "align_of" || name == "offset_of") && current_lookup == 0 {
             tc_set_call_kind(expression, CallKind.SizeOf)
             offset := name == "offset_of"
-            if !tc_need_args(expression, offset ? 2 : 1, offset ? "offset_of(T, поле): тип и имя поля" : "{name}(T): один тип") {
+            if !tc_need_args(expression, offset ? 2 : 1, offset ? (kc_english() ? "offset_of(T, field) takes a type and a field name" : "offset_of(T, поле): тип и имя поля") : (kc_english() ? "{name}(T) expects one type" : "{name}(T): один тип")) {
                 return builtins.int_id
             }
             argument := kc_tc_item(0, expression, 0)
@@ -397,7 +397,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
             node := qualified ? kc_call_qualified_type(argument) : tc_type_of_expr(argument)
             type_id := node != 0 ? kc_typecheck_resolve_type(node) : 0
             if type_id == 0 || type_id == builtins.void_id {
-                tc_error(argument, "{name}(T): здесь нужен тип — size_of(Vertex), size_of(vec3)")
+                tc_error(argument, (kc_english() ? "{name}(T) expects a type, as in size_of(Vertex) or size_of(vec3)" : "{name}(T): здесь нужен тип — size_of(Vertex), size_of(vec3)"))
                 return builtins.int_id
             }
             if tc_kind(type_id) == TcTypeKind.Struct && !tc_algebra(type_id) {
@@ -408,10 +408,10 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                 field := kc_tc_item(0, expression, 1)
                 kc_tc_expr_set(expression, 26, -1)
                 if tc_expr_kind(field) != ExprKind.Ident {
-                    tc_error(field, "offset_of(T, поле): второе — имя поля")
+                    tc_error(field, (kc_english() ? "the second argument of offset_of(T, field) must be a field name" : "offset_of(T, поле): второе — имя поля"))
                 }
                 else if tc_kind(type_id) != TcTypeKind.Struct {
-                    tc_error(argument, "offset_of — у структуры, а здесь {tc_name(type_id)}")
+                    tc_error(argument, (kc_english() ? "offset_of requires a struct, got {tc_name(type_id)}" : "offset_of — у структуры, а здесь {tc_name(type_id)}"))
                 }
                 else {
                     field_name := tc_text(0, field)
@@ -421,7 +421,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                         }
                     }
                     if kc_tc_expr(expression, 26) < 0 {
-                        tc_error(field, "у {tc_name(type_id)} нет поля {field_name}{tc_near_field(type_id, &field_name)}")
+                        tc_error(field, (kc_english() ? "{tc_name(type_id)} has no field {field_name}{tc_near_field(type_id, &field_name)}" : "у {tc_name(type_id)} нет поля {field_name}{tc_near_field(type_id, &field_name)}"))
                     }
                 }
             }
@@ -430,13 +430,13 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
         if name == "addr" {
             tc_set_call_kind(expression, CallKind.Addr)
             tc_need_unsafe(expression, "addr(x)")
-            if !tc_need_args(expression, 1, "addr(x): одно место — переменная, поле или элемент") {
+            if !tc_need_args(expression, 1, (kc_english() ? "addr(x) takes one variable, field or element" : "addr(x): одно место — переменная, поле или элемент")) {
                 return ti_type(TcTypeKind.Pointer, builtins.void_id)
             }
             argument := kc_tc_item(0, expression, 0)
             type_id := kc_typecheck_expr(argument, 0)
             if !tc_place(argument) {
-                tc_error(argument, "addr(x): x — переменная, поле или элемент")
+                tc_error(argument, (kc_english() ? "addr(x) requires a variable, field or element" : "addr(x): x — переменная, поле или элемент"))
             }
             else {
                 kc_note_mutation(argument, kc_tc_expr(argument, 54))
@@ -446,21 +446,21 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
         if name == "new" {
             tc_set_call_kind(expression, CallKind.New)
             tc_need_unsafe(expression, "new(T)")
-            if !tc_need_args(expression, 1, "new(T): один тип") {
+            if !tc_need_args(expression, 1, (kc_english() ? "new(T) takes one type" : "new(T): один тип")) {
                 return ti_type(TcTypeKind.Pointer, builtins.int_id)
             }
             argument := kc_tc_item(0, expression, 0)
             node := tc_type_of_expr(argument)
             if node == 0 {
-                tc_error(argument, "new(T): T — тип")
+                tc_error(argument, (kc_english() ? "new(T) expects a type" : "new(T): T — тип"))
                 return ti_type(TcTypeKind.Pointer, builtins.int_id)
             }
             type_id := kc_typecheck_resolve_type(node)
             if type_id == builtins.void_id {
-                tc_error(argument, "new(void) не бывает")
+                tc_error(argument, (kc_english() ? "cannot allocate void" : "new(void) не бывает"))
             }
             else {
-                tc_require_empty(expression, type_id, "new(T) создаёт пустое значение")
+                tc_require_empty(expression, type_id, (kc_english() ? "new(T) creates an empty value" : "new(T) создаёт пустое значение"))
             }
             kc_tc_expr_set(argument, 2, type_id)
             return ti_type(TcTypeKind.Pointer, type_id)
@@ -468,31 +468,31 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
         if name == "free" {
             tc_set_call_kind(expression, CallKind.Free)
             tc_need_unsafe(expression, "free(p)")
-            if !tc_need_args(expression, 1, "free(p): один указатель") {
+            if !tc_need_args(expression, 1, (kc_english() ? "free(p) takes one pointer" : "free(p): один указатель")) {
                 return builtins.void_id
             }
             argument := kc_tc_item(0, expression, 0)
             type_id := kc_typecheck_expr(argument, 0)
             tc_used(argument)
             if tc_kind(type_id) != TcTypeKind.Pointer {
-                tc_error(argument, "free — для *T из new(T), а здесь {tc_name(type_id)}")
+                tc_error(argument, (kc_english() ? "free requires a pointer returned by new(T), got {tc_name(type_id)}" : "free — для *T из new(T), а здесь {tc_name(type_id)}"))
             }
             return builtins.void_id
         }
         if name == "panic" || name == "assert" {
             panic := name == "panic"
             tc_set_call_kind(expression, panic ? CallKind.Panic : CallKind.Assert)
-            if !tc_need_args(expression, 1, panic ? "panic(\"сообщение\")" : "assert(условие)") {
+            if !tc_need_args(expression, 1, panic ? (kc_english() ? "panic(\"message\")" : "panic(\"сообщение\")") : (kc_english() ? "assert(condition)" : "assert(условие)")) {
                 return builtins.void_id
             }
             argument := kc_tc_item(0, expression, 0)
             type_id := kc_typecheck_expr(argument, panic ? builtins.text_view : builtins.bool_id)
             tc_used(argument)
             if panic && !tc_string(type_id) {
-                tc_error(argument, "panic — со строкой")
+                tc_error(argument, (kc_english() ? "panic expects a string" : "panic — со строкой"))
             }
             if !panic && type_id != builtins.bool_id {
-                tc_error(argument, "assert — с bool")
+                tc_error(argument, (kc_english() ? "assert expects bool" : "assert — с bool"))
             }
             return builtins.void_id
         }
@@ -500,7 +500,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
             tc_set_call_kind(expression, CallKind.BoxNew)
             inner := wanted != 0 && tc_kind(wanted) == TcTypeKind.Box ? kc_tc_type(wanted, 1) : 0
             if kc_tc_expr(expression, 12) != 1 {
-                tc_error(expression, "box(значение): одно значение")
+                tc_error(expression, (kc_english() ? "box(value) takes one value" : "box(значение): одно значение"))
                 tc_call_check_arguments(expression)
                 return ti_type(TcTypeKind.Box, inner != 0 ? inner : builtins.int_id)
             }
@@ -510,17 +510,17 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                 inner = type_id == builtins.text_view ? builtins.string_id : type_id
             }
             if kc_contains_view(inner) {
-                tc_error(argument, "box хранит своё значение, а {tc_name(inner)} — заимствованный вид; используйте .clone()")
+                tc_error(argument, (kc_english() ? "box owns its value, but {tc_name(inner)} is borrowed. Use .clone()" : "box хранит своё значение, а {tc_name(inner)} — заимствованный вид; используйте .clone()"))
             }
             tc_expect_assignable(argument, inner)
             if inner == builtins.void_id {
-                tc_error(argument, "box(...) — у значения")
+                tc_error(argument, (kc_english() ? "box(...) requires a value" : "box(...) — у значения"))
             }
             kc_use_value(argument, true)
             return ti_type(TcTypeKind.Box, inner)
         }
         if (name == "err" || name == "error") && current_lookup == 0 {
-            tc_error(callee, "{name}(...) удалён: ошибка — обычное значение, возвращайте fail \"сообщение\" или fail value")
+            tc_error(callee, (kc_english() ? "{name}(...) was removed. Errors are values. Return fail \"message\" or fail value" : "{name}(...) удалён: ошибка — обычное значение, возвращайте fail \"сообщение\" или fail value"))
             tc_call_check_arguments(expression)
             return builtins.int_id
         }
@@ -528,7 +528,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
             return tc_check_convert(expression, builtins.text_view)
         }
         if name == "str" && current_lookup == 0 {
-            tc_error(callee, "str больше нет: string(x) — вид для чтения, x.clone() — своя копия")
+            tc_error(callee, (kc_english() ? "str was removed. Use string(x) to borrow or x.clone() to copy" : "str больше нет: string(x) — вид для чтения, x.clone() — своя копия"))
             return tc_check_convert(expression, builtins.text_view)
         }
         builtin := kc_ti_lookup(native_name)
@@ -576,10 +576,10 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
             skipped = kc_call_package(kc_tc_symbol(imported, 16), 3, native_name)
         }
         if skipped != 0 {
-            tc_error(callee, "{qualifier}.{name} нет: {tc_text(11, skipped)} (Kontur такую не зовёт; обёртка на C — в своём .c)")
+            tc_error(callee, (kc_english() ? "{qualifier}.{name} is unavailable: {tc_text(11, skipped)}. Add a C wrapper in your .c file" : "{qualifier}.{name} нет: {tc_text(11, skipped)} (Kontur такую не зовёт; обёртка на C — в своём .c)"))
         }
         else if qualifier.len != 0 {
-            tc_error(callee, "в пакете {qualifier} нет процедуры {name}")
+            tc_error(callee, (kc_english() ? "package {qualifier} has no function {name}" : "в пакете {qualifier} нет процедуры {name}"), true)
         }
         else {
             imports := tc_file_imports(current != 0 ? kc_tc_proc(current, 4) : 0, kc_tc_expr(callee, 42))
@@ -595,10 +595,10 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                 }
             }
             if found.len != 0 {
-                tc_error(callee, "нет такой процедуры: {name} — может, {found}.{name}?")
+                tc_error(callee, (kc_english() ? "unknown function: {name}. Did you mean {found}.{name}?" : "нет такой процедуры: {name} — может, {found}.{name}?"), true)
             }
             else {
-                tc_error(callee, "нет такой процедуры: {name}")
+                tc_error(callee, (kc_english() ? "unknown function: {name}" : "нет такой процедуры: {name}"), true)
             }
         }
         tc_call_check_arguments(expression)
@@ -610,7 +610,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
         return tc_check_convert(expression, TcSymbolKind(kc_tc_symbol(symbol, 0)) == TcSymbolKind.Type ? kc_tc_symbol(symbol, 1) : builtin)
     }
     if TcSymbolKind(kc_tc_symbol(symbol, 0)) != TcSymbolKind.Procedure {
-        tc_error(callee, "{name} — не процедура")
+        tc_error(callee, (kc_english() ? "{name} is not a function" : "{name} — не процедура"))
         return builtins.int_id
     }
     candidates := tc_symbol_candidates(symbol)
@@ -637,7 +637,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                     return kc_typecheck_arguments(expression, candidate, 0, false, false)
                 }
             }
-            tc_error(expression, "{name}: процедур несколько — нужен первый аргумент")
+            tc_error(expression, (kc_english() ? "{name} has multiple overloads. Supply the first argument" : "{name}: процедур несколько — нужен первый аргумент"))
             return builtins.int_id
         }
         argument := kc_tc_item(0, expression, 0)
@@ -690,7 +690,7 @@ fun kc_typecheck_call(expression, wanted: int) -> int {
                     return kc_typecheck_generic_call(expression, candidate, 0, !(tc_literal(first) && tc_numeric(first_type)))
                 }
             }
-            tc_error(expression, "нет {name} для {tc_name(first_type)}")
+            tc_error(expression, (kc_english() ? "no overload of {name} for {tc_name(first_type)}" : "нет {name} для {tc_name(first_type)}"))
             return builtins.int_id
         }
         return kc_typecheck_arguments(expression, procedure, 0, true, false)

@@ -191,7 +191,7 @@ fun cb_source(binding, header: int, local: bool) -> HeaderTranslation {
         before := p.at
         cb_declaration(*p)
         if p.excessive {
-            return HeaderTranslation{problem: tc_native_text("слишком глубокое объявление C")}
+            return HeaderTranslation{problem: tc_native_text((kc_english() ? "C declaration nested too deeply" : "слишком глубокое объявление C"))}
         }
         if p.at == before {
             p.at += 1

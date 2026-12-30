@@ -111,16 +111,16 @@ fun parse_results(signature: int) {
         if !type_start(peek()) {
             return
         }
-        syntax_error(kc_cursor(), "перед типом результата нужна ->: fun name(...) -> T")
+        syntax_error(kc_cursor(), (kc_english() ? "put -> before the return type, as in fun name(...) -> T" : "перед типом результата нужна ->: fun name(...) -> T"))
     }
     if !type_start(peek()) {
-        syntax_error(kc_cursor(), "после -> нужен тип результата")
+        syntax_error(kc_cursor(), (kc_english() ? "expected a return type after ->" : "после -> нужен тип результата"))
         return
     }
     for peek() != LexKind.EOF {
         begin := kc_cursor()
         if view_prefix() {
-            syntax_error(kc_advance(), "для заимствованного результата укажите -> &T")
+            syntax_error(kc_advance(), (kc_english() ? "use -> &T to return a borrow" : "для заимствованного результата укажите -> &T"))
         }
         borrowed := peek() == LexKind.Amp
         if borrowed {
@@ -147,11 +147,11 @@ fun parameter_mode() -> ParameterMode {
         return ParameterMode.Read
     }
     if view_prefix() {
-        syntax_error(kc_advance(), "для чтения укажите &T вместо view T")
+        syntax_error(kc_advance(), (kc_english() ? "use &T for read access. The view T syntax was removed" : "для чтения укажите &T вместо view T"))
         return ParameterMode.Read
     }
     if peek() == LexKind.Ident && word_is(kc_cursor(), "own") && type_start(peek(1)) {
-        syntax_error(kc_advance(), "own больше не используется: T передаёт значение, &T заимствует")
+        syntax_error(kc_advance(), (kc_english() ? "own was removed. T passes a value and &T borrows it" : "own больше не используется: T передаёт значение, &T заимствует"))
     }
     return ParameterMode.Own
 }
@@ -264,7 +264,7 @@ fun array_suffix(type_id: int, grouped: bool) -> int {
         } else {
             sizes.push(dimension(parse_expression()))
         }
-        _ = expect(LexKind.RBracket, grouped ? "«]» после размера массива" : "«]»")
+        _ = expect(LexKind.RBracket, grouped ? (kc_english() ? "']' after the array size" : "«]» после размера массива") : "«]»")
     }
     result := type_id
     for {
@@ -288,7 +288,7 @@ fun grouped_suffix(type_id: int, optional: bool) -> int {
 }
 
 fun named_type(optional: bool) -> int {
-    name := expect(LexKind.Ident, "тип")
+    name := expect(LexKind.Ident, (kc_english() ? "a type" : "тип"))
     result := make_type(TypeForm.Name, name)
     if (word_is(name, "simd") || word_is(name, "soa")) && peek() == LexKind.Ident {
         kc_type_arg(result, parse_type())
@@ -302,7 +302,7 @@ fun named_type(optional: bool) -> int {
     }
     if peek() == LexKind.Dot && (kc_parser_imported(name) || word_is(name, "embed") || word_is(name, "json") || word_is(name, "reflect")) {
         _ = kc_advance()
-        kc_qualified_type(result, expect(LexKind.Ident, "тип"))
+        kc_qualified_type(result, expect(LexKind.Ident, (kc_english() ? "a type" : "тип")))
     }
     if consume(LexKind.LBracket) {
         for peek() != LexKind.RBracket && peek() != LexKind.EOF {
@@ -319,7 +319,7 @@ fun named_type(optional: bool) -> int {
     for {
         if peek() == LexKind.Bang {
             legacy_name := syntax_type_name(result)
-            syntax_error(kc_advance(), "«{legacy_name}!» больше нет: результат с ошибкой — {legacy_name} or string, успех — ok значение, ошибка — fail ошибка")
+            syntax_error(kc_advance(), (kc_english() ? "{legacy_name}! was removed. Use {legacy_name} or string, ok value for success and fail error for failure" : "«{legacy_name}!» больше нет: результат с ошибкой — {legacy_name} or string, успех — ok значение, ошибка — fail ошибка"))
             next := peek(1)
             if peek() == LexKind.Ident && next != LexKind.Comma && next != LexKind.RParen &&
             next != LexKind.Assign && next != LexKind.Semi {
@@ -337,10 +337,10 @@ fun uniform_prefix() -> bool = peek() == LexKind.Ident && word_is(kc_cursor(), "
 
 fun type_atom(optional: bool) -> int {
     if uniform_prefix() {
-        syntax_error(kc_advance(), "uniform допустим только вторым параметром @vertex, @fragment или @compute")
+        syntax_error(kc_advance(), (kc_english() ? "uniform is only valid on the second parameter of @vertex, @fragment or @compute" : "uniform допустим только вторым параметром @vertex, @fragment или @compute"))
     }
     if view_prefix() && type_start(peek(1)) {
-        syntax_error(kc_advance(), "для чтения укажите &T вместо view T")
+        syntax_error(kc_advance(), (kc_english() ? "use &T for read access. The view T syntax was removed" : "для чтения укажите &T вместо view T"))
     }
     if peek() == LexKind.Amp {
         _ = kc_advance()
@@ -349,7 +349,7 @@ fun type_atom(optional: bool) -> int {
         return borrowed
     }
     if peek() == LexKind.Star {
-        syntax_error(kc_cursor(), "сырой указатель пишется ptr[T]. *T у параметра означает изменение")
+        syntax_error(kc_cursor(), (kc_english() ? "write raw pointers as ptr[T]. A *T parameter allows mutation" : "сырой указатель пишется ptr[T]. *T у параметра означает изменение"))
         pointer := make_type(TypeForm.Pointer, kc_advance())
         kc_type_arg(pointer, type_atom(false))
         return grouped_suffix(pointer, optional)
@@ -368,7 +368,7 @@ fun type_atom(optional: bool) -> int {
                 }
             }
         }
-        _ = expect(LexKind.RParen, "«)» после типа")
+        _ = expect(LexKind.RParen, (kc_english() ? "')' after the type" : "«)» после типа"))
         return grouped_suffix(result, optional)
     }
     if peek() == LexKind.KwFun {

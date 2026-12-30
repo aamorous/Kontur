@@ -227,18 +227,18 @@ fun sh_dispatch(expression, callee, values, procedure: int) -> int {
     file := tc_context(18) >= 0 ? tc_context(18) : kc_tc_expr(callee, 42)
     runtime := kc_call_source(file, 2)
     if runtime == 0 {
-        tc_error(expression, "для вызова @compute со списком добавьте import \"engine:compute\"")
+        tc_error(expression, (kc_english() ? "add import \"engine:compute\" to call @compute on a list" : "для вызова @compute со списком добавьте import \"engine:compute\""))
         return ti_type(TcTypeKind.Result, builtins.void_id, builtins.string_id)
     }
     settings := sh_with_uniform(procedure) ? kc_tc_item(0, expression, 1) : 0
     if settings != 0 && tc_text(18, expression, 1).len != 0 {
-        tc_error(settings, "для запуска @compute укажите uniform вторым позиционным аргументом")
+        tc_error(settings, (kc_english() ? "pass uniform as the second positional argument to @compute" : "для запуска @compute укажите uniform вторым позиционным аргументом"))
         return ti_type(TcTypeKind.Result, builtins.void_id, builtins.string_id)
     }
     entry := settings != 0 ? "apply_uniform" : "apply"
     symbol := kc_tc_name(0, tc_native_text(entry), kc_tc_package_scope(runtime), 0)
     if symbol == 0 || TcSymbolKind(kc_tc_symbol(symbol, 0)) != TcSymbolKind.Procedure || kc_tc_symbol(symbol, 7) != 1 {
-        tc_error(expression, "для запуска @compute нужна функция engine:compute.{entry}")
+        tc_error(expression, (kc_english() ? "running @compute requires engine:compute.{entry}" : "для запуска @compute нужна функция engine:compute.{entry}"))
         return ti_type(TcTypeKind.Result, builtins.void_id, builtins.string_id)
     }
     module := ast_like(ExprKind.Call, expression)
@@ -260,7 +260,7 @@ fun sh_dispatch(expression, callee, values, procedure: int) -> int {
     if settings != 0 {
         params := tc_generic_parameters(kc_gu_proc_parameters(target_proc))
         if params.len != 1 {
-            tc_error(expression, "engine:compute.apply_uniform ожидает параметр типа")
+            tc_error(expression, (kc_english() ? "engine:compute.apply_uniform expects a type parameter" : "engine:compute.apply_uniform ожидает параметр типа"))
             return ti_type(TcTypeKind.Result, builtins.void_id, builtins.string_id)
         }
         bindings := kc_gu_bindings(0, 0, 0, 0)
@@ -278,14 +278,14 @@ fun kc_shader_stage_arg(expression, explicit_stage: int) -> int {
     _ = kc_typecheck_expr(expression, 0)
     procedure := kc_tc_expr(expression, 7)
     if procedure == 0 {
-        tc_error(expression, "embed.shader: нужна именованная функция")
+        tc_error(expression, (kc_english() ? "embed.shader requires a named function" : "embed.shader: нужна именованная функция"))
         return 0
     }
     for index in 0..kc_ts_proc(procedure, 0, 0) {
         attr := kc_ts_proc(procedure, 1, index)
         if sh_stage_name(tr_text(attr)) {
             if explicit_stage != 0 && tr_text(explicit_stage) != tr_text(attr) {
-                tc_error(expression, "embed.shader: stage не совпадает с атрибутом функции")
+                tc_error(expression, (kc_english() ? "embed.shader: stage does not match the function attribute" : "embed.shader: stage не совпадает с атрибутом функции"))
                 return 0
             }
             return attr
@@ -326,13 +326,13 @@ fun sh_uniform_layout(record, origin: int) -> string {
     signature: string
     if record == 0 || tc_kind(record) != TcTypeKind.Struct || tc_algebra(record) ||
     kc_tc_type(record, 13) != 0 || kc_tc_type(record, 30) != 0 {
-        tc_error(origin, "uniform ожидает структуру Контур")
+        tc_error(origin, (kc_english() ? "uniform requires a Kontur struct" : "uniform ожидает структуру Контур"))
         return ""
     }
     kc_typecheck_resolve_struct(record)
     fields := kc_tc_type(record, 23)
     if fields == 0 || kc_tc_type(record, 12) != 0 || kc_tc_type(record, 17) != 0 || kc_tc_type(record, 20) != 0 {
-        tc_error(origin, "uniform ожидает непустую структуру без владения, заимствований и @packed")
+        tc_error(origin, (kc_english() ? "uniform requires a nonempty struct without owned data, borrows or @packed" : "uniform ожидает непустую структуру без владения, заимствований и @packed"))
         return ""
     }
     offset := 0
@@ -345,16 +345,16 @@ fun sh_uniform_layout(record, origin: int) -> string {
         array := tc_kind(field) == TcTypeKind.Array
         item := array ? kc_tc_type(field, 1) : field
         if !sh_identifier(&name) || sh_starts(&name, "gl_") {
-            tc_error(origin, "uniform: имя {name} недопустимо в GLSL")
+            tc_error(origin, (kc_english() ? "uniform: {name} is invalid in GLSL" : "uniform: имя {name} недопустимо в GLSL"))
             return ""
         }
         if sh_uniform_type(item).len == 0 || kc_tc_field(record, i, 2) != 0 {
-            tc_error(origin, "uniform: поле {name} имеет неподдерживаемый тип {tc_name(field)}, нужны f32, i32, u32, vec2, vec3, vec4 или mat4")
+            tc_error(origin, (kc_english() ? "uniform: field {name} has unsupported type {tc_name(field)}. Expected f32, i32, u32, vec2, vec3, vec4 or mat4" : "uniform: поле {name} имеет неподдерживаемый тип {tc_name(field)}, нужны f32, i32, u32, vec2, vec3, vec4 или mat4"))
             return ""
         }
         size := ce_layout(item).size
         if array && (size % 16 != 0 || kc_tc_type(field, 8) < 1 || kc_tc_type(field, 9) != 0 || kc_tc_type(field, 13) != 0) {
-            tc_error(origin, "uniform: для {name} нужен массив vec4[N] или mat4[N] с шагом std140")
+            tc_error(origin, (kc_english() ? "uniform: {name} requires a vec4[N] or mat4[N] array with std140 stride" : "uniform: для {name} нужен массив vec4[N] или mat4[N] с шагом std140"))
             return ""
         }
         alignment := array || size >= 12 ? 16 : size
@@ -362,7 +362,7 @@ fun sh_uniform_layout(record, origin: int) -> string {
         actual := field_layout.offset
         offset = ce_align(offset, alignment)
         if actual != offset {
-            tc_error(origin, "uniform: поле {name} имеет смещение {actual}, std140 требует {offset} (выравнивание {alignment})")
+            tc_error(origin, (kc_english() ? "uniform: offset of field {name} is {actual}. std140 requires {offset} (alignment {alignment})" : "uniform: поле {name} имеет смещение {actual}, std140 требует {offset} (выравнивание {alignment})"))
             return ""
         }
         signature.push("{offset}:{sh_uniform_type(item)}")
@@ -375,7 +375,7 @@ fun sh_uniform_layout(record, origin: int) -> string {
     size := ce_layout(record).size
     expected := ce_align(offset, 16)
     if size != expected {
-        tc_error(origin, "uniform: размер {tc_name(record)} равен {size}, std140 требует {expected}. Проверьте @align(16) у структуры")
+        tc_error(origin, (kc_english() ? "uniform: size of {tc_name(record)} is {size}. std140 requires {expected}. Check @align(16) on the struct" : "uniform: размер {tc_name(record)} равен {size}, std140 требует {expected}. Проверьте @align(16) у структуры"))
         return ""
     }
     return signature
@@ -510,23 +510,23 @@ fun kc_shader_formula(expression, stage_text: int) -> int {
     if procedure == 0 || (kc_tc_proc(procedure, 6) != 1 && !sh_with_uniform(procedure)) || kc_tc_proc(procedure, 0) != 0 ||
     kc_tc_proc(procedure, 5) != 0 || kc_tc_proc(procedure, 7) != 0 || kc_tc_proc(procedure, 10) == 1 ||
     ParameterMode(kc_tc_parameter(procedure, 0, 1)) != ParameterMode.Own || kc_tc_parameter(procedure, 0, 2) != 0 {
-        tc_error(expression, "embed.shader: нужна именованная функция с одним параметром по значению")
+        tc_error(expression, (kc_english() ? "embed.shader requires a named function taking one argument by value" : "embed.shader: нужна именованная функция с одним параметром по значению"))
         return 0
     }
     result := kc_tc_proc(procedure, 1)
     if result == 0 || kc_tc_parameter(procedure, 0, 0) != result ||
     (stage == "compute" ? result != builtins.f32_id : !sh_vec4(result)) {
-        tc_error(expression, "embed.shader: compute ожидает f32 -> f32, vertex и fragment ожидают vec4 -> vec4")
+        tc_error(expression, (kc_english() ? "embed.shader: compute expects f32 -> f32, vertex and fragment expect vec4 -> vec4" : "embed.shader: compute ожидает f32 -> f32, vertex и fragment ожидают vec4 -> vec4"))
         return 0
     }
     ce_check_body(procedure)
     if kc_tc_proc(procedure, 10) != 2 || kc_tc_proc(procedure, 19) != 1 || kc_tc_proc(procedure, 20) != int(StmtKind.Return) {
-        tc_error(expression, "embed.shader: тело должно состоять из одного return")
+        tc_error(expression, (kc_english() ? "embed.shader: expected a single return statement" : "embed.shader: тело должно состоять из одного return"))
         return 0
     }
     exit := kc_sc_item(1, kc_tc_proc(procedure, 17), 0)
     if kc_sc_statement(exit, 9) != 1 {
-        tc_error(expression, "embed.shader: нужно одно возвращаемое значение")
+        tc_error(expression, (kc_english() ? "embed.shader: expected a single return value" : "embed.shader: нужно одно возвращаемое значение"))
         return 0
     }
     node := kc_sc_item(0, exit, 0)
@@ -534,7 +534,7 @@ fun kc_shader_formula(expression, stage_text: int) -> int {
     settings := binding ? kc_tc_item(4, procedure, 1) : 0
     value := sh_formula_value(node, kc_tc_item(4, procedure, 0), settings)
     if value.len == 0 {
-        tc_error(node, "embed.shader: формула поддерживает параметр, поля uniform, числа, vec4, компоненты, +, - и *")
+        tc_error(node, (kc_english() ? "embed.shader: expressions support the parameter, uniform fields, numbers, vec4, components, +, - and *" : "embed.shader: формула поддерживает параметр, поля uniform, числа, vec4, компоненты, +, - и *"))
         return 0
     }
     block := binding ? sh_uniform_block(kc_tc_parameter(procedure, 1, 0), &stage) : ""

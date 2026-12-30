@@ -21,17 +21,17 @@ when build.os != "web" {
 
     fun lab_requirements(e: &LabExample) -> string {
         if e.availability == "native" {
-            return "Нужен нативный компилятор и указанное окружение."
+            return (kc_english() ? "Requires the native compiler and the specified environment." : "Нужен нативный компилятор и указанное окружение.").clone()
         }
         switch e.kind {
         case "reference":
-            return "Справочный фрагмент; самостоятельный запуск не предусмотрен."
+            return (kc_english() ? "Reference snippet for reading only." : "Справочный фрагмент; самостоятельный запуск не предусмотрен.").clone()
         case "error":
-            return "Пример должен вызвать ошибку компиляции."
+            return (kc_english() ? "This example is expected to fail compilation." : "Пример должен вызвать ошибку компиляции.").clone()
         case "panic":
-            return "Пример намеренно завершается паникой."
+            return (kc_english() ? "This example deliberately triggers a panic." : "Пример намеренно завершается паникой.").clone()
         case "check":
-            return "Проверяется сборка; выполнение требует указанной среды."
+            return (kc_english() ? "Build checked. Running the example requires the stated environment." : "Проверяется сборка; выполнение требует указанной среды.").clone()
         }
         return ""
     }
@@ -49,7 +49,7 @@ when build.os != "web" {
     fun lab_key(catalog: &LabCatalog, e: &LabExample) -> string {
         if e.key.len != 0 {
             if catalog.keys.has(e.key) {
-                cli_fatal("kontur self lab: повторный идентификатор {e.key}")
+                cli_fatal((kc_english() ? "kontur self lab: duplicate identifier {e.key}" : "kontur self lab: повторный идентификатор {e.key}"))
             }
             return e.key.clone()
         }
@@ -64,7 +64,7 @@ when build.os != "web" {
             }
             previous := &catalog.examples[i]
             if previous.source != e.source || previous.anchor != e.anchor || previous.identity != e.identity || previous.code != e.code {
-                cli_fatal("kontur self lab: повторный идентификатор {key}")
+                cli_fatal((kc_english() ? "kontur self lab: duplicate identifier {key}" : "kontur self lab: повторный идентификатор {key}"))
             }
             count += 1
             key = "{base}-{count}"

@@ -187,13 +187,13 @@ fun dbs_column(expression, receiver, parameter: int, name: &string, predicate: b
         case LexKind.Ge:
             operation = 5
         default:
-            tc_error(field, "std:db: нужно сравнение поля со значением, &&, || или !")
+            tc_error(field, (kc_english() ? "std:db expects a field comparison, &&, || or !" : "std:db: нужно сравнение поля со значением, &&, || или !"))
             return DbsColumn{}
         }
         value = kc_tc_expr(field, 4)
         field = kc_tc_expr(field, 3)
         if tc_constant_mentions(value, {parameter}) {
-            tc_error(value, "std:db: правая часть сравнения не должна зависеть от строки")
+            tc_error(value, (kc_english() ? "std:db: the right side of a comparison must be independent of the row" : "std:db: правая часть сравнения не должна зависеть от строки"))
             return DbsColumn{}
         }
     } else if predicate {
@@ -206,7 +206,7 @@ fun dbs_column(expression, receiver, parameter: int, name: &string, predicate: b
     }
     left := kc_tc_expr(field, 3)
     if tc_expr_kind(field) != ExprKind.Field || left == 0 || tc_expr_kind(left) != ExprKind.Ident || tc_text(0, left) != variable {
-        tc_error(field, "std:db: ожидается обращение к полю, например {variable} -> {variable}.id")
+        tc_error(field, (kc_english() ? "std:db: expected field access, as in {variable} -> {variable}.id" : "std:db: ожидается обращение к полю, например {variable} -> {variable}.id"))
         return DbsColumn{}
     }
     row := kc_gu_type(receiver, 1, 0)
@@ -216,18 +216,18 @@ fun dbs_column(expression, receiver, parameter: int, name: &string, predicate: b
         index += 1
     }
     if index == kc_tc_type(row, 23) {
-        tc_error(field, "std:db: у {tc_name(row)} нет колонки {column_name}")
+        tc_error(field, (kc_english() ? "std:db: {tc_name(row)} has no column {column_name}" : "std:db: у {tc_name(row)} нет колонки {column_name}"))
         return DbsColumn{}
     }
     column_type := kc_tc_field(row, index, 0)
-    tc_public(field, kc_tc_type(row, 24), kc_tc_field(row, index, 1) != 0, tc_text(15, row, index), "pub поле: тип")
+    tc_public(field, kc_tc_type(row, 24), kc_tc_field(row, index, 1) != 0, tc_text(15, row, index), (kc_english() ? "pub field: type" : "pub поле: тип"))
     if dbs_numeric(name) && column_type != builtins.int_id && column_type != builtins.f64_id {
-        tc_error(field, "std:db: .{name} требует числовую колонку")
+        tc_error(field, (kc_english() ? "std:db: .{name} requires a numeric column" : "std:db: .{name} требует числовую колонку"))
         return DbsColumn{}
     }
     symbol := kc_tc_name(0, tc_native_text("Column"), kc_tc_package_scope(kc_tc_type(receiver, 24)), 0)
     if symbol == 0 || TcSymbolKind(kc_tc_symbol(symbol, 0)) != TcSymbolKind.Type || !kc_ds_generic(kc_tc_symbol(symbol, 1)) {
-        tc_error(field, "std:db: нет описания Column[T, V]")
+        tc_error(field, (kc_english() ? "std:db: missing Column[T, V] declaration" : "std:db: нет описания Column[T, V]"))
         return DbsColumn{}
     }
     arguments := kc_tr_types_new()
@@ -293,7 +293,7 @@ export fun kc_db_selector(expression, receiver, native_name: int) -> bool {
     body := kc_tc_proc(procedure, 17)
     returned := kc_ds_statement(body, 1, 0) == 1 ? kc_ds_statement(body, 2, 0) : 0
     if kc_tc_proc(procedure, 6) != 1 || returned == 0 || StmtKind(kc_ds_statement(returned, 0, 0)) != StmtKind.Return || kc_ds_statement(returned, 3, 0) != 1 || tc_text(18, expression, 0).len != 0 {
-        tc_error(argument, "std:db: .{name} ожидает стрелку с одним параметром и одним выражением")
+        tc_error(argument, (kc_english() ? "std:db: .{name} expects an arrow with one parameter and one expression" : "std:db: .{name} ожидает стрелку с одним параметром и одним выражением"))
         return false
     }
     field := kc_ds_statement(returned, 4, 0)

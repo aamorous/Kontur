@@ -47,7 +47,7 @@ fun kc_infer_view_results() {
                     } else if count == 1 && tc_expr_kind(kc_sc_item(0, statement, 0)) == ExprKind.Call {
                         vf_join(*slot, vf_expression_part(*context, kc_sc_item(0, statement, 0), index))
                     } else if count > 0 {
-                        vf_join(*slot, vf_own("результаты другой процедуры", kc_sc_position(1, statement)))
+                        vf_join(*slot, vf_own((kc_english() ? "results from another function" : "результаты другой процедуры"), kc_sc_position(1, statement)))
                     }
                 }
                 if (slot.kind & 4) != 0 {

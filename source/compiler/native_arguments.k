@@ -49,7 +49,7 @@ fun cli_words(out: int, text: &string) {
             i += 1
         }
         if quote != 0 {
-            cli_fatal("команда компилятора C: незакрытая кавычка в {text}")
+            cli_fatal((kc_english() ? "unclosed quote in C compiler command: {text}" : "команда компилятора C: незакрытая кавычка в {text}"))
         }
         cli_word(out, &word)
     }

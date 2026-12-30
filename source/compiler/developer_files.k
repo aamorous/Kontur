@@ -20,7 +20,7 @@ when build.os != "web" {
     fun developer_work() -> int {
         work := kc_cli_workdir(kc_path_full(kc_cli_tmp()))
         if work == 0 {
-            cli_fatal("kontur self: нет временного каталога")
+            cli_fatal((kc_english() ? "kontur self: no temporary directory" : "kontur self: нет временного каталога"))
         }
         return work
     }

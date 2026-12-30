@@ -47,15 +47,8 @@ fun diagnostic_site(position: int) -> DiagnosticSite {
     }
 }
 
-fun diagnostic_primary(text: &string) -> bool {
-    return tc_instance_starts(text, "нет такого имени") ||
-    tc_instance_starts(text, "нет такой процедуры") ||
-    tc_instance_starts(text, "ожидалось") ||
-    tc_instance_starts(text, "в пакете ") ||
-    kb_contains(text, "(и нет процедуры ")
-}
-
-fun diagnostic_seen(site: DiagnosticSite, note, text: &string) -> bool {
+// The producer marks recovery diagnostics. Their wording can change with the locale.
+fun diagnostic_seen(site: DiagnosticSite, note, text: &string, suppress_followups: bool) -> bool {
     line := "{site.file}:{site.line}:{note}"
     if reported_lines.has(&line) {
         return true
@@ -66,7 +59,7 @@ fun diagnostic_seen(site: DiagnosticSite, note, text: &string) -> bool {
         return true
     }
     reported_errors[key] = true
-    if diagnostic_primary(text) {
+    if suppress_followups {
         reported_lines[line] = true
     }
     return false
@@ -107,11 +100,11 @@ fun diagnostic_excerpt(site: DiagnosticSite) -> string {
     return diagnostic_line(bytes[..end], site.column)
 }
 
-export fun kc_diagnostic(position, message, instance, context: int, transient: bool) {
+export fun kc_diagnostic(position, message, instance, context: int, transient, suppress_followups: bool) {
     at := diagnostic_site(position)
     text := tr_text(message)
     note := tr_text(context)
-    if !transient && diagnostic_seen(at, &note, &text) {
+    if !transient && diagnostic_seen(at, &note, &text, suppress_followups) {
         return
     }
     // For a generic procedure, show the instantiating call first and then
@@ -122,9 +115,9 @@ export fun kc_diagnostic(position, message, instance, context: int, transient: b
         return
     }
     site := diagnostic_site(primary)
-    output := "{diagnostic_prefix(site)}: ошибка: {tr_text(combined)}\n{diagnostic_excerpt(site)}"
+    output := (kc_english() ? "{diagnostic_prefix(site)}: error: {tr_text(combined)}\n{diagnostic_excerpt(site)}" : "{diagnostic_prefix(site)}: ошибка: {tr_text(combined)}\n{diagnostic_excerpt(site)}").clone()
     if note.len != 0 {
-        output.push("  там: {diagnostic_prefix(at)}\n{diagnostic_excerpt(at)}")
+        output.push((kc_english() ? "  see: {diagnostic_prefix(at)}\n{diagnostic_excerpt(at)}" : "  там: {diagnostic_prefix(at)}\n{diagnostic_excerpt(at)}"))
     }
     cli_write(&output, true)
 }

@@ -226,8 +226,8 @@ fun ef_report(c: *EfContext, p: EfPending) {
     }
     c.reported[key] = true
     e := ef_expr(*c, p.received)
-    name := p.owner != 0 ? tc_text(4, p.owner) : tc_kind(e.type_id) == TcTypeKind.Result ? "вызова" : "в результате"
-    text := tc_kind(e.type_id) == TcTypeKind.Result ? "результат {name} не обработан: используйте switch с ok/fail, or, передайте значение или явно отбросьте через _" : "ошибка {name} не проверена: каждое полученное значение нужно проверить, передать или явно отбросить через _"
+    name := p.owner != 0 ? tc_text(4, p.owner) : tc_kind(e.type_id) == TcTypeKind.Result ? (kc_english() ? "call" : "вызова") : (kc_english() ? "in the result" : "в результате")
+    text := tc_kind(e.type_id) == TcTypeKind.Result ? (kc_english() ? "unhandled result from {name}. Match ok/fail with switch, use or, pass it on, or explicitly discard it with _" : "результат {name} не обработан: используйте switch с ok/fail, or, передайте значение или явно отбросьте через _") : (kc_english() ? "unchecked error from {name}. Check each value, pass it on, or explicitly discard it with _" : "ошибка {name} не проверена: каждое полученное значение нужно проверить, передать или явно отбросить через _")
     tc_error(p.received, &text)
 }
 

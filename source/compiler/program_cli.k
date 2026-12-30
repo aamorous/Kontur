@@ -62,9 +62,9 @@ when build.os != "web" {
             return
         }
         if db {
-            cli_fatal("kontur db: команда для этой машины")
+            cli_fatal((kc_english() ? "kontur db runs on the host only" : "kontur db: команда для этой машины"))
         }
-        cli_fatal("run — только для этой машины ({os}, {arch}); под {target}: kontur build ... --os {target}")
+        cli_fatal((kc_english() ? "run targets this host ({os}, {arch}). For {target} use kontur build ... --os {target}" : "run — только для этой машины ({os}, {arch}); под {target}: kontur build ... --os {target}"))
     }
 
     // Use a private directory for every run, even for repeated invocations
@@ -72,7 +72,7 @@ when build.os != "web" {
     fun cli_temp_program(name: &string) -> int {
         dir := kc_cli_workdir(kc_cli_tmp())
         if dir == 0 {
-            cli_fatal("kontur: не подготовить команду {name}")
+            cli_fatal((kc_english() ? "kontur: cannot prepare command {name}" : "kontur: не подготовить команду {name}"))
         }
         kc_cli_temporary(dir, true)
         suffix := kc_sp_host_windows() ? ".exe" : ""
@@ -94,7 +94,7 @@ when build.os != "web" {
         src := package_child(kc_path_parent(out), "db_tool.k")
         kc_cli_temporary(src, false)
         if kc_sh_fs(9, src, kc_resource_text(tc_native_text("tools/db.k"))) == 0 {
-            cli_fatal("kontur db: не записать {tr_text(src)}")
+            cli_fatal((kc_english() ? "kontur db: cannot write {tr_text(src)}" : "kontur db: не записать {tr_text(src)}"))
         }
         if !cli_development(src, out, false, false, keep) {
             return 1
@@ -110,7 +110,7 @@ when build.os != "web" {
         script := tc_native_text("{tr_text(out)}.py")
         kc_cli_temporary(script, false)
         if kc_sh_fs(9, script, kc_cli_gdb()) == 0 {
-            cli_fatal("kontur debug: не записать {tr_text(script)}")
+            cli_fatal((kc_english() ? "kontur debug: cannot write {tr_text(script)}" : "kontur debug: не записать {tr_text(script)}"))
         }
         cli_word(command, "gdb")
         cli_word(command, "-q")

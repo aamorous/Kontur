@@ -40,7 +40,7 @@ fun tr_generic_argument(parameter, node: int) -> int {
     if expression == 0 && name.len != 0 && name[0] == '#' {
         number := tc_unsigned_literal(name[1..])
         if !number.valid || number.value > u64(9223372036854775807) {
-            tr_error(node, "const-параметр {parameter_name}: значение не помещается в int")
+            tr_error(node, (kc_english() ? "const parameter {parameter_name}: value does not fit in int" : "const-параметр {parameter_name}: значение не помещается в int"))
             return tr_generic_constant(0)
         }
         return tr_generic_constant(int(number.value))
@@ -49,7 +49,7 @@ fun tr_generic_argument(parameter, node: int) -> int {
         expression = tr_identifier(node)
     }
     if expression == 0 {
-        tr_error(node, "const-параметр {parameter_name}: нужно постоянное значение типа int")
+        tr_error(node, (kc_english() ? "const parameter {parameter_name} requires a constant int" : "const-параметр {parameter_name}: нужно постоянное значение типа int"))
         return tr_generic_constant(0)
     }
     if kc_tc_expr(expression, 2) == 0 {
@@ -58,7 +58,7 @@ fun tr_generic_argument(parameter, node: int) -> int {
     if value := ce_evaluate_integer(expression) {
         return tr_generic_constant(value)
     }
-    tr_error(node, "const-параметр {parameter_name}: нужно постоянное значение типа int без переполнения")
+    tr_error(node, (kc_english() ? "const parameter {parameter_name} requires a constant int without overflow" : "const-параметр {parameter_name}: нужно постоянное значение типа int без переполнения"))
     return tr_generic_constant(0)
 }
 

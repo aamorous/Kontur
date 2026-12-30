@@ -142,7 +142,7 @@ fun ed_diagnostics(snapshot: &EdSnapshot, log: int, human: bool) {
     first, probed := true, false
     for i in 0..ed_count(log) {
         message := ed_message(log, i)
-        if !probed && tc_instance_starts(&message, "нет процедуры main") {
+        if !probed && tc_instance_starts(&message, (kc_english() ? "missing main function" : "нет процедуры main")) {
             probed = true
             if !kc_editor_program(snapshot.target) {
                 kc_ed_library()
@@ -158,7 +158,7 @@ fun ed_diagnostics(snapshot: &EdSnapshot, log: int, human: bool) {
         warning := ed_warning(log, i)
         if human {
             path := tr_text(kc_call_source(file, 3))
-            level := warning ? "предупреждение" : "ошибка"
+            level := warning ? (kc_english() ? "warning" : "предупреждение") : (kc_english() ? "error" : "ошибка")
             cp_put(output, "{path}:{line}:{column}: {level}: {message}\n")
             continue
         }
@@ -276,7 +276,7 @@ fun ed_copy_file(output, file, log: int, rows: &EdCopyLines) -> int {
             for slot >= 0 {
                 link := rows.links[slot]
                 message := ed_message(log, link.index)
-                cp_put(output, "{path}:{line}: копия — {message}\n    {source}\n")
+                cp_put(output, (kc_english() ? "{path}:{line}: copy — {message}\n    {source}\n" : "{path}:{line}: копия — {message}\n    {source}\n"))
                 count += 1
                 slot = link.next
             }
@@ -310,9 +310,9 @@ fun ed_print_copies(snapshot: &EdSnapshot) -> int {
         }
     }
     if count == 0 {
-        cp_put(output, "автоматических копий значений нет\n")
+        cp_put(output, (kc_english() ? "no implicit copies\n" : "автоматических копий значений нет\n"))
     } else {
-        cp_put(output, "автоматических копий значений: {count}\n")
+        cp_put(output, (kc_english() ? "implicit copies: {count}\n" : "автоматических копий значений: {count}\n"))
     }
     return ed_flush(output) ? 0 : 1
 }
@@ -370,7 +370,7 @@ fun ed_hints(snapshot: &EdSnapshot, dest: *EdHintOutput, path: &string, kind: Ed
             cp_put(output, "\"label\":{label},")
             start = tab + 1
         } else if dest.lsp {
-            cp_put(output, kind == EdHint.Copy ? "\"label\":\"копия\"," : "\"label\":\"temp\",")
+            cp_put(output, kind == EdHint.Copy ? (kc_english() ? "\"label\":\"copy\"," : "\"label\":\"копия\",") : "\"label\":\"temp\",")
         }
         if dest.lsp {
             cp_put(output, kind == EdHint.Note ? "\"paddingLeft\":false,\"tooltip\":" : "\"paddingLeft\":true,\"tooltip\":")

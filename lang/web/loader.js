@@ -12,6 +12,15 @@
         ids = 0,
         current = null;
 
+    // Each request follows the current document language, even with a warm worker.
+    function language() {
+        return /^ru(?:-|$)/i.test(document.documentElement.lang) ? "ru" : "en";
+    }
+
+    function message(en, ru) {
+        return language() === "ru" ? ru : en;
+    }
+
     function b64(s) {
         if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(s);
         var bin = atob(s),
@@ -34,7 +43,7 @@
         for (var entry of KONTUR_WEB_INDEX) {
             var length = entry[1];
             if (!Number.isSafeInteger(length) || length < 0 || length > 64 * 1024 * 1024 - total)
-                throw new Error("Повреждён индекс Kontur Web");
+                throw new Error(message("Invalid Kontur Web index", "Повреждён индекс Kontur Web"));
             total += length;
         }
 
@@ -42,7 +51,7 @@
         if (external) {
             var response = await fetch(compilerURL, { credentials: "omit" });
             if (!response.ok || !response.body)
-                throw new Error("Не удалось загрузить Kontur Web (HTTP " + response.status + ")");
+                throw new Error(message("Could not load Kontur Web (HTTP ", "Не удалось загрузить Kontur Web (HTTP ") + response.status + ")");
             stream = response.body;
         } else {
             if (!compressed) compressed = new Blob([b64(KONTUR_WEB_DATA)]);
@@ -51,19 +60,19 @@
         var reader = (xz ? stream : stream.pipeThrough(new DecompressionStream("gzip"))).getReader();
         var expected = xz ? KONTUR_WEB_BYTES : total;
         if (!Number.isSafeInteger(expected) || expected <= 0 || expected > 64 * 1024 * 1024)
-            throw new Error("Некорректный размер архива Kontur Web");
+            throw new Error(message("Invalid Kontur Web archive size", "Некорректный размер архива Kontur Web"));
         var all = new Uint8Array(expected), written = 0;
         for (;;) {
             var part = await reader.read();
             if (part.done) break;
             if (part.value.length > expected - written) {
                 await reader.cancel();
-                throw new Error("Архив Kontur Web длиннее индекса");
+                throw new Error(message("Kontur Web archive exceeds its declared size", "Архив Kontur Web длиннее индекса"));
             }
             all.set(part.value, written);
             written += part.value.length;
         }
-        if (written !== expected) throw new Error("Неполный архив Kontur Web");
+        if (written !== expected) throw new Error(message("Incomplete Kontur Web archive", "Неполный архив Kontur Web"));
 
         if (xz) return { init: true, packed: all, index: KONTUR_WEB_INDEX,
             decoder: b64(KONTUR_WEB_XZ), size: total };
@@ -75,7 +84,7 @@
             else if (item[0] === "cc.wasm") cc = bytes;
             else files[item[0]] = bytes;
         }
-        if (!kontur || !cc) throw new Error("В архиве нет компилятора");
+        if (!kontur || !cc) throw new Error(message("Missing compiler in the archive", "В архиве нет компилятора"));
         return { init: true, files: files, kontur: kontur, cc: cc };
     }
 
@@ -143,7 +152,7 @@
                 } else {
                     function failed(ev) {
                         if (worker === instance)
-                            reset({ kind: "crash", text: ev.message || "Сбой WebAssembly worker" });
+                            reset({ kind: "crash", text: ev.message || message("WebAssembly worker crashed", "Сбой WebAssembly worker") });
                     }
                     instance.addEventListener("error", failed);
                     instance.addEventListener("messageerror", failed);
@@ -155,7 +164,7 @@
                 else if (ev.data.ready) settledStartup(null);
             }
             function resourceError(ev) {
-                settledStartup(new Error(ev.message || "Не удалось загрузить WebAssembly worker"));
+                settledStartup(new Error(ev.message || message("Could not load the WebAssembly worker", "Не удалось загрузить WebAssembly worker")));
             }
             instance.addEventListener("message", initialized);
             instance.addEventListener("error", resourceError);
@@ -165,6 +174,7 @@
                 .then(function (a) {
                     if (settled) return;
                     // One transfer, no second expanded compiler on the UI thread.
+                    a.lang = language();
                     instance.postMessage(a, [a.packed ? a.packed.buffer : a.kontur.buffer]);
                 })
                 .catch(function (error) {
@@ -182,7 +192,7 @@
         waiting = {};
         for (var k in pending) {
             if (!job || Number(k) !== job.id)
-                pending[k]({ kind: "tool", code: -1, out: "", err: "Остановлено", file: "" });
+                pending[k]({ kind: "tool", code: -1, out: "", err: message("Stopped", "Остановлено"), file: "" });
         }
         if (job && pending[job.id]) pending[job.id](reason);
     }
@@ -201,7 +211,7 @@
     }
 
     function submit(input, on, limitMs, buildMs, progress) {
-        if (current) return Promise.reject(new Error("Программа уже запущена"));
+        if (current) return Promise.reject(new Error(message("A program is already running", "Программа уже запущена")));
         if (!worker) start();
         var id = ++ids;
         var job = { id: id, limitMs: limitMs || 10000, buildMs: buildMs, progress: progress, keys: [] };
@@ -212,7 +222,7 @@
             arm(job, buildMs || job.limitMs, buildMs ? "build" : "run");
             try {
                 const runtime = input.project && input.project.runtimeBytes;
-                worker.postMessage(Object.assign({ id: id }, input), runtime ? [runtime.buffer] : []);
+                worker.postMessage(Object.assign({ id: id, lang: language() }, input), runtime ? [runtime.buffer] : []);
                 job.submitted = true;
             } catch (error) {
                 clearTimeout(current.timer);
@@ -242,7 +252,7 @@
                     waiting[id] = function (m) {
                         if (m.kind === "tool") resolve(m);
                     };
-                    worker.postMessage({ id: id, code: code, tool: args });
+                    worker.postMessage({ id: id, code: code, tool: args, lang: language() });
                 });
             });
         },

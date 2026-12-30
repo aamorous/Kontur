@@ -145,7 +145,7 @@ fun move_use(ast: *EfContext, expression: int, take: bool) {
         return
     }
     if take && kc_tc_expr(expression, 65) != 0 {
-        tc_error(expression, "& даёт доступ для чтения. Чтобы передать владение, уберите & или передайте копию через .clone()")
+        tc_error(expression, (kc_english() ? "& grants read access. Remove & to transfer ownership or pass a copy with .clone()" : "& даёт доступ для чтения. Чтобы передать владение, уберите & или передайте копию через .clone()"))
         return
     }
     if !take && e.kind == ExprKind.Call && kc_tc_expr(expression, 38) != 0 && tc_get_call(tc_call_kind(expression)) {
@@ -180,12 +180,12 @@ fun move_use(ast: *EfContext, expression: int, take: bool) {
         name := tc_text(4, symbol)
         memory_arena := kc_da_read(2, symbol, 0)
         if memory_arena != 0 {
-            tc_error(expression, "{name} живёт в арене {tc_text(4, memory_arena)}: отдать его нельзя (он освободится вместе с ней); копия в куче — {name}.clone()")
+            tc_error(expression, (kc_english() ? "{name} belongs to arena {tc_text(4, memory_arena)} and will be released with it. Use {name}.clone() for a heap copy" : "{name} живёт в арене {tc_text(4, memory_arena)}: отдать его нельзя (он освободится вместе с ней); копия в куче — {name}.clone()"))
             return
         }
         type_id := kc_tc_symbol(symbol, 1)
         if type_id == builtins.arena_id && kc_md_symbol(symbol, 1, 0) > 0 {
-            tc_error(expression, "арену {name} не отдать: в ней {tc_text(4, kc_md_symbol(symbol, 2, 0))} — он живёт здесь, пока жива она")
+            tc_error(expression, (kc_english() ? "cannot move arena {name} while {tc_text(4, kc_md_symbol(symbol, 2, 0))} depends on it" : "арену {name} не отдать: в ней {tc_text(4, kc_md_symbol(symbol, 2, 0))} — он живёт здесь, пока жива она"))
             return
         }
         if tc_auto_copy(e.type_id) && kc_tc_expr(expression, 64) == 0 {
@@ -202,17 +202,17 @@ fun move_use(ast: *EfContext, expression: int, take: bool) {
             return
         }
         if kc_tc_symbol(symbol, 38) != 0 {
-            tc_error(expression, "{name} нельзя забрать: это значение mutex — оно остаётся в нём; копия — {name}.clone(), забрать, оставив пустое, — {name}.take()")
+            tc_error(expression, (kc_english() ? "cannot move {name} out of the mutex. Use {name}.clone() to copy or {name}.take() to leave an empty value" : "{name} нельзя забрать: это значение mutex — оно остаётся в нём; копия — {name}.clone(), забрать, оставив пустое, — {name}.take()"))
             return
         }
         parameter := ast_symbol_kind(symbol) == TcSymbolKind.Parameter
         read_only := parameter && kc_da_read(2, symbol, 2) == int(ParameterMode.Read)
         if read_only {
             type_name := borrow_type_name(type_id)
-            tc_error(expression, "{name} нельзя забрать: это параметр только для чтения; нужна копия — {name}.clone(), или забрать без копии — {name}: {type_name}")
+            tc_error(expression, (kc_english() ? "cannot move {name} out of a read-only parameter. Copy it with {name}.clone() or take ownership with {name}: {type_name}" : "{name} нельзя забрать: это параметр только для чтения; нужна копия — {name}.clone(), или забрать без копии — {name}: {type_name}"))
         } else {
-            what := parameter ? "*-параметр (он не ваш)" : ast_symbol_kind(symbol) == TcSymbolKind.Global ? "глобальная переменная" : "элемент, по которому идёт цикл"
-            tc_error(expression, "{name} нельзя забрать: это {what}; нужна копия — {name}.clone()")
+            what := parameter ? (kc_english() ? "a borrowed * parameter" : "*-параметр (он не ваш)") : ast_symbol_kind(symbol) == TcSymbolKind.Global ? (kc_english() ? "a global variable" : "глобальная переменная") : (kc_english() ? "an item being iterated over" : "элемент, по которому идёт цикл")
+            tc_error(expression, (kc_english() ? "cannot move {name} because it is {what}. Use {name}.clone() to copy it" : "{name} нельзя забрать: это {what}; нужна копия — {name}.clone()"))
         }
         return
     case ExprKind.Field, ExprKind.Index, ExprKind.Unbox:
@@ -220,7 +220,7 @@ fun move_use(ast: *EfContext, expression: int, take: bool) {
             kc_tc_expr_set(expression, 53, 1)
         }
         else if take {
-            tc_error(expression, "часть значения нельзя забрать: копия — .clone(), или забрать с пустым на месте — .take()")
+            tc_error(expression, (kc_english() ? "cannot move part of a value. Use .clone() to copy or .take() to leave an empty value" : "часть значения нельзя забрать: копия — .clone(), или забрать с пустым на месте — .take()"))
         }
         return
     }
@@ -233,7 +233,7 @@ fun move_use(ast: *EfContext, expression: int, take: bool) {
             kc_mv_temp_append(statement, e.type_id, count)
             kc_record_cleanup(e.type_id, kc_tc_expr(expression, 54))
         } else {
-            tc_error(expression, "(внутреннее) временное значение вне оператора")
+            tc_error(expression, (kc_english() ? "internal error: temporary outside a statement" : "(внутреннее) временное значение вне оператора"))
         }
     }
 }
@@ -307,10 +307,10 @@ fun move_why_immutable(expression: int) -> string {
         }
         type_id := kc_tc_expr(e.left, 2)
         if e.kind == ExprKind.Field && type_id != 0 && move_readonly_record(type_id) != 0 {
-            return move_readonly_record(type_id) == builtins.shader_program ? "embed.Program — стадии только для чтения" : "reflect.Field — метаданные только для чтения"
+            return move_readonly_record(type_id) == builtins.shader_program ? (kc_english() ? "embed.Program stages are read-only" : "embed.Program — стадии только для чтения") : (kc_english() ? "reflect.Field metadata is read-only" : "reflect.Field — метаданные только для чтения")
         }
         if e.kind == ExprKind.Unbox && type_id != 0 && tc_kind(type_id) == TcTypeKind.Shared {
-            return "{tc_expr_name(e.left)} — shared: его читают все задачи и потоки сразу, менять нельзя (своя копия — .clone(), менять вместе — mutex[T])"
+            return (kc_english() ? "{tc_expr_name(e.left)} is shared by tasks and threads. Use .clone() for an independent copy or mutex[T] for synchronized writes" : "{tc_expr_name(e.left)} — shared: его читают все задачи и потоки сразу, менять нельзя (своя копия — .clone(), менять вместе — mutex[T])").clone()
         }
         root = e.left
     }
@@ -323,40 +323,40 @@ fun move_why_immutable(expression: int) -> string {
         type_kind := tc_kind(type_id)
         list_view := type_id != 0 && type_kind == TcTypeKind.List && kc_tc_type(type_id, 17) != 0
         if kind == TcSymbolKind.Parameter && kc_da_read(2, symbol, 2) == int(ParameterMode.Read) {
-            return "{name} — параметр только для чтения ({name}: *{borrow_type_name(type_id)} — чтобы менять)"
+            return (kc_english() ? "{name} is a read-only parameter. Use {name}: *{borrow_type_name(type_id)} to allow changes" : "{name} — параметр только для чтения ({name}: *{borrow_type_name(type_id)} — чтобы менять)").clone()
         }
         if kc_tc_symbol(symbol, 32) != 0 && !list_view {
-            return "{name} заимствован через &, его можно только читать; самостоятельное значение — .clone()"
+            return (kc_english() ? "{name} is borrowed with & and can only be read. Use .clone() for a copy" : "{name} заимствован через &, его можно только читать; самостоятельное значение — .clone()").clone()
         }
         if list_view {
-            return "{name} — вид на часть чужого списка: его только читают"
+            return (kc_english() ? "{name} is a read-only slice of a borrowed list" : "{name} — вид на часть чужого списка: его только читают").clone()
         }
         if kind == TcSymbolKind.Variable && kc_tc_symbol(symbol, 31) != 0 {
             source := kc_vs_read(1, symbol, 4)
-            target := source != 0 ? borrow_expression_source(*ast, source) : "чужое значение"
+            target := source != 0 ? borrow_expression_source(*ast, source) : (kc_english() ? "a borrowed value" : "чужое значение")
             factory := source != 0 ? target.clone() : name.clone()
-            return "{name} только смотрит на {target} (вид, без копии); своя — {factory}.clone(), забрать — {factory}.take()"
+            return (kc_english() ? "{name} borrows {target} without copying. Use {factory}.clone() to copy or {factory}.take() to move" : "{name} только смотрит на {target} (вид, без копии); своя — {factory}.clone(), забрать — {factory}.take()").clone()
         }
         if kind == TcSymbolKind.Variable && kc_tc_symbol(symbol, 6) == 0 && kc_tc_symbol(symbol, 39) != 0 {
-            return "{name} только смотрит на элемент (if {name} := *...get(...) — чтобы менять)"
+            return (kc_english() ? "{name} borrows the item for reading. Use if {name} := *...get(...) to modify it" : "{name} только смотрит на элемент (if {name} := *...get(...) — чтобы менять)").clone()
         }
         if kind == TcSymbolKind.Variable && kc_tc_symbol(symbol, 6) == 0 {
-            return "{name} — элемент цикла (for {name} in *... — чтобы менять)"
+            return (kc_english() ? "{name} is a loop item. Use for {name} in *... to modify it" : "{name} — элемент цикла (for {name} in *... — чтобы менять)").clone()
         }
         if kind == TcSymbolKind.Constant {
-            return "это константа"
+            return (kc_english() ? "cannot change a constant" : "это константа").clone()
         }
         owner := kc_tc_symbol(symbol, 14)
         current := tc_context(12)
         if kind == TcSymbolKind.Global && owner != 0 && current != 0 && owner != current {
             package_name := tc_text(10, owner)
-            return "{name} — глобальная пакета {package_name}: снаружи её только читают (менять — процедурой самого {package_name})"
+            return (kc_english() ? "{name} is a global in package {package_name}. To modify it, call a function from {package_name}" : "{name} — глобальная пакета {package_name}: снаружи её только читают (менять — процедурой самого {package_name})").clone()
         }
         if list_view {
-            return "{name} — вид на часть чужого списка: его только читают (менять — сам список: xs[i] = ...)"
+            return (kc_english() ? "{name} is a read-only slice. Modify the list directly with xs[i] = ..." : "{name} — вид на часть чужого списка: его только читают (менять — сам список: xs[i] = ...)").clone()
         }
     }
-    return "это не переменная"
+    return (kc_english() ? "expected a variable" : "это не переменная").clone()
 }
 
 fun kc_str_like(type_id: int) -> bool {

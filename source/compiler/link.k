@@ -51,7 +51,7 @@ when build.os != "web" {
         }
         if (input == source || plan.keep) && kc_sh_fs(9, source, code) == 0 {
             problem := tr_text(kc_cli_problem())
-            cli_write("kontur: не записывается {tr_text(source)}: {problem}\n", true)
+            cli_write((kc_english() ? "kontur: cannot write {tr_text(source)}: {problem}\n" : "kontur: не записывается {tr_text(source)}: {problem}\n"), true)
             kc_cli_release(driver)
             return false
         }
@@ -129,7 +129,7 @@ when build.os != "web" {
             return false
         }
         if page.len != 0 && !web_publish_page(&page, &dest) {
-            cli_write("kontur: web: не записывается {page}\n", true)
+            cli_write((kc_english() ? "kontur: web: cannot write {page}\n" : "kontur: web: не записывается {page}\n"), true)
             return false
         }
         if marked != 0 {

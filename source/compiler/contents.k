@@ -177,9 +177,9 @@ when build.os != "web" {
                 }
                 return toc_apply(&plan, raw, path, input)
             }
-            cli_fatal("{tr_text(path)}: после оглавления нет черты")
+            cli_fatal((kc_english() ? "{tr_text(path)}: missing divider after contents" : "{tr_text(path)}: после оглавления нет черты"))
         }
-        cli_fatal("{tr_text(path)}: нет строки \" * Contents: \"")
+        cli_fatal((kc_english() ? "{tr_text(path)}: missing \" * Contents: \" line" : "{tr_text(path)}: нет строки \" * Contents: \""))
         return false
     }
 

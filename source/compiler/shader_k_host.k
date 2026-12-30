@@ -75,14 +75,14 @@ fun kg_host_index(m: *KgModule, index: *KgHostIndex) {
                 m.at += 2
                 kg_breaks(*m)
                 if annotation == "shader" {
-                    kg_require(*m, LexKind.KwStruct, "struct после @shader")
+                    kg_require(*m, LexKind.KwStruct, (kc_english() ? "struct after @shader" : "struct после @shader"))
                     kg_struct(*m, true)
                 } else {
-                    kg_require(*m, LexKind.KwFun, "fun после @{annotation}")
+                    kg_require(*m, LexKind.KwFun, (kc_english() ? "fun after @{annotation}" : "fun после @{annotation}"))
                     kg_function(*m, &annotation)
                 }
                 if kg_kind(m) != LexKind.EOF && kg_kind(m) != LexKind.Semi {
-                    kg_error(*m, "Ожидался конец объявления GPU")
+                    kg_error(*m, (kc_english() ? "Expected end of GPU declaration" : "Ожидался конец объявления GPU"))
                 }
                 index.hidden[start] = m.at
                 continue

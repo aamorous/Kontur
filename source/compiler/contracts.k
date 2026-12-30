@@ -12,7 +12,7 @@ fun contract_error(expr: int, message: &string) -> ContractTerm {
 
 fun contract_term(procedure, expr: int, input, emit: bool, depth: int = 0) -> ContractTerm {
     if depth > 128 {
-        return contract_error(expr, "слишком глубокое условие")
+        return contract_error(expr, (kc_english() ? "condition nested too deeply" : "слишком глубокое условие"))
     }
     kind := tc_expr_kind(expr)
     number, flag := builtins.int_id, builtins.bool_id
@@ -24,7 +24,7 @@ fun contract_term(procedure, expr: int, input, emit: bool, depth: int = 0) -> Co
         name := tc_text(0, expr)
         if name == "result" {
             if input {
-                return contract_error(expr, "result доступен только в out:")
+                return contract_error(expr, (kc_english() ? "result is only available in out:" : "result доступен только в out:"))
             }
             return ContractTerm{type: kc_tc_proc(procedure, 1), value: emit ? proof_src : 0}
         }
@@ -33,10 +33,10 @@ fun contract_term(procedure, expr: int, input, emit: bool, depth: int = 0) -> Co
                 return ContractTerm{type: kc_tc_parameter(procedure, i, 0), value: emit ? proof_args[i] : 0}
             }
         }
-        return contract_error(expr, "неизвестное имя {name}, доступны параметры функции и result")
+        return contract_error(expr, (kc_english() ? "unknown name {name}. Only function parameters and result are available" : "неизвестное имя {name}, доступны параметры функции и result"))
     }
     if kind != ExprKind.Unary && kind != ExprKind.Binary && kind != ExprKind.Conditional {
-        return contract_error(expr, "допустимы чистые выражения int и bool без вызовов")
+        return contract_error(expr, (kc_english() ? "expected pure int or bool expressions without calls" : "допустимы чистые выражения int и bool без вызовов"))
     }
     op := LexKind(kc_tc_expr(expr, 1))
     left := contract_term(procedure, kc_tc_expr(expr, 3), input, emit, depth + 1)
@@ -56,7 +56,7 @@ fun contract_term(procedure, expr: int, input, emit: bool, depth: int = 0) -> Co
                 return ContractTerm{type: number, value: emit ? val_def("({unary} v{left.value})") : 0}
             }
         }
-        return contract_error(expr, "недопустимая унарная операция")
+        return contract_error(expr, (kc_english() ? "invalid unary operation" : "недопустимая унарная операция"))
     }
     rhs := kc_tc_expr(expr, 4)
     right := contract_term(procedure, rhs, input, emit, depth + 1)
@@ -64,12 +64,12 @@ fun contract_term(procedure, expr: int, input, emit: bool, depth: int = 0) -> Co
         return right
     }
     if left.type != right.type {
-        return contract_error(expr, "типы операндов должны совпадать")
+        return contract_error(expr, (kc_english() ? "operand types must match" : "типы операндов должны совпадать"))
     }
     if kind == ExprKind.Conditional {
         test := contract_term(procedure, kc_tc_expr(expr, 5), input, emit, depth + 1)
         if test.type != flag {
-            return contract_error(expr, "условие перед ? должно быть bool")
+            return contract_error(expr, (kc_english() ? "the condition before ? must be bool" : "условие перед ? должно быть bool"))
         }
         return ContractTerm{type: left.type, value: emit ? val_select(test.value, left.value, right.value) : 0}
     }
@@ -92,13 +92,13 @@ fun contract_term(procedure, expr: int, input, emit: bool, depth: int = 0) -> Co
         }
     case LexKind.Slash, LexKind.Percent:
         if left.type != number || tc_expr_kind(rhs) != ExprKind.Integer || kc_tc_expr(rhs, 17) == 0 {
-            return contract_error(expr, "делитель должен быть ненулевым целочисленным литералом")
+            return contract_error(expr, (kc_english() ? "the divisor must be a nonzero integer literal" : "делитель должен быть ненулевым целочисленным литералом"))
         }
         division := op == LexKind.Slash ? "bvsdiv" : "bvsrem"
         return ContractTerm{type: number, value: emit ? val_binary(division, left.value, right.value) : 0}
     }
     if result_type == 0 {
-        return contract_error(expr, "операция не поддерживается для этих типов")
+        return contract_error(expr, (kc_english() ? "unsupported operation for these types" : "операция не поддерживается для этих типов"))
     }
     return ContractTerm{type: result_type, value: emit ? val_source_op(op, left.value, right.value) : 0}
 }
@@ -106,17 +106,17 @@ fun contract_term(procedure, expr: int, input, emit: bool, depth: int = 0) -> Co
 fun contract_check(procedure: int) {
     count, result := kc_tc_proc(procedure, 6), kc_tc_proc(procedure, 1)
     if count > 6 || (result != builtins.bool_id && result != builtins.int_id) {
-        tc_error_at(2, procedure, "#verify: функция должна возвращать int или bool и принимать не более шести параметров")
+        tc_error_at(2, procedure, (kc_english() ? "#verify: the function must return int or bool and take at most six parameters" : "#verify: функция должна возвращать int или bool и принимать не более шести параметров"))
         return
     }
     for i in 0..count {
         t := kc_tc_parameter(procedure, i, 0)
         if tr_text(kc_call_proc(procedure, 2, i)) == "result" {
-            sp_error(ast_parameter_at(procedure, i), "#verify: имя result занято результатом функции")
+            sp_error(ast_parameter_at(procedure, i), (kc_english() ? "#verify: result is reserved for the return value" : "#verify: имя result занято результатом функции"))
             return
         }
         if (t != builtins.bool_id && t != builtins.int_id) || kc_tc_parameter(procedure, i, 1) != int(ParameterMode.Own) {
-            sp_error(ast_parameter_at(procedure, i), "#verify: параметры должны быть int или bool по значению")
+            sp_error(ast_parameter_at(procedure, i), (kc_english() ? "#verify: parameters must be int or bool passed by value" : "#verify: параметры должны быть int или bool по значению"))
             return
         }
     }
@@ -126,7 +126,7 @@ fun contract_check(procedure: int) {
             expr := kc_contract_get(procedure, input, i)
             term := contract_term(procedure, expr, input, false)
             if term.type != 0 && term.type != builtins.bool_id {
-                tc_error(expr, "#verify: условие должно иметь тип bool")
+                tc_error(expr, (kc_english() ? "#verify: condition must have type bool" : "#verify: условие должно иметь тип bool"))
             }
         }
     }

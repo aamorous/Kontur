@@ -50,7 +50,7 @@ fun tc_type_has(parameter, type_id, of, origin: int) -> bool {
         if !found && selected.concrete == 0 && selected.generic == 0 {
             parameter_name := tr_text(kc_tr_constraint(parameter, 1))
             type_name := tc_name(type_id)
-            tc_error(origin, "{tr_text(of)}: {parameter_name} = {type_name}, а у {type_name} нет {name} — ни поля, ни процедуры {name}(x: {type_name}) (нужно: [{parameter_name}: has {name}])")
+            tc_error(origin, (kc_english() ? "{tr_text(of)}: {parameter_name} = {type_name}, but {type_name} has no field {name} or function {name}(x: {type_name}). Required: [{parameter_name}: has {name}]" : "{tr_text(of)}: {parameter_name} = {type_name}, а у {type_name} нет {name} — ни поля, ни процедуры {name}(x: {type_name}) (нужно: [{parameter_name}: has {name}])"))
             return false
         }
     }
@@ -62,7 +62,7 @@ export fun kc_typecheck_instantiate_struct(type_id, arguments, origin: int) -> i
     parameters := kc_tr_type(type_id, 2)
     name := tc_name(type_id)
     if count != parameters {
-        tc_error(origin, "{name}: типов в [ ] нужно {parameters}")
+        tc_error(origin, (kc_english() ? "{name} expects {parameters} type arguments in brackets" : "{name}: типов в [ ] нужно {parameters}"))
         return builtins.int_id
     }
     native_name := tc_native_text(&name)

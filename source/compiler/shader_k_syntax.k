@@ -74,7 +74,7 @@ fun kg_eat(m: *KgModule, kind: LexKind) -> bool {
 fun kg_require(m: *KgModule, kind: LexKind, name: &string) {
     if !kg_eat(*m, kind) {
         got := kg_word(m)
-        kg_error(*m, "Ожидалось {name}, найдено «{got}»")
+        kg_error(*m, (kc_english() ? "Expected {name}, found '{got}'" : "Ожидалось {name}, найдено «{got}»"))
     }
 }
 
@@ -85,7 +85,7 @@ fun kg_breaks(m: *KgModule) {
 fun kg_ident(m: *KgModule) -> string {
     name := kg_word(m)
     if !kg_eat(*m, LexKind.Ident) || !sh_identifier(&name) {
-        kg_error(*m, "Ожидалось имя шейдера из латинских букв, цифр и _ (до 64 символов)")
+        kg_error(*m, (kc_english() ? "Shader names must contain at most 64 ASCII letters, digits or underscores" : "Ожидалось имя шейдера из латинских букв, цифр и _ (до 64 символов)"))
         return ""
     }
     return name
@@ -94,14 +94,14 @@ fun kg_ident(m: *KgModule) -> string {
 fun kg_decimal(m: *KgModule, max_value: int) -> int {
     text := kg_word(m)
     if !kg_eat(*m, LexKind.Int) || text.len == 0 {
-        kg_error(*m, "Нужна целая константа")
+        kg_error(*m, (kc_english() ? "Expected an integer constant" : "Нужна целая константа"))
         return 0
     }
     n := 0
     for i in 0..text.len {
         c := text[i]
         if !digit(c) || n > max_value / 10 || n * 10 + int(c) - 48 > max_value {
-            kg_error(*m, "Допустима десятичная константа до {max_value}")
+            kg_error(*m, (kc_english() ? "Expected a decimal constant up to {max_value}" : "Допустима десятичная константа до {max_value}"))
             return 0
         }
         n = n * 10 + int(c) - 48
@@ -179,7 +179,7 @@ fun kg_type(m: *KgModule, field: *KgField) {
     if kg_eat(*m, LexKind.LBracket) {
         field.count = kg_decimal(*m, 4096)
         if field.count == 0 {
-            kg_error(*m, "У массива шейдера нужна ненулевая длина")
+            kg_error(*m, (kc_english() ? "Shader arrays need a nonzero length" : "У массива шейдера нужна ненулевая длина"))
         }
         kg_require(*m, LexKind.RBracket, "]")
     }
@@ -198,7 +198,7 @@ fun kg_fields(m: *KgModule, params, shader: bool) -> list[KgField] {
             line := kg_line(m)
             name := kg_ident(*m)
             if m.failed || used.has(&name) || items.len >= 128 {
-                kg_error(*m, "Повторное имя или больше 128 полей в шейдере: {name}", line)
+                kg_error(*m, (kc_english() ? "Duplicate name or more than 128 shader fields: {name}" : "Повторное имя или больше 128 полей в шейдере: {name}"), line)
                 return items
             }
             used[name.clone()] = true
@@ -211,13 +211,13 @@ fun kg_fields(m: *KgModule, params, shader: bool) -> list[KgField] {
         field: KgField
         kg_type(*m, *field)
         if field.role != "" && (!shader || params != (field.role == "uniform")) {
-            kg_error(*m, "Квалификатор {field.role} недопустим здесь")
+            kg_error(*m, (kc_english() ? "Qualifier {field.role} is invalid here" : "Квалификатор {field.role} недопустим здесь"))
         }
         if params && field.count != 0 {
-            kg_error(*m, "Передавайте массив внутри блока uniform")
+            kg_error(*m, (kc_english() ? "Pass the array inside a uniform block" : "Передавайте массив внутри блока uniform"))
         }
         if kg_resource(field.ty) && (!params || field.role != "") {
-            kg_error(*m, "Текстуры и семплеры передаются отдельными параметрами")
+            kg_error(*m, (kc_english() ? "Pass textures and samplers as separate parameters" : "Текстуры и семплеры передаются отдельными параметрами"))
         }
         for index in start..items.len {
             items[index].ty = field.ty.clone()
@@ -229,7 +229,7 @@ fun kg_fields(m: *KgModule, params, shader: bool) -> list[KgField] {
             if params && kg_kind(m) == LexKind.Semi && kg_kind(m, 1) == end {
                 kg_breaks(*m)
             } else {
-                kg_error(*m, "Ожидался разделитель полей или параметров")
+                kg_error(*m, (kc_english() ? "Expected a field or parameter separator" : "Ожидался разделитель полей или параметров"))
             }
         }
         kg_breaks(*m)
@@ -240,7 +240,7 @@ fun kg_fields(m: *KgModule, params, shader: bool) -> list[KgField] {
 
 fun kg_add_record(m: *KgModule, rec: KgRecord) {
     if m.types.has(rec.name) || kg_value_type(rec.name) || kg_resource(rec.name) || rec.name == "void" {
-        kg_error(*m, "Недопустимое или повторное имя структуры {rec.name}", rec.line)
+        kg_error(*m, (kc_english() ? "Invalid or duplicate struct name {rec.name}" : "Недопустимое или повторное имя структуры {rec.name}"), rec.line)
         return
     }
     m.types[rec.name.clone()] = m.records.len
@@ -253,7 +253,7 @@ fun kg_struct(m: *KgModule, shader: bool) {
     kg_require(*m, LexKind.LBrace, "{{")
     fields := kg_fields(*m, false, shader)
     if fields.len == 0 {
-        kg_error(*m, "Пустая структура в шейдере", line)
+        kg_error(*m, (kc_english() ? "Empty struct in shader" : "Пустая структура в шейдере"), line)
     }
     kg_add_record(*m, KgRecord{name: name, shader: shader, line: line, fields: fields})
 }
@@ -269,7 +269,7 @@ fun kg_skip_body(m: *KgModule) {
         m.at += 1
     }
     if depth != 0 {
-        kg_error(*m, "Незакрытый блок в шейдере")
+        kg_error(*m, (kc_english() ? "Unterminated shader block" : "Незакрытый блок в шейдере"))
     }
 }
 
@@ -282,7 +282,7 @@ fun kg_function(m: *KgModule, stage: &string) {
         ret: KgField
         kg_type(*m, *ret)
         if ret.role.len != 0 || ret.count != 0 || kg_resource(ret.ty) {
-            kg_error(*m, "Недопустимый результат функции шейдера")
+            kg_error(*m, (kc_english() ? "Invalid shader function return type" : "Недопустимый результат функции шейдера"))
         }
         f.result_type, f.precision = ret.ty.take(), ret.precision.take()
     } else {
@@ -300,7 +300,7 @@ fun kg_function(m: *KgModule, stage: &string) {
     }
     f.end = m.at
     if m.names.has(f.name) || m.functions.len >= 512 {
-        kg_error(*m, "Повторная функция или больше 512 функций в модуле: {f.name}", f.line)
+        kg_error(*m, (kc_english() ? "Duplicate function or more than 512 functions in the module: {f.name}" : "Повторная функция или больше 512 функций в модуле: {f.name}"), f.line)
         return
     }
     m.names[f.name.clone()] = m.functions.len
@@ -309,14 +309,14 @@ fun kg_function(m: *KgModule, stage: &string) {
 
 fun kg_scan(m: *KgModule, s: &Scanner, tokens: &list[Lexeme]) {
     if tokens.len > 262144 {
-        kg_error(*m, "Шейдер превышает 262144 токена")
+        kg_error(*m, (kc_english() ? "Shader exceeds 262,144 tokens" : "Шейдер превышает 262144 токена"))
         return
     }
     m.tokens.reserve(tokens.len)
     for t in &tokens {
         text := t.kind == LexKind.Semi || t.kind == LexKind.EOF ? "" : token_text(s, t)
         if text.len > 128 && !m.mixed {
-            kg_error(*m, "Слишком длинный токен в шейдере", t.begin.line)
+            kg_error(*m, (kc_english() ? "Shader token too long" : "Слишком длинный токен в шейдере"), t.begin.line)
             return
         }
         m.tokens.push(KgToken{kind: t.kind, line: t.begin.line, column: t.begin.column, word: text})
@@ -334,7 +334,7 @@ fun kg_module(m: *KgModule) {
             annotation = kg_ident(*m)
             kg_breaks(*m)
             if annotation != "shader" && !sh_stage_name(&annotation) {
-                kg_error(*m, "Неизвестный атрибут шейдера @{annotation}")
+                kg_error(*m, (kc_english() ? "Unknown shader attribute @{annotation}" : "Неизвестный атрибут шейдера @{annotation}"))
                 break
             }
         }
@@ -343,10 +343,10 @@ fun kg_module(m: *KgModule) {
         } else if kg_eat(*m, LexKind.KwFun) && annotation != "shader" {
             kg_function(*m, &annotation)
         } else {
-            kg_error(*m, "В модуле шейдеров допустимы struct, fun, @shader, @vertex, @fragment и @compute")
+            kg_error(*m, (kc_english() ? "Shader modules allow struct, fun, @shader, @vertex, @fragment and @compute" : "В модуле шейдеров допустимы struct, fun, @shader, @vertex, @fragment и @compute"))
         }
         if kg_kind(m) != LexKind.EOF && !kg_eat(*m, LexKind.Semi) {
-            kg_error(*m, "Ожидался конец объявления шейдера")
+            kg_error(*m, (kc_english() ? "Expected the end of the shader declaration" : "Ожидался конец объявления шейдера"))
         }
     }
 }

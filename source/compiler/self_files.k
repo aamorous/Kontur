@@ -53,7 +53,7 @@ fun self_resources(raw: &string, browser: bool) -> string {
         // Keep the guard, any fallback arm, and its closing directive.
         if web_runtime && skip_depth > 0 {
             if line == "//@end" {
-                cli_fatal("kontur self web: незакрытая секция K_THREADS в runtime/k.h")
+                cli_fatal((kc_english() ? "kontur self web: unterminated K_THREADS section in runtime/k.h" : "kontur self web: незакрытая секция K_THREADS в runtime/k.h"))
             }
             if sh_starts(line, "#if") {
                 skip_depth += 1
@@ -79,7 +79,7 @@ fun self_resources(raw: &string, browser: bool) -> string {
         }
     }
     if emit {
-        cli_fatal("kontur self files: незакрытый встроенный файл")
+        cli_fatal((kc_english() ? "kontur self files: unterminated embedded file" : "kontur self files: незакрытый встроенный файл"))
     }
     return out
 }
@@ -87,7 +87,7 @@ fun self_resources(raw: &string, browser: bool) -> string {
 fun self_library(path: int, browser: bool) -> string {
     source := cli_text(path)
     if source.error != 0 || source.nul {
-        cli_fatal("не прочитать {tr_text(path)}")
+        cli_fatal((kc_english() ? "cannot read {tr_text(path)}" : "не прочитать {tr_text(path)}"))
     }
     unsafe {
         return self_resources(string(ptr[u8](source.data)), browser)

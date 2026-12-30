@@ -1,7 +1,7 @@
 @safe extern fun kc_vm_require_empty(type_id, position, context: int)
 
 fun vm_error(position: int, message: &string) {
-    kc_sp_error(position, tc_native_text(message))
+    sp_error(position, message)
 }
 
 fun vm_path(path: int) -> string = borrow_path_text(path)
@@ -31,7 +31,7 @@ fun kc_prepare_mutable_map_place(expression, position: int) {
                 }
             }
             if !replaces {
-                kc_vm_require_empty(kc_tc_type(left_type, 1), position, tc_native_text("изменение отсутствующего значения map"))
+                kc_vm_require_empty(kc_tc_type(left_type, 1), position, tc_native_text((kc_english() ? "cannot modify a missing map entry" : "изменение отсутствующего значения map")))
             }
         }
         if kind != ExprKind.Index && kind != ExprKind.Field && kind != ExprKind.Unbox {
@@ -69,19 +69,19 @@ fun kc_note_path_mutation(path, position: int) -> int {
         name := symbol != 0 ? tc_text(4, symbol) : ""
         line := held_lock.line
         if held_lock.from_get {
-            hint := kc_tc_symbol(symbol, 6) != 0 ? " (через {name} — можно)" : ""
-            vm_error(position, "{vm_path(locked_path)} меняется, пока {name} смотрит в него (строка {line}): добавление или удаление могли бы переложить элементы, и {name} смотрел бы на чужое; меняйте после if{hint}")
+            hint := kc_tc_symbol(symbol, 6) != 0 ? (kc_english() ? " (you can modify it through {name})" : " (через {name} — можно)") : ""
+            vm_error(position, (kc_english() ? "{vm_path(locked_path)} is modified while {name} borrows it (line {line}). Inserting or removing elements could invalidate {name}. Move the change after if{hint}" : "{vm_path(locked_path)} меняется, пока {name} смотрит в него (строка {line}): добавление или удаление могли бы переложить элементы, и {name} смотрел бы на чужое; меняйте после if{hint}"))
         } else if held_lock.from_call {
             if kc_tc_symbol(symbol, 1) != 0 && tc_kind(kc_tc_symbol(symbol, 1)) == TcTypeKind.Struct {
-                vm_error(position, "{vm_path(path)} меняется, а {name} (строка {line}) смотрит в неё — каждый круг цикла: то, на что он смотрит, могло бы освободиться или переехать; меняйте после цикла")
+                vm_error(position, (kc_english() ? "{vm_path(path)} is modified while {name} borrows it on every iteration (line {line}). The data may move or be freed. Make the change after the loop" : "{vm_path(path)} меняется, а {name} (строка {line}) смотрит в неё — каждый круг цикла: то, на что он смотрит, могло бы освободиться или переехать; меняйте после цикла"))
             } else {
-                vm_error(position, "{vm_path(path)} меняется, а {name} (строка {line}) смотрит в неё — каждый круг цикла: то, на что он смотрит, могло бы освободиться или переехать; меняйте после цикла (или возьмите копию: {name}.clone())")
+                vm_error(position, (kc_english() ? "{vm_path(path)} is modified while {name} borrows it on every iteration (line {line}). The data may move or be freed. Make the change after the loop or use {name}.clone()" : "{vm_path(path)} меняется, а {name} (строка {line}) смотрит в неё — каждый круг цикла: то, на что он смотрит, могло бы освободиться или переехать; меняйте после цикла (или возьмите копию: {name}.clone())"))
             }
         } else if held_lock.variant {
-            vm_error(position, "{vm_path(path)} меняется внутри case, который читает его вариант (строка {line}): вариант мог бы смениться, и {name} смотрел бы на чужое; меняйте после switch (или через switch v in *x)")
+            vm_error(position, (kc_english() ? "changing {vm_path(path)} in a case reading its variant (line {line}) could invalidate {name}. Make the change after switch or use switch v in *x" : "{vm_path(path)} меняется внутри case, который читает его вариант (строка {line}): вариант мог бы смениться, и {name} смотрел бы на чужое; меняйте после switch (или через switch v in *x)"))
         } else if type_id != 0 && tc_kind(type_id) == TcTypeKind.Map {
-            hint := symbol != 0 && kc_vm_read(1, symbol, 1) == 0 && name.len != 0 && name != "_" ? " (значение того же ключа — через for k, &{name} in {vm_path(locked_path)})" : ""
-            vm_error(position, "{vm_path(path)} меняется, пока по {vm_path(locked_path)} идёт цикл (строка {line}): новый ключ мог бы переложить map, и цикл читал бы чужое; соберите изменения и примените после цикла{hint}")
+            hint := symbol != 0 && kc_vm_read(1, symbol, 1) == 0 && name.len != 0 && name != "_" ? (kc_english() ? " (for the same key use for k, &{name} in {vm_path(locked_path)})" : " (значение того же ключа — через for k, &{name} in {vm_path(locked_path)})") : ""
+            vm_error(position, (kc_english() ? "changing {vm_path(path)} during iteration over {vm_path(locked_path)} (line {line}) could reallocate the map. Collect changes and apply them after the loop{hint}" : "{vm_path(path)} меняется, пока по {vm_path(locked_path)} идёт цикл (строка {line}): новый ключ мог бы переложить map, и цикл читал бы чужое; соберите изменения и примените после цикла{hint}"))
         } else if kc_ep_read(0, path, 1) > kc_ep_read(0, locked_path, 1) {
             own := symbol != 0 && kc_vm_read(1, symbol, 1) == 0 && name.len != 0 && name != "_"
             rest: string
@@ -89,10 +89,10 @@ fun kc_note_path_mutation(path, position: int) -> int {
                 text := tc_text(11, kc_ep_item(0, path, part))
                 rest.push(text == "[]" ? "[...]" : ".{text}")
             }
-            hint := own ? "for {name} in *{vm_path(locked_path)} {{ {name}{rest} = ... }}" : "через {name.len != 0 ? name : \"элемент цикла\"}"
-            vm_error(position, "{vm_path(path)} меняется, пока по {vm_path(locked_path)} идёт цикл (строка {line}): элемент, который сейчас читают, меняют через него самого — {hint}; или соберите изменения и примените после цикла")
+            hint := own ? "for {name} in *{vm_path(locked_path)} {{ {name}{rest} = ... }}" : (kc_english() ? "through {name.len != 0 ? name : \"элемент цикла\"}" : "через {name.len != 0 ? name : \"элемент цикла\"}")
+            vm_error(position, (kc_english() ? "changing {vm_path(path)} during iteration over {vm_path(locked_path)} (line {line}). Modify the current element {hint} or apply changes after the loop" : "{vm_path(path)} меняется, пока по {vm_path(locked_path)} идёт цикл (строка {line}): элемент, который сейчас читают, меняют через него самого — {hint}; или соберите изменения и примените после цикла"))
         } else {
-            vm_error(position, "{vm_path(path)} меняется, пока по {vm_path(locked_path)} идёт цикл (строка {line}): добавить, убрать или заменить во время обхода нельзя — то, что цикл сейчас читает, переехало бы или освободилось; соберите изменения и примените после цикла")
+            vm_error(position, (kc_english() ? "cannot modify {vm_path(path)} during iteration over {vm_path(locked_path)} (line {line}). Adding, removing or replacing elements can invalidate the current element. Apply changes after the loop" : "{vm_path(path)} меняется, пока по {vm_path(locked_path)} идёт цикл (строка {line}): добавить, убрать или заменить во время обхода нельзя — то, что цикл сейчас читает, переехало бы или освободилось; соберите изменения и примените после цикла"))
         }
         break
     }

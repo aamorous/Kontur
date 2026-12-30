@@ -43,7 +43,7 @@ fun cxx_value(handle: int, parameter: bool, depth: int = 0) -> CxxValue {
     kind := kc_cxx_type(node, 0)
     value := CxxValue{spelling: tr_text(kc_cxx_type(node, 2))}
     if depth > 8 {
-        value.problem = "слишком глубокий тип C++"
+        value.problem = (kc_english() ? "C++ type nested too deeply" : "слишком глубокий тип C++").clone()
         return value
     }
     switch kind {
@@ -61,7 +61,7 @@ fun cxx_value(handle: int, parameter: bool, depth: int = 0) -> CxxValue {
         }
         if kind == 103 {
             if base.kontur.len == 0 || base.kontur == "void" || base.pointer {
-                value.problem = "ссылка {value.spelling} требует явной C-обёртки"
+                value.problem = (kc_english() ? "reference {value.spelling} needs an explicit C wrapper" : "ссылка {value.spelling} требует явной C-обёртки").clone()
                 return value
             }
             if !parameter {
@@ -76,7 +76,7 @@ fun cxx_value(handle: int, parameter: bool, depth: int = 0) -> CxxValue {
             return value
         }
         if base.kontur.len == 0 || base.pointer || base.reference {
-            value.problem = "указатель {value.spelling} требует явной C-обёртки"
+            value.problem = (kc_english() ? "pointer {value.spelling} needs an explicit C wrapper" : "указатель {value.spelling} требует явной C-обёртки").clone()
             return value
         }
         element := kc_cxx_type(kc_cxx_type(inner, 1), 0)
@@ -119,22 +119,22 @@ fun cxx_value(handle: int, parameter: bool, depth: int = 0) -> CxxValue {
                 return value
             }
         }
-        value.problem = "тип {value.spelling}: нужен явный C-интерфейс (автопривязка поддерживает числа, bool, void, скалярные ссылки и указатели)"
+        value.problem = (kc_english() ? "type {value.spelling} needs an explicit C interface. Automatic bindings support numbers, bool, void, scalar references and pointers" : "тип {value.spelling}: нужен явный C-интерфейс (автопривязка поддерживает числа, bool, void, скалярные ссылки и указатели)").clone()
     }
     return value
 }
 
 fun cxx_read_function(cursor: int, kind: int, function: *CxxFunction) {
     if kind == 30 {
-        function.problem = "шаблон C++: объявите обычную функцию для нужных типов"
+        function.problem = (kc_english() ? "C++ template. Declare a regular function for the required types" : "шаблон C++: объявите обычную функцию для нужных типов").clone()
         return
     }
     if tc_instance_starts(function.name, "operator") {
-        function.problem = "оператор C++ требует явной функции-адаптера"
+        function.problem = (kc_english() ? "C++ operators need an explicit adapter function" : "оператор C++ требует явной функции-адаптера").clone()
         return
     }
     if kc_cxx_cursor(cursor, 6) != 0 {
-        function.problem = "вариадическая функция C++ требует явной обёртки"
+        function.problem = (kc_english() ? "variadic C++ functions need an explicit wrapper" : "вариадическая функция C++ требует явной обёртки").clone()
         return
     }
     function.result = cxx_value(kc_cxx_cursor(cursor, 7), false)
@@ -157,7 +157,7 @@ fun cxx_read_function(cursor: int, kind: int, function: *CxxFunction) {
             if value.problem.len != 0 {
                 function.problem = value.problem.clone()
             } else {
-                function.problem = "параметр void"
+                function.problem = (kc_english() ? "void parameter" : "параметр void").clone()
             }
         }
         function.params.push(value)
@@ -275,7 +275,7 @@ fun cxx_declarations(header: *CxxHeader) -> HeaderTranslation {
         }
         if earlier := names.get(&name) {
             if earlier != function.qualified {
-                message := "имя C++ {name} неоднозначно: {earlier} и {function.qualified}"
+                message := (kc_english() ? "ambiguous C++ name {name}: {earlier} and {function.qualified}" : "имя C++ {name} неоднозначно: {earlier} и {function.qualified}")
                 return HeaderTranslation{problem: tc_native_text(&message)}
             }
         }

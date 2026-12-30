@@ -29,7 +29,7 @@ fun kg_internal_call(expression, package_id: int) -> bool {
 fun kg_argument(e: int, stage: &string) -> string {
     if e == 0 || tc_expr_kind(e) != ExprKind.Ident || tc_text(1, e).len != 0 {
         if e != 0 {
-            tc_error(e, "Укажите имя функции @{stage} из этого модуля")
+            tc_error(e, (kc_english() ? "Specify a function marked @{stage} from this module" : "Укажите имя функции @{stage} из этого модуля"))
         }
         return ""
     }
@@ -52,7 +52,7 @@ fun kg_find_unit(origin: int, name: &string) -> int {
             if index := kg_paths.get(tr_text(kc_call_source(file, 3))) {
                 if kg_units[index].module.names.has(name) {
                     if match >= 0 {
-                        tc_error(origin, "Функция GPU {name} объявлена в нескольких файлах")
+                        tc_error(origin, (kc_english() ? "GPU function {name} is declared in multiple files" : "Функция GPU {name} объявлена в нескольких файлах"))
                         return -1
                     }
                     match = index
@@ -61,7 +61,7 @@ fun kg_find_unit(origin: int, name: &string) -> int {
         }
     }
     if match < 0 {
-        tc_error(origin, "Не найдена функция GPU {name} с нужным атрибутом")
+        tc_error(origin, (kc_english() ? "No GPU function named {name} with the required attribute" : "Не найдена функция GPU {name} с нужным атрибутом"))
     }
     return match
 }
@@ -69,7 +69,7 @@ fun kg_find_unit(origin: int, name: &string) -> int {
 fun kg_lower_pair(m: *KgModule, bodies: &list[KgBody], vs, fs: int, attached: bool) -> KgLinked {
     frag := m.functions[fs].clone()
     if frag.stage != "fragment" || frag.args.len == 0 {
-        kg_error(*m, "Укажите функцию @fragment с входным параметром", frag.line)
+        kg_error(*m, (kc_english() ? "Specify an @fragment function with an input parameter" : "Укажите функцию @fragment с входным параметром"), frag.line)
         return {}
     }
     if vs >= 0 && !kg_pair(*m, vs, fs) {
@@ -83,7 +83,7 @@ fun kg_lower_pair(m: *KgModule, bodies: &list[KgBody], vs, fs: int, attached: bo
         vertex = kg_stage_code(*m, bodies, vs, *stage)
     } else {
         if !attached {
-            kg_error(*m, "embed.program требует @vertex")
+            kg_error(*m, (kc_english() ? "embed.program requires @vertex" : "embed.program требует @vertex"))
             return {}
         }
         if frag.name == vert.name {
@@ -125,7 +125,7 @@ fun kg_pair_in_unit(unit: *KgUnit, vs, fs: int, attached: bool) -> KgLinked {
 
 fun kg_link_pair(e, vertex, fragment: int, attached: bool) -> KgLinked {
     if fragment == 0 || (!attached && vertex == 0) {
-        tc_error(e, "Укажите пару @vertex и @fragment")
+        tc_error(e, (kc_english() ? "Specify a pair of @vertex and @fragment stages" : "Укажите пару @vertex и @fragment"))
         return {}
     }
     name := kg_argument(fragment, "fragment")
@@ -140,7 +140,7 @@ fun kg_link_pair(e, vertex, fragment: int, attached: bool) -> KgLinked {
     fs := kg_units[id].module.names.get(&name) or -1
     vs := kg_units[id].module.names.get(&vname) or -1
     if vertex != 0 && vs < 0 {
-        tc_error(vertex, "Функции @vertex {vname} и @fragment {name} должны быть в одном файле")
+        tc_error(vertex, (kc_english() ? "@vertex {vname} and @fragment {name} must be in the same file" : "Функции @vertex {vname} и @fragment {name} должны быть в одном файле"))
         return {}
     }
     key := "{id}:{vs}:{fs}:{attached}"
@@ -164,7 +164,7 @@ fun kg_link_pair(e, vertex, fragment: int, attached: bool) -> KgLinked {
         when build.os != "web" {
             if !sn_program(linked.project, linked.program) {
                 if !eb_report(e, linked.project) {
-                    tc_error(e, "Не удалось связать программу для меша")
+                    tc_error(e, (kc_english() ? "Could not link the mesh shader program" : "Не удалось связать программу для меша"))
                 }
                 return {}
             }
@@ -175,7 +175,7 @@ fun kg_link_pair(e, vertex, fragment: int, attached: bool) -> KgLinked {
             linked.camera = kc_jv_count(jv_get(vs_root, "ubos")) != 0
             linked.textured = kc_jv_count(jv_get(fs_root, "separate_images")) != 0
             if linked.settings != 0 && kc_jv_count(jv_get(fs_root, "ubos")) == 0 {
-                tc_error(e, "Параметры uniform не используются во фрагменте. Уберите параметр или используйте его")
+                tc_error(e, (kc_english() ? "The fragment does not read the uniform parameter. Use it or remove it" : "Параметры uniform не используются во фрагменте. Уберите параметр или используйте его"))
                 return {}
             }
         }
@@ -243,7 +243,7 @@ fun kg_attach(e, callee, wanted: int, alias: &string) -> int {
             }
             mesh = arg
         } else if seen.has(&key) {
-            tc_error(arg, "shader.attach: аргумент {key} указан дважды")
+            tc_error(arg, (kc_english() ? "shader.attach: duplicate argument {key}" : "shader.attach: аргумент {key} указан дважды"))
         } else {
             seen[key.clone()] = true
             switch key {
@@ -259,7 +259,7 @@ fun kg_attach(e, callee, wanted: int, alias: &string) -> int {
         }
     }
     if mesh == 0 || fragment == 0 {
-        tc_error(e, "shader.attach: укажите меш и fragment: имя_функции")
+        tc_error(e, (kc_english() ? "shader.attach: supply a mesh and fragment: function_name" : "shader.attach: укажите меш и fragment: имя_функции"))
         return builtins.int_id
     }
     pair := kg_link_pair(e, vertex, fragment, true)
@@ -267,13 +267,13 @@ fun kg_attach(e, callee, wanted: int, alias: &string) -> int {
         return builtins.int_id
     }
     if (params == 0) != (pair.settings == 0) {
-        tc_error(e, pair.settings == 0 ? "shader.attach: фрагмент не принимает uniform" : "shader.attach: укажите params типа {tc_name(pair.settings)}")
+        tc_error(e, pair.settings == 0 ? (kc_english() ? "shader.attach: this fragment takes no uniform" : "shader.attach: фрагмент не принимает uniform") : (kc_english() ? "shader.attach: supply params of type {tc_name(pair.settings)}" : "shader.attach: укажите params типа {tc_name(pair.settings)}"))
         return builtins.int_id
     }
     if params != 0 {
         actual := ti_unview(kc_typecheck_expr(params, pair.settings))
         if actual != pair.settings {
-            tc_error(params, "shader.attach: тип params {tc_name(actual)} не совпадает с uniform {tc_name(pair.settings)}")
+            tc_error(params, (kc_english() ? "shader.attach: params type {tc_name(actual)} differs from uniform type {tc_name(pair.settings)}" : "shader.attach: тип params {tc_name(actual)} не совпадает с uniform {tc_name(pair.settings)}"))
             return builtins.int_id
         }
     }

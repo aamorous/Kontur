@@ -193,7 +193,7 @@ fun tc_prechecked_move(call: int, order: &list[int], at, value: int) {
         for index in at + 1..order.len {
             found := tc_argument_find_use(kc_tc_item(1, call, order[index]), symbol)
             if found != 0 {
-                tc_error(found, "{tc_text(4, symbol)} уже забран в предыдущем аргументе {tc_text(6, kc_tc_expr(call, 7))}(...) (строка {kc_ca_metadata(value, 11, 0)}), вычислите нужное значение до вызова")
+                tc_error(found, (kc_english() ? "{tc_text(4, symbol)} was moved by an earlier argument of {tc_text(6, kc_tc_expr(call, 7))}(...) on line {kc_ca_metadata(value, 11, 0)}. Compute the required value before the call" : "{tc_text(4, symbol)} уже забран в предыдущем аргументе {tc_text(6, kc_tc_expr(call, 7))}(...) (строка {kc_ca_metadata(value, 11, 0)}), вычислите нужное значение до вызова"))
                 return
             }
         }
@@ -213,7 +213,7 @@ fun tc_lift_arrow_arguments(expression, procedure: int) -> int {
         return procedure
     }
     if kc_tc_proc(procedure, 17) == 0 || kc_tc_proc(procedure, 5) != 0 || kc_tc_proc(procedure, 12) != 0 || kc_ca_metadata(procedure, 17, 0) != 0 || expression == kc_ca_metadata(0, 16, 0) || kc_contains_view(kc_tc_proc(procedure, 1)) {
-        tc_error(expression, "захват требует синхронной функции с телом и без заимствованного результата")
+        tc_error(expression, (kc_english() ? "capturing requires a synchronous function with a body and an owned return value" : "захват требует синхронной функции с телом и без заимствованного результата"))
         return procedure
     }
     shape: string
@@ -265,7 +265,7 @@ fun tc_lift_arrow_arguments(expression, procedure: int) -> int {
             tc_expect_assignable(captured, type_id)
             tc_used(captured)
             if kc_tc_expr(captured, 8) != outer {
-                tc_error(argument, "не удалось разрешить захват {tc_text(4, outer)}")
+                tc_error(argument, (kc_english() ? "cannot resolve capture {tc_text(4, outer)}" : "не удалось разрешить захват {tc_text(4, outer)}"))
             }
             if fresh {
                 kc_la_parameter(specialization, tc_native_text("$capture_{index}_{capture}"), type_id, procedure, 0)
@@ -328,9 +328,9 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
     if foreign && !kc_typecheck_has_attr(selected, tc_native_text("safe")) && !cw_permitted(selected) {
         if owner != 0 && kc_ca_metadata(owner, 6, 0) != 0 {
             package_name := tr_text(kc_ca_metadata(owner, 7, 0))
-            tc_need_unsafe(expression, "вызов C-функции {package_name}.{name} (или @safe {package_name}.{name} в файле, если она безопасна)")
+            tc_need_unsafe(expression, (kc_english() ? "call to C function {package_name}.{name} (if safe, declare @safe {package_name}.{name} in this file)" : "вызов C-функции {package_name}.{name} (или @safe {package_name}.{name} в файле, если она безопасна)"))
         } else {
-            tc_need_unsafe(expression, "вызов C-функции {name} (или @safe extern fun, если она безопасна)")
+            tc_need_unsafe(expression, (kc_english() ? "call to C function {name} (use @safe extern fun if it is safe)" : "вызов C-функции {name} (или @safe extern fun, если она безопасна)"))
         }
     }
     kc_typecheck_gather_variadic(expression, selected, receiver)
@@ -348,7 +348,7 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
         parameter := -1
         if given_name.len == 0 {
             if named_from >= 0 {
-                tc_error(argument, "после аргументов по имени — только по имени")
+                tc_error(argument, (kc_english() ? "all arguments after a named argument must be named" : "после аргументов по имени — только по имени"))
             }
             parameter = positional
             positional += 1
@@ -362,18 +362,18 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
                 }
             }
             if parameter < 0 {
-                tc_error(argument, "у {name} нет параметра {given_name}")
+                tc_error(argument, (kc_english() ? "{name} has no parameter {given_name}" : "у {name} нет параметра {given_name}"))
                 _ = kc_typecheck_expr(argument, 0)
                 continue
             }
         }
         if parameter >= count {
-            tc_error(argument, "{name} принимает {count - (receiver != 0 ? 1 : 0)} аргументов")
+            tc_error(argument, (kc_english() ? "{name} takes {count - (receiver != 0 ? 1 : 0)} arguments" : "{name} принимает {count - (receiver != 0 ? 1 : 0)} аргументов"))
             _ = kc_typecheck_expr(argument, 0)
             continue
         }
         if kc_tc_item(1, expression, parameter) != 0 {
-            tc_error(argument, "параметр {tr_text(kc_call_proc(selected, 2, parameter))} уже задан")
+            tc_error(argument, (kc_english() ? "parameter {tr_text(kc_call_proc(selected, 2, parameter))} was already supplied" : "параметр {tr_text(kc_call_proc(selected, 2, parameter))} уже задан"))
             continue
         }
         kc_ca_full_set(expression, parameter, argument)
@@ -406,9 +406,9 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
                 kc_ca_full_set(expression, index, argument)
             } else {
                 if index == count - 1 && mode == 1 && tc_kind(kc_tc_proc(selected, 1)) == TcTypeKind.Option {
-                    tc_error(expression, "не хватает аргумента {parameter_name} для {name}: это место итератора — в for его заводит сам цикл (for x in {name}(...)), а здесь оно своё: {parameter_name}: {tc_name(parameter_type)}, потом {name}(..., &{parameter_name})")
+                    tc_error(expression, (kc_english() ? "missing iterator state {parameter_name} for {name}. A for loop creates it automatically in for x in {name}(...). Here declare {parameter_name}: {tc_name(parameter_type)} and pass it to {name}(..., &{parameter_name})" : "не хватает аргумента {parameter_name} для {name}: это место итератора — в for его заводит сам цикл (for x in {name}(...)), а здесь оно своё: {parameter_name}: {tc_name(parameter_type)}, потом {name}(..., &{parameter_name})"))
                 } else {
-                    tc_error(expression, "не хватает аргумента {parameter_name} для {name}")
+                    tc_error(expression, (kc_english() ? "missing argument {parameter_name} for {name}" : "не хватает аргумента {parameter_name} для {name}"))
                 }
                 continue
             }
@@ -422,7 +422,7 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
         }
         if mode == 0 || mode == 2 {
             if already && tc_expr_kind(argument) == ExprKind.Unary && LexKind(kc_tc_expr(argument, 1)) == LexKind.Amp {
-                tc_error(argument, "«*» передаёт доступ для изменения только в *-параметр: f(*x)")
+                tc_error(argument, (kc_english() ? "'*' passes write access to a * parameter only, as in f(*x)" : "«*» передаёт доступ для изменения только в *-параметр: f(*x)"))
                 kc_tc_expr_set(argument, 2, kc_tc_expr(kc_tc_expr(argument, 3), 2))
                 continue
             }
@@ -442,22 +442,22 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
             if given && argument != receiver {
                 shared := kc_tc_expr(argument, 65) != 0
                 if mode == 2 && shared && (actual == 0 || kc_tc_type(actual, 12) == 0) {
-                    tc_error(argument, "{name} принимает значение {parameter_name}. Уберите &")
+                    tc_error(argument, (kc_english() ? "{name} takes {parameter_name} by value. Remove &" : "{name} принимает значение {parameter_name}. Уберите &"))
                 }
                 if mode == 0 && tc_unmarked_owner(argument, actual) {
-                    tc_error(argument, "{name} читает {parameter_name} без передачи владения. Передайте &{tc_text(0, argument)}")
+                    tc_error(argument, (kc_english() ? "{name} reads {parameter_name} without taking ownership. Pass &{tc_text(0, argument)}" : "{name} читает {parameter_name} без передачи владения. Передайте &{tc_text(0, argument)}"))
                 }
             }
             escaped_address := tc_borrowed_parameter_address(selected, index) && (kc_ca_metadata(selected, 1, 0) == 0 || index >= 64 || kc_ca_metadata(selected, 2, index) != 0)
             if escaped_address && (!tc_place(argument) || tc_unaligned(argument) || tc_soa_whole(argument)) {
-                tc_error(argument, "{name} возвращает вид на {parameter_name}: передайте выровненное существующее значение, а не временное")
+                tc_error(argument, (kc_english() ? "{name} returns a borrow of {parameter_name}. Pass an existing aligned value instead of a temporary" : "{name} возвращает вид на {parameter_name}: передайте выровненное существующее значение, а не временное"))
             }
             if mode == 0 && actual != 0 && tc_kind(actual) == TcTypeKind.List && kc_tc_type(actual, 17) != 0 && (tc_argument_unview(actual) == parameter_type || actual == parameter_type) {
                 tc_used(argument)
                 continue
             }
             if mode == 2 && actual != 0 && tc_kind(actual) == TcTypeKind.List && kc_tc_type(actual, 17) != 0 && tc_argument_unview(actual) == parameter_type {
-                tc_error(argument, "{name} забирает список, а это вид на часть чужого: дайте копию — {tc_expr_name(argument)}.clone()")
+                tc_error(argument, (kc_english() ? "{name} takes ownership of the list. To pass a borrowed slice, make a copy with {tc_expr_name(argument)}.clone()" : "{name} забирает список, а это вид на часть чужого: дайте копию — {tc_expr_name(argument)}.clone()"))
                 continue
             }
             if foreign && tc_integer(actual) && tc_integer(parameter_type) {
@@ -476,7 +476,7 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
                 }
                 if tc_expr_kind(argument) == ExprKind.Ident && kc_ca_metadata(argument, 10, 0) != 0 && kc_tc_expr(argument, 8) != 0 {
                     line := kc_ca_metadata(argument, 11, 0)
-                    kc_ca_moved_reason(argument, tc_native_text("передайте {tc_text(0, argument)}.clone()|в {name}(...) (строка {line}): там {parameter_name}: {tc_name(parameter_type)}"))
+                    kc_ca_moved_reason(argument, tc_native_text((kc_english() ? "pass {tc_text(0, argument)}.clone()|in {name}(...) on line {line}, parameter {parameter_name}: {tc_name(parameter_type)}" : "передайте {tc_text(0, argument)}.clone()|в {name}(...) (строка {line}): там {parameter_name}: {tc_name(parameter_type)}")))
                 }
             } else {
                 tc_used(argument)
@@ -515,14 +515,14 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
             if tc_expr_kind(place) == ExprKind.Index && right != 0 && tc_expr_kind(right) == ExprKind.Range && actual != 0 && tc_kind(actual) == TcTypeKind.List && kc_tc_type(actual, 17) != 0 {
                 base := kc_tc_expr(place, 3)
                 if !tc_place(base) {
-                    tc_error(base, "{name} меняет значение: нужна переменная, поле или элемент, а не временное значение")
+                    tc_error(base, (kc_english() ? "{name} modifies its argument. Pass a variable, field or element instead of a temporary" : "{name} меняет значение: нужна переменная, поле или элемент, а не временное значение"))
                 } else if kc_tc_expr(base, 2) != 0 && kc_tc_type(kc_tc_expr(base, 2), 17) != 0 {
-                    tc_error(base, "{tc_expr_name(base)} — сам вид на часть чужого списка, его только читают")
+                    tc_error(base, (kc_english() ? "{tc_expr_name(base)} is a read-only slice of a borrowed list" : "{tc_expr_name(base)} — сам вид на часть чужого списка, его только читают"))
                 } else if !kc_place_mutable(base) {
-                    tc_error(base, "{tc_expr_name(base)} нельзя менять: {move_why_immutable(base)}")
+                    tc_error(base, (kc_english() ? "cannot modify {tc_expr_name(base)}: {move_why_immutable(base)}" : "{tc_expr_name(base)} нельзя менять: {move_why_immutable(base)}"))
                 }
                 if tc_argument_unview(actual) != parameter_type {
-                    tc_error(place, "нужен {tc_name(parameter_type)}, а здесь {tc_name(actual)}")
+                    tc_error(place, (kc_english() ? "expected {tc_name(parameter_type)}, found {tc_name(actual)}" : "нужен {tc_name(parameter_type)}, а здесь {tc_name(actual)}"))
                 }
                 if kc_tc_proc(selected, 17) == 0 && owner != 0 {
                     kc_note_mutation(base, kc_tc_expr(base, 54))
@@ -536,29 +536,29 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
                 continue
             }
         } else if receiver == 0 || index != 0 {
-            tc_error(argument, "{name} меняет {parameter_name}: передайте *{tc_expr_name(argument)}")
+            tc_error(argument, (kc_english() ? "{name} modifies {parameter_name}. Pass *{tc_expr_name(argument)}" : "{name} меняет {parameter_name}: передайте *{tc_expr_name(argument)}"))
             if !already {
                 _ = kc_typecheck_call_argument(argument, parameter_type, selected, given)
             }
             continue
         }
         if !tc_place(place) {
-            tc_error(place, "{name} меняет значение: нужна переменная, поле или элемент, а не временное значение")
+            tc_error(place, (kc_english() ? "{name} modifies its argument. Pass a variable, field or element instead of a temporary" : "{name} меняет значение: нужна переменная, поле или элемент, а не временное значение"))
         } else if tc_soa_whole(place) {
-            tc_error(place, "{tc_expr_name(place)} — элемент soa list: его поля в разных массивах, одного места у него нет; меняйте поля ({tc_expr_name(place)}.x = ...) или передайте список и номер")
+            tc_error(place, (kc_english() ? "{tc_expr_name(place)} is a soa list element whose fields live in separate arrays. Modify fields directly ({tc_expr_name(place)}.x = ...) or pass the list and index" : "{tc_expr_name(place)} — элемент soa list: его поля в разных массивах, одного места у него нет; меняйте поля ({tc_expr_name(place)}.x = ...) или передайте список и номер"))
         } else if !kc_place_mutable(place) {
-            tc_error(place, "{tc_expr_name(place)} нельзя менять: {move_why_immutable(place)}")
+            tc_error(place, (kc_english() ? "cannot modify {tc_expr_name(place)}: {move_why_immutable(place)}" : "{tc_expr_name(place)} нельзя менять: {move_why_immutable(place)}"))
         }
         if tc_unaligned(place) {
-            tc_error(place, "* на невыровненное поле @packed небезопасен: прочитайте поле в отдельную переменную, измените её и запишите обратно")
+            tc_error(place, (kc_english() ? "borrowing an unaligned @packed field for writing is unsafe. Copy it to a variable, update it and write it back" : "* на невыровненное поле @packed небезопасен: прочитайте поле в отдельную переменную, измените её и запишите обратно"))
         }
         actual := kc_tc_expr(place, 2)
         if kc_arena_string_memory(place) != 0 {
-            tc_error(place, "строка в арене: меняйте поле через структуру, чтобы сохранить привязку к её арене; передайте *{tc_expr_name(kc_tc_expr(place, 3))}")
+            tc_error(place, (kc_english() ? "this string belongs to an arena. Modify it through its struct to preserve the binding. Pass *{tc_expr_name(kc_tc_expr(place, 3))}" : "строка в арене: меняйте поле через структуру, чтобы сохранить привязку к её арене; передайте *{tc_expr_name(kc_tc_expr(place, 3))}"))
         } else if actual != 0 && tc_kind(actual) == TcTypeKind.List && kc_tc_type(actual, 17) != 0 && tc_argument_unview(actual) == parameter_type {
-            tc_error(place, "{tc_expr_name(place)} — вид на часть чужого списка, через него только читают; менять часть — прямо в вызове: {name}(&xs[a..b])")
+            tc_error(place, (kc_english() ? "{tc_expr_name(place)} is a read-only slice of a borrowed list. To modify a range, pass it directly to {name}(&xs[a..b])" : "{tc_expr_name(place)} — вид на часть чужого списка, через него только читают; менять часть — прямо в вызове: {name}(&xs[a..b])"))
         } else if actual != parameter_type {
-            tc_error(place, "нужен {tc_name(parameter_type)}, а здесь {tc_name(actual)}")
+            tc_error(place, (kc_english() ? "expected {tc_name(parameter_type)}, found {tc_name(actual)}" : "нужен {tc_name(parameter_type)}, а здесь {tc_name(actual)}"))
         }
         if tc_context(2) != 0 && parameter_type == kc_ca_metadata(0, 15, 0) {
             path := kc_bf_root_path(0)

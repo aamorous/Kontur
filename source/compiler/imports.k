@@ -124,11 +124,11 @@ export fun kc_resolve_package(loader, directory, raw, at: int) -> int {
         child := &name[colon + 1..]
         root := qualified_root(loader, scope, space)
         if root == 0 {
-            sp_error(at, "неизвестное пространство импортов {space}")
+            sp_error(at, (kc_english() ? "unknown import namespace {space}" : "неизвестное пространство импортов {space}"))
             return 0
         }
         if !import_child_valid(child) {
-            sp_error(at, "после {space}: нужен путь внутри зависимости")
+            sp_error(at, (kc_english() ? "expected a path within the dependency after {space}:" : "после {space}: нужен путь внутри зависимости"))
             return 0
         }
         import_from(*options, loader, root, space, child)
@@ -147,7 +147,7 @@ export fun kc_resolve_package(loader, directory, raw, at: int) -> int {
         }
     }
     if options.paths.len > 1 {
-        sp_error(at, "неоднозначный импорт {name}: {options.labels}; укажите источник явно")
+        sp_error(at, (kc_english() ? "ambiguous import {name}: {options.labels}. Specify the source explicitly" : "неоднозначный импорт {name}: {options.labels}; укажите источник явно"))
         return 0
     }
     return options.first

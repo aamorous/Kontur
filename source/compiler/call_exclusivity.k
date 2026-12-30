@@ -47,14 +47,14 @@ fun kc_check_call_read_path(call: int, name: &string, mutation_path, reads, writ
                 break
             }
             if type_id == builtins.arena_id {
-                tc_error(argument, "{name}: арена {vm_path(source)} передана для выделения памяти и одновременно меняется через {vm_path(mutation_path)}; передайте один путь к ней")
+                tc_error(argument, (kc_english() ? "{name}: arena {vm_path(source)} is passed for allocation and modified through {vm_path(mutation_path)} at the same time. Use one access path" : "{name}: арена {vm_path(source)} передана для выделения памяти и одновременно меняется через {vm_path(mutation_path)}; передайте один путь к ней"))
                 return
             }
             if ast_address_of(argument) {
-                tc_error(argument, "{name} меняет {vm_path(mutation_path)} через глобальное имя, а это значение одновременно передано по &; используйте один путь доступа к значению")
+                tc_error(argument, (kc_english() ? "{name} modifies {vm_path(mutation_path)} through a global name while the same value is borrowed via &. Use one access path" : "{name} меняет {vm_path(mutation_path)} через глобальное имя, а это значение одновременно передано по &; используйте один путь доступа к значению"))
                 return
             }
-            tc_error(argument, "{name} меняет {vm_path(mutation_path)}, а этот аргумент смотрит на {vm_path(source)} — то же значение (его могут освободить, пока его читают); передайте копию: .clone()")
+            tc_error(argument, (kc_english() ? "{name} modifies {vm_path(mutation_path)} while this argument borrows the same value via {vm_path(source)}. Pass a copy with .clone()" : "{name} меняет {vm_path(mutation_path)}, а этот аргумент смотрит на {vm_path(source)} — то же значение (его могут освободить, пока его читают); передайте копию: .clone()"))
             return
         }
     }
@@ -82,10 +82,10 @@ fun kc_check_call_exclusive(call: int, name: &string, mutations, reads: int) {
             if kc_slice_range(argument) != 0 && kc_slice_range(value) != 0 {
                 a := tc_expr_kind(argument) == ExprKind.Unary ? kc_tc_expr(argument, 3) : argument
                 b := tc_expr_kind(value) == ExprKind.Unary ? kc_tc_expr(value, 3) : value
-                tc_error(call, "{name}: {expression_source_text(a)} и {expression_source_text(b)} могут задеть один элемент, а меняются обе; две части одного списка в одном вызове — только те, что не пересекаются: границы-числа (xs[0..2], xs[2..4]) или конец одной — начало другой (xs[..i], xs[i..])")
+                tc_error(call, (kc_english() ? "{name}: mutable slices {expression_source_text(a)} and {expression_source_text(b)} may overlap. Use disjoint bounds such as xs[0..2], xs[2..4] or a shared boundary xs[..i], xs[i..]" : "{name}: {expression_source_text(a)} и {expression_source_text(b)} могут задеть один элемент, а меняются обе; две части одного списка в одном вызове — только те, что не пересекаются: границы-числа (xs[0..2], xs[2..4]) или конец одной — начало другой (xs[..i], xs[i..])"))
                 return
             }
-            tc_error(call, "{name}: {vm_path(mutation_path)} и {vm_path(source)} — одно и то же значение, а меняется оно через оба; передайте одно")
+            tc_error(call, (kc_english() ? "{name}: {vm_path(mutation_path)} and {vm_path(source)} both modify the same value. Pass it only once" : "{name}: {vm_path(mutation_path)} и {vm_path(source)} — одно и то же значение, а меняется оно через оба; передайте одно"))
             return
         }
         kc_check_call_read_path(call, name, mutation_path, reads, argument, false)
@@ -98,7 +98,7 @@ fun kc_check_view_return(expression, destination, procedure: int) {
     }
     origin := vc_origin(expression)
     if kc_vc_read(2, origin, 1) != 0 {
-        tc_error(expression, "возвращается вид на значение, которое освободится здесь; верните string (своя строка)")
+        tc_error(expression, (kc_english() ? "cannot return a borrow of a value released here. Return an owned string" : "возвращается вид на значение, которое освободится здесь; верните string (своя строка)"))
         return
     }
     for index in 0..kc_vc_read(2, origin, 0) {
@@ -108,12 +108,12 @@ fun kc_check_view_return(expression, destination, procedure: int) {
         if !local && kc_tc_symbol(root, 4) == 0 {
             continue
         }
-        reason := local ? "её локальную переменную" : "параметр, который она забрала (own)"
+        reason := local ? (kc_english() ? "a local variable" : "её локальную переменную") : (kc_english() ? "a parameter passed by value" : "параметр, который она забрала (own)")
         name := tc_text(6, procedure)
         if tc_kind(destination) == TcTypeKind.Struct {
-            tc_error(expression, "{name} вернула бы {tc_name(destination)}, который смотрит в {vm_path(path)} — {reason}, она освободится при выходе; пусть строку даёт тот, кто зовёт (параметр)")
+            tc_error(expression, (kc_english() ? "{name} would return {tc_name(destination)} borrowing {vm_path(path)} ({reason}), which is released on return. Have the caller pass the string as a parameter" : "{name} вернула бы {tc_name(destination)}, который смотрит в {vm_path(path)} — {reason}, она освободится при выходе; пусть строку даёт тот, кто зовёт (параметр)"))
         } else {
-            tc_error(expression, "{name} вернула бы string, который смотрит на {vm_path(path)} — {reason}, она освободится при выходе; верните string")
+            tc_error(expression, (kc_english() ? "{name} would return a string borrowing {vm_path(path)} ({reason}), which is released on return. Return an owned string" : "{name} вернула бы string, который смотрит на {vm_path(path)} — {reason}, она освободится при выходе; верните string"))
         }
         return
     }

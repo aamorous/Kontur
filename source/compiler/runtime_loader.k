@@ -66,7 +66,7 @@ fun runtime_validate(request: int) -> bool {
         for declaration in 0..kc_package_declarations(request, file) {
             kind := DeclKind(kc_rt_declaration(request, file, declaration))
             if kind == DeclKind.Value || kind == DeclKind.Import {
-                sp_error(kc_package_import(request, file, declaration, 2), "внутренний runtime: глобальные значения и импорты запрещены")
+                sp_error(kc_package_import(request, file, declaration, 2), (kc_english() ? "internal runtime: globals and imports are forbidden" : "внутренний runtime: глобальные значения и импорты запрещены"))
                 valid = false
             }
         }

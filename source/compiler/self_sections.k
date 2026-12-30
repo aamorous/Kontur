@@ -22,7 +22,7 @@ when build.os != "web" {
     fun self_input(path: int) -> int {
         source := cli_text(path)
         if source.error != 0 || source.nul {
-            cli_fatal("kontur self: не прочитать {tr_text(path)}")
+            cli_fatal((kc_english() ? "kontur self: cannot read {tr_text(path)}" : "kontur self: не прочитать {tr_text(path)}"))
         }
         return source.data
     }
@@ -59,7 +59,7 @@ when build.os != "web" {
     fun self_language(raw: &string, path: int) -> int {
         part := self_section(raw, false)
         if !part.valid {
-            cli_fatal("kontur self: повреждены границы исходника в {tr_text(path)}")
+            cli_fatal((kc_english() ? "kontur self: damaged source markers in {tr_text(path)}" : "kontur self: повреждены границы исходника в {tr_text(path)}"))
         }
         // The first newline keeps compiler diagnostics aligned with kontur.c.
         return kc_self_normalize(tc_native_text(raw[part.first - 1..part.last]))
@@ -75,24 +75,24 @@ when build.os != "web" {
     fun self_format(path, input: int, raw: &string, check: bool) -> int {
         part := self_section(raw, false)
         if !part.valid {
-            cli_fatal("kontur self fmt: повреждены границы исходника в {tr_text(path)}")
+            cli_fatal((kc_english() ? "kontur self fmt: damaged source markers in {tr_text(path)}" : "kontur self fmt: повреждены границы исходника в {tr_text(path)}"))
         }
         source := tr_text(kc_self_normalize(tc_native_text(raw[part.first..part.last])))
         formatted := kf_format(&source)
         tag := "KONTUR SOURCE"
         if !path_suffix(&formatted, "\n") || text_find(&formatted, "#if 0 /* {tag} BEGIN */", 0) >= 0 ||
         text_find(&formatted, "\n#endif /* {tag} END */", 0) >= 0 || !kf_same_tokens(&source, &formatted) {
-            cli_fatal("kontur self fmt: не удалось сохранить токены исходника")
+            cli_fatal((kc_english() ? "kontur self fmt: could not preserve source tokens" : "kontur self fmt: не удалось сохранить токены исходника"))
         }
         if source == formatted {
             return 0
         }
         if check {
-            cli_write("{tr_text(path)}: исходник требует форматирования через kontur self fmt\n", true)
+            cli_write((kc_english() ? "{tr_text(path)}: run kontur self fmt to format the source\n" : "{tr_text(path)}: исходник требует форматирования через kontur self fmt\n"), true)
             return 1
         }
         kc_self_rewrite(path, input, raw.len, part.first, part.last, tc_native_text(&formatted), part.crlf)
-        cli_write("kontur self fmt: исходник отформатирован\n")
+        cli_write((kc_english() ? "kontur self fmt: formatted source\n" : "kontur self fmt: исходник отформатирован\n"))
         return 0
     }
 
@@ -100,33 +100,33 @@ when build.os != "web" {
         tag := "KONTUR SEED"
         if !path_suffix(generated, "\n") || text_find(generated, "\n/* {tag} BEGIN */", 0) >= 0 ||
         text_find(generated, "\n/* {tag} END */", 0) >= 0 {
-            cli_fatal("kontur self seed: ошибка генерации загрузочной секции")
+            cli_fatal((kc_english() ? "kontur self seed: failed to generate the bootstrap section" : "kontur self seed: ошибка генерации загрузочной секции"))
         }
         previous := &raw[part.first..part.last]
         if (part.crlf && kc_bf_text_equal(kc_self_normalize(tc_native_text(previous)), code)) || (!part.crlf && previous == generated) {
-            cli_write("kontur self seed: секция совпадает\n")
+            cli_write((kc_english() ? "kontur self seed: bootstrap section matches\n" : "kontur self seed: секция совпадает\n"))
             return 0
         }
         if !write {
-            cli_write("kontur self seed: секция устарела, обновите через kontur self seed --write\n", true)
+            cli_write((kc_english() ? "kontur self seed: stale bootstrap section. Run kontur self seed --write\n" : "kontur self seed: секция устарела, обновите через kontur self seed --write\n"), true)
             return 1
         }
         kc_self_rewrite(path, input, raw.len, part.first, part.last, code, part.crlf)
-        cli_write("kontur self seed: загрузочная секция обновлена\n")
+        cli_write((kc_english() ? "kontur self seed: updated bootstrap section\n" : "kontur self seed: загрузочная секция обновлена\n"))
         return 0
     }
 
     fun self_seed(path, input: int, raw: &string, write: bool) -> int {
         if self_foreign() || kc_self_dirty() || kc_native_word(kc_cli_target_list(int(CliInputs.Define)), -1) != 0 {
-            cli_fatal("kontur self seed: используйте обычную сборку без флагов целевой платформы")
+            cli_fatal((kc_english() ? "kontur self seed: use a standard build without target flags" : "kontur self seed: используйте обычную сборку без флагов целевой платформы"))
         }
         part := self_section(raw, true)
         if !part.valid {
-            cli_fatal("kontur self seed: повреждены границы загрузочной секции")
+            cli_fatal((kc_english() ? "kontur self seed: damaged bootstrap markers" : "kontur self seed: повреждены границы загрузочной секции"))
         }
         code := self_generate(input, path)
         if code == 0 {
-            cli_fatal("kontur self seed: ошибка генерации загрузочной секции")
+            cli_fatal((kc_english() ? "kontur self seed: failed to generate the bootstrap section" : "kontur self seed: ошибка генерации загрузочной секции"))
         }
         unsafe {
             return self_check_seed(path, input, code, raw, string(ptr[u8](code)), part, write)

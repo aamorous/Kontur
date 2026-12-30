@@ -176,7 +176,7 @@ fun cg_target(place: int, literal_rhs: bool) -> int {
             cg_line("k_String {owned} = k_String_from({value});")
             cg_own_value(&owned, builtins.string_id)
             value = "k_String_view({owned})"
-            cg_log(key, "ключ map сохраняется до конца множественного присваивания: другая запись может заменить его строку")
+            cg_log(key, (kc_english() ? "the map key is preserved until the multiple assignment completes because another write may replace its string" : "ключ map сохраняется до конца множественного присваивания: другая запись может заменить его строку"))
         }
         kt = builtins.text_view
     } else if is_map && kc_tc_type(kt, 12) != 0 {
@@ -186,7 +186,7 @@ fun cg_target(place: int, literal_rhs: bool) -> int {
         cg_line("{cp_type(kt)} {owned} = {cp_clone(kt, &raw)};")
         cg_own_value(&owned, kt)
         value = owned
-        cg_log(key, "составной ключ map сохраняется до вычисления правых частей присваивания")
+        cg_log(key, (kc_english() ? "the composite map key is preserved before evaluating the right-hand sides" : "составной ключ map сохраняется до вычисления правых частей присваивания"))
     } else {
         value = cg_expr(key)
     }

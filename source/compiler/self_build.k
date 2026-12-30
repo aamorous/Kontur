@@ -31,26 +31,26 @@ when build.os != "web" {
                 i += 1
                 plan.output = kc_native_word(args, i)
             } else {
-                cli_fatal("kontur self build [--minimal | --with-web] [--check] [--debug] [-o программа]")
+                cli_fatal((kc_english() ? "kontur self build [--minimal | --with-web] [--check] [--debug] [-o program]" : "kontur self build [--minimal | --with-web] [--check] [--debug] [-o программа]"))
             }
             i += 1
         }
         if plan.with_web && plan.language_only {
-            cli_fatal("kontur self build: --with-web требует полную сборку")
+            cli_fatal((kc_english() ? "kontur self build: --with-web requires the full build" : "kontur self build: --with-web требует полную сборку"))
         }
         if self_foreign() {
-            cli_fatal("kontur self build: укажите платформу текущей машины")
+            cli_fatal((kc_english() ? "kontur self build: select the host platform" : "kontur self build: укажите платформу текущей машины"))
         }
         if plan.output == 0 {
             plan.output = package_child(root, plan.minimal ? "kontur-mini" : "kontur")
         }
         name := tr_text(plan.output)
         if name.len == 0 {
-            cli_fatal("kontur self build: пустое имя программы")
+            cli_fatal((kc_english() ? "kontur self build: empty program name" : "kontur self build: пустое имя программы"))
         }
         if kc_path_kind(plan.output) == 2 || path_suffix(&name, ".c") || path_suffix(&name, ".k") ||
         path_same(kc_path_full(plan.output), kc_path_full(plan.source)) {
-            cli_fatal("kontur self build: неверный выходной файл {name}")
+            cli_fatal((kc_english() ? "kontur self build: invalid output file {name}" : "kontur self build: неверный выходной файл {name}"))
         }
         if kc_sp_host_windows() && !path_suffix(&name, ".exe") {
             plan.output = tc_native_text("{name}.exe")
@@ -67,7 +67,7 @@ when build.os != "web" {
         library := self_library(plan.source, false)
         path := package_child(plan.work, "library")
         if !cli_save(path, &library) {
-            cli_fatal("kontur self build --minimal: не сохранить библиотеку")
+            cli_fatal((kc_english() ? "kontur self build --minimal: cannot save library" : "kontur self build --minimal: не сохранить библиотеку"))
         }
         file := tr_text(path)
         compressed := "{file}.xz"
@@ -178,7 +178,7 @@ when build.os != "web" {
         cli_append(command, kc_cli_target_list(int(CliInputs.Define)), 0)
         next := self_capture(command)
         if next == 0 || !kc_bf_text_equal(code, next) {
-            cli_write("kontur self build: повторная компиляция не воспроизвела C\n", true)
+            cli_write((kc_english() ? "kontur self build: recompilation did not reproduce the generated C\n" : "kontur self build: повторная компиляция не воспроизвела C\n"), true)
             return false
         }
         if !plan.language_only {
@@ -210,7 +210,7 @@ when build.os != "web" {
         code := self_generate(input, plan.source)
         plan.work = kc_cli_workdir(kc_path_full(kc_path_parent(plan.output)))
         if plan.work == 0 {
-            cli_fatal("kontur self build: нет рабочей папки рядом с {tr_text(plan.output)}")
+            cli_fatal((kc_english() ? "kontur self build: cannot create a working directory next to {tr_text(plan.output)}" : "kontur self build: нет рабочей папки рядом с {tr_text(plan.output)}"))
         }
         defer kc_cli_remove_tree(plan.work)
         plan.unit = package_child(plan.work, "compiler.c")
@@ -225,10 +225,10 @@ when build.os != "web" {
         }
         if !self_build_stage(&plan, code) || (plan.check && !self_reproduce(&plan, code, project)) ||
         !kc_sh_replace(plan.stage, plan.output) {
-            cli_write("kontur self build: не удалось собрать {tr_text(plan.output)}\n", true)
+            cli_write((kc_english() ? "kontur self build: cannot build {tr_text(plan.output)}\n" : "kontur self build: не удалось собрать {tr_text(plan.output)}\n"), true)
             return 1
         }
-        suffix := plan.check ? ": self c совпадает" : ""
+        suffix := plan.check ? (kc_english() ? ": self c matches" : ": self c совпадает") : ""
         cli_write("{tr_text(plan.output)}{suffix}\n")
         return 0
     }

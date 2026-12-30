@@ -4,7 +4,7 @@ when build.os != "web" {
     }
 
     fun doc_count(line: &string) -> bool {
-        marker := ".k: ошибок: "
+        marker := (kc_english() ? ".k: errors: " : ".k: ошибок: ")
         i := text_find(line, &marker, 0)
         if i < 1 || i + marker.len == line.len {
             return false
@@ -29,7 +29,7 @@ when build.os != "web" {
     }
 
     fun doc_error(line: &string) -> ExampleDiagnostic {
-        marker := ": ошибка: "
+        marker := (kc_english() ? ": error: " : ": ошибка: ")
         for at in 0..line.len {
             if sh_space(line[at]) {
                 break

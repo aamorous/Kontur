@@ -50,13 +50,13 @@ fun kg_program(m: &KgModule, name, vs, fs, cs: &string, line: int) {
 fun kg_pair(m: *KgModule, vs, fs: int) -> bool {
     if vs < 0 || fs < 0 || m.functions[vs].stage != "vertex" || m.functions[fs].stage != "fragment" ||
     m.functions[fs].args.len == 0 || m.functions[vs].args.len == 0 {
-        kg_error(*m, "Программа требует @vertex и @fragment с входным параметром")
+        kg_error(*m, (kc_english() ? "A program needs @vertex and @fragment stages with input parameters" : "Программа требует @vertex и @fragment с входным параметром"))
         return false
     }
     ty := m.functions[vs].result_type.clone()
     input := m.functions[fs].args[0].ty.clone()
     if ty != input {
-        kg_error(*m, "Между @vertex и @fragment разные типы: {ty} и {input}", m.functions[fs].line)
+        kg_error(*m, (kc_english() ? "Mismatched @vertex and @fragment types: {ty} and {input}" : "Между @vertex и @fragment разные типы: {ty} и {input}"), m.functions[fs].line)
         return false
     }
     return true
@@ -69,7 +69,7 @@ fun kg_build_file(m: *KgModule) {
         f := m.functions[i].stage.clone()
         if f == "vertex" {
             if vertex >= 0 {
-                kg_error(*m, "В отдельном .k модуле должна быть только одна @vertex. Для явного выбора используйте embed.program(project, paint)", m.functions[i].line)
+                kg_error(*m, (kc_english() ? "A standalone .k module must contain exactly one @vertex. Use embed.program(project, paint) to select a pair explicitly" : "В отдельном .k модуле должна быть только одна @vertex. Для явного выбора используйте embed.program(project, paint)"), m.functions[i].line)
                 return
             }
             vertex = i
@@ -83,7 +83,7 @@ fun kg_build_file(m: *KgModule) {
         }
     }
     if count < 1 || count > 128 {
-        kg_error(*m, "Нужно от 1 до 128 функций @vertex, @fragment или @compute")
+        kg_error(*m, (kc_english() ? "Expected 1 to 128 @vertex, @fragment or @compute functions" : "Нужно от 1 до 128 функций @vertex, @fragment или @compute"))
         return
     }
     payloads: list[string]
@@ -97,7 +97,7 @@ fun kg_build_file(m: *KgModule) {
         code := kg_stage_code(*m, &bodies, i, *stage, vertex)
         total += code.len
         if m.failed || total > 33554432 {
-            kg_error(*m, "Граф шейдеров превышает 32 МиБ", f.line)
+            kg_error(*m, (kc_english() ? "Shader graph exceeds 32 MiB" : "Граф шейдеров превышает 32 МиБ"), f.line)
             return
         }
         payloads.push(code)
@@ -132,7 +132,7 @@ fun sh_project_load(given: int) -> int {
     project := kc_sh_allocate(0)
     kc_sh_write(project, 0, 0, path)
     if !kg_suffix(&name) {
-        sh_issue(project, path, 1, "Шейдер пишется на Контуре в файле .k с @vertex, @fragment или @compute")
+        sh_issue(project, path, 1, (kc_english() ? "Write a Kontur shader in a .k file using @vertex, @fragment or @compute" : "Шейдер пишется на Контуре в файле .k с @vertex, @fragment или @compute"))
         return project
     }
     root := sh_file(project, path)

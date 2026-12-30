@@ -57,7 +57,7 @@ fun sc_switch_body(statement, clause: int) {
     }
     value := kc_switch_arm(statement, clause)
     if value == 0 {
-        sc_error(1, clause, "ветка switch-выражения содержит одно выражение")
+        sc_error(1, clause, (kc_english() ? "each arm of a switch expression must contain one expression" : "ветка switch-выражения содержит одно выражение"))
         return
     }
     wanted := kc_sc_statement(statement, 22)
@@ -86,7 +86,7 @@ fun sc_switch_body(statement, clause: int) {
             kc_sc_statement_set(statement, 21, builtins.text_view)
         }
         else {
-            tc_error(value, "ветки switch разного типа: {tc_name(previous)} и {tc_name(type_id)}")
+            tc_error(value, (kc_english() ? "switch branches have different types: {tc_name(previous)} and {tc_name(type_id)}" : "ветки switch разного типа: {tc_name(previous)} и {tc_name(type_id)}"))
         }
     }
     if !tc_literal(value) {
@@ -97,7 +97,7 @@ fun sc_switch_body(statement, clause: int) {
 fun sc_result_switch(statement, result: int) {
     kc_sc_statement_set(statement, 27, 1)
     if kc_sc_statement(statement, 6) != 0 || kc_sc_statement(statement, 26) != 0 {
-        sc_error(0, statement, "результат разбирают целиком: switch value in operation() {{ case ok: ... case fail: ... }}")
+        sc_error(0, statement, (kc_english() ? "match the complete result with switch value in operation() {{ case ok: ... case fail: ... }}" : "результат разбирают целиком: switch value in operation() {{ case ok: ... case fail: ... }}"))
     }
     expression := kc_sc_statement(statement, 1)
     kc_use_value(expression, true)
@@ -115,16 +115,16 @@ fun sc_result_switch(statement, result: int) {
             kc_sc_case_set(clause, 5, 0)
             kc_sc_case_binding_from_statement(clause, statement)
         } else if kc_sc_statement(statement, 29) != 0 && kc_sc_case(clause, 0) != 0 {
-            sc_error(1, clause, "имя уже объявлено у switch: используйте case ok: или case fail:")
+            sc_error(1, clause, (kc_english() ? "the switch already binds a name. Use case ok: or case fail:" : "имя уже объявлено у switch: используйте case ok: или case fail:"))
         }
         branch := kc_sc_case(clause, 0)
         if branch != 1 && branch != 2 {
-            sc_error(1, clause, "у {tc_name(result)} две ветки: case ok: и case fail:")
+            sc_error(1, clause, (kc_english() ? "{tc_name(result)} has two cases, case ok: and case fail:" : "у {tc_name(result)} две ветки: case ok: и case fail:"))
             branch = 1
         }
         else if covered[branch] {
             name := branch == 1 ? "ok" : "fail"
-            sc_error(1, clause, "case {name} уже есть")
+            sc_error(1, clause, (kc_english() ? "duplicate case {name}" : "case {name} уже есть"))
         }
         covered[branch] = true
         kc_move_restore(before)
@@ -134,11 +134,11 @@ fun sc_result_switch(statement, result: int) {
         bare := kc_sc_case(clause, 1) != 0
         if payload != builtins.void_id && kc_sc_case(clause, 4) == 0 && !bare {
             name := branch == 1 ? "ok" : "fail"
-            sc_error(1, clause, "case {name} у {tc_name(result)} содержит значение: назовите его или явно отбросьте через {name}(_)")
+            sc_error(1, clause, (kc_english() ? "case {name} of {tc_name(result)} holds a value. Bind it or explicitly discard it with {name}(_)" : "case {name} у {tc_name(result)} содержит значение: назовите его или явно отбросьте через {name}(_)"))
         }
         if kc_sc_case(clause, 4) != 0 && sc_text(3, clause) != "_" {
             if payload == builtins.void_id && !bare {
-                sc_error(1, clause, "ok() у {tc_name(result)} не содержит значения")
+                sc_error(1, clause, (kc_english() ? "ok() in {tc_name(result)} has no value" : "ok() у {tc_name(result)} не содержит значения"))
             }
             else if payload != builtins.void_id {
                 symbol := sc_declare_case(clause, statement, payload, bare)
@@ -157,10 +157,10 @@ fun sc_result_switch(statement, result: int) {
         index += 1
     }
     if !covered[1] {
-        sc_error(0, statement, "switch по {tc_name(result)}: нет case ok:")
+        sc_error(0, statement, (kc_english() ? "switch over {tc_name(result)} is missing case ok:" : "switch по {tc_name(result)}: нет case ok:"))
     }
     if !covered[2] {
-        sc_error(0, statement, "switch по {tc_name(result)}: нет case fail:")
+        sc_error(0, statement, (kc_english() ? "switch over {tc_name(result)} is missing case fail:" : "switch по {tc_name(result)}: нет case fail:"))
     }
     all_named := covered[1] && covered[2]
     kc_sc_statement_set(statement, 25, all_named ? 1 : 0)
@@ -184,11 +184,11 @@ fun kc_check_switch(statement: int) {
         return
     }
     if kc_sc_statement(statement, 29) != 0 {
-        sc_error(0, statement, "switch {sc_text(0, statement)} in x — по union, а здесь {tc_name(subject)}: switch x {{ ... }}")
+        sc_error(0, statement, (kc_english() ? "switch {sc_text(0, statement)} in x requires a union, got {tc_name(subject)}. Use switch x {{ ... }}" : "switch {sc_text(0, statement)} in x — по union, а здесь {tc_name(subject)}: switch x {{ ... }}"))
     }
     by_string := tc_string(subject)
     if !tc_integer(subject) && tc_kind(subject) != TcTypeKind.Enum && subject != builtins.bool_id && !by_string {
-        tc_error(expression, "switch — по целому числу, перечислению, bool или строке; здесь {tc_name(subject)}")
+        tc_error(expression, (kc_english() ? "switch expects an integer, enum, bool or string, got {tc_name(subject)}" : "switch — по целому числу, перечислению, bool или строке; здесь {tc_name(subject)}"))
     }
     seen: map[string, bool]
     before, merged := kc_move_snapshot(), kc_move_snapshot()
@@ -203,11 +203,11 @@ fun kc_check_switch(statement: int) {
             kc_move_restore(unmatched)
         }
         if kc_sc_case(clause, 0) != 0 {
-            sc_error(1, clause, "case ok: и case fail: — у результата T or E, а здесь {tc_name(subject)}")
+            sc_error(1, clause, (kc_english() ? "case ok: and case fail: require T or E, got {tc_name(subject)}" : "case ok: и case fail: — у результата T or E, а здесь {tc_name(subject)}"))
         }
         if kc_sc_count(1, clause) == 0 {
             if has_default {
-                sc_error(1, clause, "default уже есть")
+                sc_error(1, clause, (kc_english() ? "duplicate default branch" : "default уже есть"))
             }
             has_default = true
             if patterns {
@@ -220,20 +220,20 @@ fun kc_check_switch(statement: int) {
             value := kc_sc_item(3, clause, item)
             if tc_expr_kind(value) == ExprKind.Range {
                 if !tc_integer(subject) {
-                    tc_error(value, "диапазон case — только для целых чисел; здесь {tc_name(subject)}")
+                    tc_error(value, (kc_english() ? "case ranges require integers, got {tc_name(subject)}" : "диапазон case — только для целых чисел; здесь {tc_name(subject)}"))
                 }
                 left, right := kc_tc_expr(value, 3), kc_tc_expr(value, 4)
                 lo, hi := kc_typecheck_expr(left, subject), kc_typecheck_expr(right, subject)
                 kc_use_value(left, false)
                 kc_use_value(right, false)
                 if lo != subject || hi != subject {
-                    tc_error(value, "границы case должны иметь тип {tc_name(subject)}")
+                    tc_error(value, (kc_english() ? "case bounds must have type {tc_name(subject)}" : "границы case должны иметь тип {tc_name(subject)}"))
                 }
                 if low := ce_integer(left) {
                     if high := ce_integer(right) {
                         descending := kc_tc_type(subject, 7) != 0 ? low > high : (low as u64) > (high as u64)
                         if descending || (low == high && kc_tc_expr(value, 40) == 0) {
-                            tc_error(value, "пустой диапазон case: a..b исключает b, a..=b включает b")
+                            tc_error(value, (kc_english() ? "empty case range. a..b excludes b and a..=b includes b" : "пустой диапазон case: a..b исключает b, a..=b включает b"))
                         }
                     }
                 }
@@ -253,7 +253,7 @@ fun kc_check_switch(statement: int) {
                     number := kc_tc_item(7, subject, kc_tc_expr(value, 15))
                     key := "n:{number as u64}"
                     if seen.has(key) {
-                        tc_error(value, "case {tc_text(0, value)} уже есть")
+                        tc_error(value, (kc_english() ? "duplicate case {tc_text(0, value)}" : "case {tc_text(0, value)} уже есть"))
                     }
                     seen[key] = true
                     continue
@@ -263,12 +263,12 @@ fun kc_check_switch(statement: int) {
                 value_type := kc_typecheck_expr(value, builtins.text_view)
                 kc_use_value(value, false)
                 if !tc_string(value_type) {
-                    tc_error(value, "case {tc_name(value_type)}, а switch по строке")
+                    tc_error(value, (kc_english() ? "case {tc_name(value_type)} cannot match a string switch" : "case {tc_name(value_type)}, а switch по строке"))
                 }
                 if tc_expr_kind(value) == ExprKind.String {
                     text := tc_text(2, value)
                     if seen.has(text) {
-                        tc_error(value, "case «{text}» уже есть")
+                        tc_error(value, (kc_english() ? "duplicate case '{text}'" : "case «{text}» уже есть"))
                     }
                     seen[text] = true
                 }
@@ -276,7 +276,7 @@ fun kc_check_switch(statement: int) {
             }
             value_type := kc_typecheck_expr(value, subject)
             if value_type != subject {
-                tc_error(value, "case {tc_name(value_type)}, а switch по {tc_name(subject)}")
+                tc_error(value, (kc_english() ? "case {tc_name(value_type)} cannot match a switch over {tc_name(subject)}" : "case {tc_name(value_type)}, а switch по {tc_name(subject)}"))
             }
             known := tc_kind(subject) == TcTypeKind.Enum && kc_tc_expr(value, 15) >= 0
             number: i64
@@ -301,7 +301,7 @@ fun kc_check_switch(statement: int) {
             if known {
                 key := "n:{number as u64}"
                 if seen.has(key) {
-                    tc_error(value, "case {expression_source_text(value)} уже есть")
+                    tc_error(value, (kc_english() ? "duplicate case {expression_source_text(value)}" : "case {expression_source_text(value)} уже есть"))
                 }
                 seen[key] = true
             }
@@ -360,13 +360,13 @@ fun kc_check_switch(statement: int) {
             }
         }
         if missing_count > 0 {
-            sc_error(0, statement, "switch по {tc_name(subject)}: нет case {missing} (или default; не все нарочно — part switch)")
+            sc_error(0, statement, (kc_english() ? "switch over {tc_name(subject)} is missing case {missing}. Add it, use default or opt into part switch" : "switch по {tc_name(subject)}: нет case {missing} (или default; не все нарочно — part switch)"))
         }
         all_named = missing_count == 0
         kc_sc_statement_set(statement, 25, all_named ? 1 : 0)
     }
     if partial && tc_kind(subject) != TcTypeKind.Enum {
-        sc_error(0, statement, "part switch — по перечислению или union: у {tc_name(subject)} всех значений не перечислить, default и так не нужен")
+        sc_error(0, statement, (kc_english() ? "part switch requires an enum or union. A switch over {tc_name(subject)} already allows omitting default" : "part switch — по перечислению или union: у {tc_name(subject)} всех значений не перечислить, default и так не нужен"))
     }
     if !has_default && !all_named {
         if patterns {
@@ -381,10 +381,10 @@ fun kc_check_switch(statement: int) {
 fun kc_check_union_switch(statement, union_type: int) {
     expression := kc_sc_statement(statement, 1)
     if !tc_place(expression) {
-        tc_error(expression, "switch по union — у переменной или поля: x := ...; switch v in x {{ ... }}")
+        tc_error(expression, (kc_english() ? "bind the union to a variable or field before switch v in x {{ ... }}" : "switch по union — у переменной или поля: x := ...; switch v in x {{ ... }}"))
     }
     else if kc_sc_statement(statement, 6) != 0 && !kc_place_mutable(expression) {
-        tc_error(expression, "{tc_expr_name(expression)} нельзя менять: {move_why_immutable(expression)}")
+        tc_error(expression, (kc_english() ? "cannot modify {tc_expr_name(expression)}: {move_why_immutable(expression)}" : "{tc_expr_name(expression)} нельзя менять: {move_why_immutable(expression)}"))
     }
     count := kc_tc_type(union_type, 19)
     covered: list[bool]
@@ -402,7 +402,7 @@ fun kc_check_union_switch(statement, union_type: int) {
             value := kc_sc_item(3, clause, item)
             if tc_expr_kind(value) == ExprKind.Nil {
                 if nil_seen {
-                    tc_error(value, "case nil уже есть")
+                    tc_error(value, (kc_english() ? "duplicate case nil" : "case nil уже есть"))
                 }
                 nil_seen = true
                 kc_sc_case_set(clause, 7, 1)
@@ -414,12 +414,12 @@ fun kc_check_union_switch(statement, union_type: int) {
                 types.push(type_node)
             }
             else {
-                tc_error(value, "case у union — его тип: case {tc_name(kc_tc_item(6, union_type, 0))}:")
+                tc_error(value, (kc_english() ? "use a member type in a union case, as in case {tc_name(kc_tc_item(6, union_type, 0))}:" : "case у union — его тип: case {tc_name(kc_tc_item(6, union_type, 0))}:"))
             }
         }
         if kc_sc_count(1, clause) == 0 {
             if has_default {
-                sc_error(1, clause, "default уже есть")
+                sc_error(1, clause, (kc_english() ? "duplicate default branch" : "default уже есть"))
             }
             has_default = true
         }
@@ -427,17 +427,17 @@ fun kc_check_union_switch(statement, union_type: int) {
             case_type := kc_typecheck_resolve_type(type_node)
             variant := tc_union_case(union_type, case_type)
             if variant < 0 {
-                sc_error(2, type_node, "в {tc_name(union_type)} нет {tc_name(case_type)}")
+                sc_error(2, type_node, (kc_english() ? "{tc_name(union_type)} has no variant {tc_name(case_type)}" : "в {tc_name(union_type)} нет {tc_name(case_type)}"))
                 continue
             }
             if covered[variant] {
-                sc_error(2, type_node, "case {tc_name(case_type)} уже есть")
+                sc_error(2, type_node, (kc_english() ? "duplicate case {tc_name(case_type)}" : "case {tc_name(case_type)} уже есть"))
             }
             covered[variant] = true
             kc_sc_case_variant(clause, variant)
         }
         if kc_sc_case(clause, 7) != 0 && kc_sc_case(clause, 8) > 0 {
-            sc_error(1, clause, "case nil — отдельно от типов")
+            sc_error(1, clause, (kc_english() ? "put case nil in a separate branch" : "case nil — отдельно от типов"))
         }
         kc_move_restore(before)
         sc_set_context(2, 0)
@@ -485,7 +485,7 @@ fun kc_check_union_switch(statement, union_type: int) {
             }
         }
         if missing_count > 0 && kc_sc_statement(statement, 26) == 0 {
-            sc_error(0, statement, "switch по {tc_name(union_type)}: нет case {missing} (или default; не все нарочно — part switch)")
+            sc_error(0, statement, (kc_english() ? "switch over {tc_name(union_type)} is missing case {missing}. Add it, use default or opt into part switch" : "switch по {tc_name(union_type)}: нет case {missing} (или default; не все нарочно — part switch)"))
         }
         if kc_sc_statement(statement, 24) != 0 && missing_count == 0 {
             kc_sc_statement_set(statement, 25, 1)

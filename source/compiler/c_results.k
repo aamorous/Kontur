@@ -77,7 +77,7 @@ fun cg_get_view(e: int, call: &string) -> string {
             return "({name} = {call}, ({cp_type(t)}){{k_String_view({name}.value), {name}.ok}})"
         }
         if kc_tc_type(t, 12) != 0 && tc_auto_copy(t) {
-            cg_log(e, "get возвращает независимое значение; контейнер сохраняет свой элемент")
+            cg_log(e, (kc_english() ? "get returns an independent value while the container retains its element" : "get возвращает независимое значение; контейнер сохраняет свой элемент"))
             return cp_clone(t, call)
         }
     }

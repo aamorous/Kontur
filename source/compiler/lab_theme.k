@@ -23,7 +23,7 @@ when build.os != "web" {
                 }
             }
         }
-        cli_fatal("kontur self lab: в docs/template.html не нашлось CSS-правила {selector}")
+        cli_fatal((kc_english() ? "kontur self lab: CSS selector {selector} not found in docs/template.html" : "kontur self lab: в docs/template.html не нашлось CSS-правила {selector}"))
         return css[..0]
     }
 
@@ -32,7 +32,7 @@ when build.os != "web" {
         first := tag < 0 ? -1 : text_find(template, ">", tag)
         end := first < 0 ? -1 : text_find(template, "</style>", first)
         if first < 0 || end <= first {
-            cli_fatal("kontur self lab: в docs/template.html не нашлось темы")
+            cli_fatal((kc_english() ? "kontur self lab: theme not found in docs/template.html" : "kontur self lab: в docs/template.html не нашлось темы"))
         }
         css := &template[first + 1..end]
         out: string
@@ -54,11 +54,11 @@ when build.os != "web" {
         if start < 0 || finish < start + first.len ||
         text_find(template, &first, start + first.len) >= 0 ||
         text_find(template, &last, finish + last.len) >= 0 {
-            cli_fatal("kontur self lab: в docs/template.html ожидается по одному маркеру kontur:highlight и kontur:end-highlight")
+            cli_fatal((kc_english() ? "kontur self lab: docs/template.html must contain one kontur:highlight and one kontur:end-highlight marker" : "kontur self lab: в docs/template.html ожидается по одному маркеру kontur:highlight и kontur:end-highlight"))
         }
         code := &template[start + first.len..finish]
         if text_find(code, "function hl(", 0) < 0 {
-            cli_fatal("kontur self lab: внутри секции подсветки не нашлось hl()")
+            cli_fatal((kc_english() ? "kontur self lab: missing hl() in highlighting section" : "kontur self lab: внутри секции подсветки не нашлось hl()"))
         }
         out: string
         out.push("// made by kontur self lab from lang/docs/template.html: not to be edited\n(function () {{\n")
@@ -69,7 +69,7 @@ when build.os != "web" {
 
     fun lab_save(out: int, name, data: &string) {
         if !cli_save(package_child(out, name), data) {
-            cli_fatal("kontur self lab: не записать {name}")
+            cli_fatal((kc_english() ? "kontur self lab: cannot write {name}" : "kontur self lab: не записать {name}"))
         }
     }
 
@@ -88,11 +88,11 @@ when build.os != "web" {
         studio := package_child(lab_directory(root), "scripts/studio.k")
         if kc_path_kind(studio) == 1 {
             docs := kc_path_full(development_path(root, "docs/index.html"))
-            host_run("Kontur Lab: справка", {tr_text(kc_sh_fs(6, 0, 0)), "run", tr_text(studio), "--",
+            host_run((kc_english() ? "Kontur Lab help" : "Kontur Lab: справка"), {tr_text(kc_sh_fs(6, 0, 0)), "run", tr_text(studio), "--",
                 tr_text(kc_path_full(out)), tr_text(docs)})
         }
         lab_save(out, "theme.css", &theme)
         lab_save(out, "hl.js", &highlight)
-        cli_write("assets: примеров {catalog.examples.len}, разделов {catalog.topics.len}, тестов {cases.len}\n")
+        cli_write((kc_english() ? "assets: {catalog.examples.len} examples, {catalog.topics.len} sections, {cases.len} tests\n" : "assets: примеров {catalog.examples.len}, разделов {catalog.topics.len}, тестов {cases.len}\n"))
     }
 }

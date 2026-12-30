@@ -362,7 +362,7 @@ function collect() {
 
 // Flush small writes together so a print loop cannot fill the WebView event queue.
 // A stream can split one UTF-8 character across consecutive WASI writes.
-function consoleStreams(say) {
+function consoleStreams(say, lang) {
     const limit = 524288;
     let size = 0, sent = 0, truncated = false;
     function stream(kind) {
@@ -388,7 +388,7 @@ function consoleStreams(say) {
                     truncated = true;
                     stdout.close();
                     stderr.close();
-                    say("err", { text: "\n[Вывод обрезан]\n" });
+                    say("err", { text: lang === "ru" ? "\n[Вывод обрезан]\n" : "\n[Output truncated]\n" });
                 }
             },
             close() { put(decoder.decode()); flush(); },
@@ -400,7 +400,7 @@ function consoleStreams(say) {
 
 // Run each frame on the same instance. Return to the worker event loop
 // between calls so input can use postMessage on ordinary static hosting.
-function runInteractive(module, id, say) {
+function runInteractive(module, id, say, lang) {
     let out, err;
     const program = instantiate(module, ["пример"], {}, (data) => out.write(data), (data) => err.write(data));
 
@@ -409,7 +409,7 @@ function runInteractive(module, id, say) {
         [out, err] = consoleStreams((kind, record) => {
             if (kind === "out") text += record.text;
             else stderr += record.text;
-        });
+        }, lang);
         try {
             code = action();
             program.fflush(0);
@@ -441,7 +441,7 @@ function runInteractive(module, id, say) {
     });
 }
 
-async function runProject(project, say) {
+async function runProject(project, say, lang) {
     const root = "/work/editor-project";
     const build = "/work/editor-build";
     const output = build + "/program.wasm";
@@ -493,7 +493,7 @@ async function runProject(project, say) {
                 const code = run(
                     kontur,
                     ["kontur", "c", count > 1 ? folder : entry, "--os", "web", "--debug"],
-                    { KONTUR_STACKFUL: "1" },
+                    { KONTUR_STACKFUL: "1", KONTUR_LANG: lang },
                     compilerOut,
                     compilerErr,
                     root,
@@ -521,7 +521,7 @@ async function runProject(project, say) {
         }
         const program = await WebAssembly.compile(files.get(output));
         say("built");
-        const [stdout, stderr] = consoleStreams(say);
+        const [stdout, stderr] = consoleStreams(say, lang);
         const argv = [project.entry, ...project.arguments];
         if (project.language === "javascript") argv.unshift("qjs");
         if (project.language === "python") argv.unshift("python");
@@ -551,10 +551,10 @@ async function expandArchive(m) {
     const xz = instance.exports;
     const input = xz.malloc(m.packed.length);
     const output = xz.malloc(m.size);
-    if (!input || !output) throw new Error("Недостаточно памяти для Kontur Web");
+    if (!input || !output) throw new Error(m.lang === "ru" ? "Недостаточно памяти для Kontur Web" : "Not enough memory for Kontur Web");
     new Uint8Array(xz.memory.buffer, input, m.packed.length).set(m.packed);
     if (xz.kontur_xz_decode_exact(input, m.packed.length, output, m.size))
-        throw new Error("Повреждён архив Kontur Web");
+        throw new Error(m.lang === "ru" ? "Повреждён архив Kontur Web" : "Invalid Kontur Web archive");
     const bytes = new Uint8Array(xz.memory.buffer, output, m.size);
     let at = 0;
     m.files = Object.create(null);
@@ -565,11 +565,12 @@ async function expandArchive(m) {
         else if (path === "cc.wasm") m.cc = part;
         else m.files[path] = part;
     }
-    if (at !== m.size || !m.kontur || !m.cc) throw new Error("Неполный архив Kontur Web");
+    if (at !== m.size || !m.kontur || !m.cc) throw new Error(m.lang === "ru" ? "Неполный архив Kontur Web" : "Incomplete Kontur Web archive");
 }
 
 self.onmessage = async (ev) => {
     const m = ev.data;
+    const lang = m.lang === "ru" ? "ru" : "en";
     if (m.key !== undefined) {
         if (interactive?.id === m.id && Number.isInteger(m.key) && m.key >= 32 && m.key <= 126)
             interactive.key(m.key);
@@ -603,7 +604,7 @@ self.onmessage = async (ev) => {
             files.set("/work/пример.k", enc.encode(m.code));
             const o = collect(),
                 e = collect();
-            const code = run(kontur, ["kontur"].concat(m.tool), {}, o, e);
+            const code = run(kontur, ["kontur"].concat(m.tool), { KONTUR_LANG: lang }, o, e);
             self.postMessage({
                 id: m.id,
                 kind: "tool",
@@ -632,7 +633,7 @@ self.onmessage = async (ev) => {
         );
     try {
         if (m.project) {
-            await runProject(m.project, say);
+            await runProject(m.project, say, lang);
             return;
         }
         for (const p of ["/work/пример.k", "/work/x.c", "/work/x.wasm"]) files.delete(p);
@@ -645,7 +646,7 @@ self.onmessage = async (ev) => {
         const code1 = run(
             kontur,
             ["kontur", "c", "/work/пример.k", "--os", "web", "--debug"],
-            { KONTUR_STACKFUL: "1" },
+            { KONTUR_STACKFUL: "1", KONTUR_LANG: lang },
             c,
             ce,
         );
@@ -656,7 +657,7 @@ self.onmessage = async (ev) => {
         // functions in the user's source cannot change the linker flags.
         const callback = /^K_EXPORT [^\n]*\bkontur_on_key\([^\n]*\);$/m.exec(dec.decode(generated));
         if (callback && !/^K_EXPORT bool kontur_on_key\(i32 \w+\);$/.test(callback[0]))
-            return say("error", { text: "Для ввода объявите export fun kontur_on_key(key: i32) -> bool" });
+            return say("error", { text: (lang === "ru" ? "Для ввода объявите " : "To accept input, declare ") + "export fun kontur_on_key(key: i32) -> bool" });
         const exports = callback
             ? ["-ekontur_on_key", "-e_start0", "-e__main_void", "-efflush", "-eexit"]
             : [];
@@ -676,11 +677,11 @@ self.onmessage = async (ev) => {
         const prog = await WebAssembly.compile(files.get("/work/x.wasm"));
         say("built");
         if (callback) {
-            runInteractive(prog, m.id, say);
+            runInteractive(prog, m.id, say, lang);
             return;
         }
         // 3. run it: what it prints, as it prints
-        const [out, err] = consoleStreams(say);
+        const [out, err] = consoleStreams(say, lang);
         let code3;
         try {
             code3 = run(prog, ["пример"], {}, out.write, err.write);

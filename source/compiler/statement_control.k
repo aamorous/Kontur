@@ -164,7 +164,7 @@ fun sc_expression_statement(statement: int) {
     if callee != 0 && tc_expr_kind(callee) == ExprKind.Ident && tc_text(1, callee).len == 0 {
         name := tc_text(0, callee)
         if (name == "ok" || name == "fail") && tc_lookup_ident(callee) == 0 {
-            tc_error(callee, "{name} создаёт значение T or E: используйте «return {name} …» для выхода или сохраните результат в переменную с типом")
+            tc_error(callee, (kc_english() ? "{name} constructs a T or E value. Use 'return {name} …' to exit or assign it to a typed variable" : "{name} создаёт значение T or E: используйте «return {name} …» для выхода или сохраните результат в переменную с типом"))
             return
         }
     }
@@ -175,19 +175,19 @@ fun sc_expression_statement(statement: int) {
     kind := tc_expr_kind(expression)
     if kind != ExprKind.Call && kind != ExprKind.Switch && kind != ExprKind.Conditional && kind != ExprKind.Catch &&
     kind != ExprKind.Group && !(kind == ExprKind.Fallback && type_id == builtins.void_id) {
-        tc_error(expression, "значение вычислено и не использовано")
+        tc_error(expression, (kc_english() ? "unused expression value" : "значение вычислено и не использовано"))
     }
     procedure := kc_tc_expr(expression, 7)
     if tc_kind(type_id) == TcTypeKind.Future && kind == ExprKind.Call && procedure != 0 {
         name := tc_text(6, procedure)
-        tc_error(expression, "результат {name} ({tc_name(kc_tc_type(type_id, 1))}) пропал бы: h := task {name}(...), потом h.wait()")
+        tc_error(expression, (kc_english() ? "the result of {name} ({tc_name(kc_tc_type(type_id, 1))}) would be lost. Use h := task {name}(...) and call h.wait()" : "результат {name} ({tc_name(kc_tc_type(type_id, 1))}) пропал бы: h := task {name}(...), потом h.wait()"))
     }
     if sc_has_error(type_id) && kind == ExprKind.Group {
-        tc_error(expression, "у задач group есть ошибки, а здесь их никто не смотрит: group {{ ... }}?, или err := group {{ ... }}")
+        tc_error(expression, (kc_english() ? "handle the errors from this group with group {{ ... }}? or err := group {{ ... }}" : "у задач group есть ошибки, а здесь их никто не смотрит: group {{ ... }}?, или err := group {{ ... }}"))
     } else if sc_has_error(type_id) {
-        tc_error(expression, "результат проигнорирован: используйте switch с ok/fail, or, передайте значение или явно отбросьте через _ = ...")
+        tc_error(expression, (kc_english() ? "unhandled result. Match ok/fail with switch, use or, pass the value on, or explicitly discard it with _ = ..." : "результат проигнорирован: используйте switch с ok/fail, or, передайте значение или явно отбросьте через _ = ..."))
     } else if (kind == ExprKind.Conditional || kind == ExprKind.Switch) && type_id != builtins.void_id {
-        tc_error(expression, "результат ({tc_name(type_id)}) не взят: x := ..., или _ = ... — выбросить нарочно")
+        tc_error(expression, (kc_english() ? "unused result ({tc_name(type_id)}). Bind it with x := ... or explicitly discard it with _ = ..." : "результат ({tc_name(type_id)}) не взят: x := ..., или _ = ... — выбросить нарочно"))
     } else if valid && kind == ExprKind.Call && type_id != builtins.void_id && tc_kind(type_id) != TcTypeKind.Future &&
     tc_call_kind(expression) != CallKind.Panic &&
     !(procedure != 0 && (kc_tc_proc(procedure, 5) != 0 || ts_has_attr(procedure, "discardable"))) && !sc_builtin_told(expression) {
@@ -197,22 +197,22 @@ fun sc_expression_statement(statement: int) {
         if receiver != 0 && procedure != 0 && tc_context(25) != 0 && kc_tc_proc(procedure, 4) == tc_context(25) && (name == "where" || name == "map") {
             hint: string
             if name == "where" {
-                hint = " Для фильтрации на месте есть retain(...)."
+                hint = (kc_english() ? " Use retain(...) to filter in place." : " Для фильтрации на месте есть retain(...).").clone()
             }
             else if kc_tc_expr(receiver, 2) == type_id {
                 previous := kc_tc_expr(receiver, 7)
                 filtered := tc_expr_kind(receiver) == ExprKind.Call && previous != 0 && kc_tc_proc(previous, 4) == tc_context(25) && tc_text(6, previous) == "where"
                 if filtered {
-                    hint = " Для изменения исходного списка есть retain(...).each(...)."
+                    hint = (kc_english() ? " Use retain(...).each(...) to modify the original list." : " Для изменения исходного списка есть retain(...).each(...).").clone()
                 }
                 else {
-                    hint = " Для изменения элементов на месте есть each(...)."
+                    hint = (kc_english() ? " Use each(...) to modify items in place." : " Для изменения элементов на месте есть each(...).").clone()
                 }
             }
-            tc_error(expression, "{name} создаёт новый список. Сохраните результат через x := {tc_expr_name(expression)}.{hint}")
+            tc_error(expression, (kc_english() ? "{name} creates a new list. Store the result with x := {tc_expr_name(expression)}.{hint}" : "{name} создаёт новый список. Сохраните результат через x := {tc_expr_name(expression)}.{hint}"))
         } else {
             name := tc_expr_name(expression)
-            tc_error(expression, "результат {name} ({tc_name(type_id)}) не взят: x := {name}, или _ = {name} — выбросить нарочно")
+            tc_error(expression, (kc_english() ? "unused result of {name} ({tc_name(type_id)}). Use x := {name} or explicitly discard it with _ = {name}" : "результат {name} ({tc_name(type_id)}) не взят: x := {name}, или _ = {name} — выбросить нарочно"))
         }
     }
     if kind == ExprKind.Call && tc_call_kind(expression) == CallKind.Panic {
@@ -238,7 +238,7 @@ fun sc_if_statement(statement: int) {
         checked := kc_typecheck_expr(expression, 0)
         call := tc_call_kind(expression)
         if !is_get || (call != CallKind.PoolGet && call != CallKind.MapGet && call != CallKind.ListGet && call != CallKind.UnionGet) {
-            tc_error(expression, "if {name} := *... — только с get: if {name} := *xs.get(i), m.get(k) или p.get(h) {{ ... }}")
+            tc_error(expression, (kc_english() ? "if {name} := *... requires get, as in if {name} := *xs.get(i), m.get(k) or p.get(h) {{ ... }}" : "if {name} := *... — только с get: if {name} := *xs.get(i), m.get(k) или p.get(h) {{ ... }}"))
             bind_type = tc_kind(checked) == TcTypeKind.Option ? kc_tc_type(checked, 1) : checked
         } else {
             bind_type = kc_tc_type(checked, 1)
@@ -248,7 +248,7 @@ fun sc_if_statement(statement: int) {
         checked := kc_typecheck_expr(expression, 0)
         kc_use_value(expression, true)
         if tc_kind(checked) != TcTypeKind.Option {
-            tc_error(expression, "if {name} := ... — для T? (значение или ничего), а здесь {tc_name(checked)}")
+            tc_error(expression, (kc_english() ? "if {name} := ... expects an optional T?, got {tc_name(checked)}" : "if {name} := ... — для T? (значение или ничего), а здесь {tc_name(checked)}"))
             bind_type = checked
         } else {
             bind_type = kc_tc_type(checked, 1)
@@ -257,7 +257,7 @@ fun sc_if_statement(statement: int) {
         checked := kc_typecheck_expr(expression, builtins.bool_id)
         kc_use_value(expression, false)
         if checked != builtins.bool_id {
-            tc_error(expression, "условие должно быть bool, а здесь {tc_name(checked)}")
+            tc_error(expression, (kc_english() ? "condition must be bool, got {tc_name(checked)}" : "условие должно быть bool, а здесь {tc_name(checked)}"))
         }
         kc_sc_statement_set(statement, 11, ce_bool(expression))
     }
@@ -345,7 +345,7 @@ fun sc_loop_exit(statement: int) {
     name := breaking ? "break" : "continue"
     count := tc_context(8)
     if count == 0 {
-        sc_error(0, statement, "{name} вне цикла")
+        sc_error(0, statement, (kc_english() ? "{name} outside a loop" : "{name} вне цикла"))
         return
     }
     target := count - 1
@@ -359,7 +359,7 @@ fun sc_loop_exit(statement: int) {
             target -= 1
         }
         if target < 0 {
-            sc_error(0, statement, "цикла с меткой {label} снаружи нет: метка — перед for ({label}: for ...)")
+            sc_error(0, statement, (kc_english() ? "no enclosing loop named {label}. Put the label before for, as in {label}: for ..." : "цикла с меткой {label} снаружи нет: метка — перед for ({label}: for ...)"))
             return
         }
         loop_statement := kc_sc_loop_value(kc_sc_loop(target), 0)
@@ -371,16 +371,16 @@ fun sc_loop_exit(statement: int) {
         kc_sc_statement_set(loop_statement, breaking ? 16 : 17, 1)
     }
     if sc_context(1) != 0 && sc_context(7) != 0 && target < sc_context(22) {
-        sc_error(0, statement, "из defer нельзя break или continue внешнего цикла")
+        sc_error(0, statement, (kc_english() ? "defer cannot break or continue an outer loop" : "из defer нельзя break или continue внешнего цикла"))
         return
     }
     loop := kc_sc_loop(target)
     kc_run_deferred_ownership(kc_sc_loop_value(loop, 1))
     if tc_context(6) != 0 && target + 1 <= sc_context(20) {
-        sc_error(0, statement, "{name} из group нельзя: group сначала дожидается своих задач")
+        sc_error(0, statement, (kc_english() ? "cannot use {name} to leave a group before its tasks finish" : "{name} из group нельзя: group сначала дожидается своих задач"))
     }
     if tc_context(2) != 0 && target + 1 <= sc_context(21) && (breaking || target + 1 < sc_context(21)) {
-        sc_error(0, statement, "{name} из parallel for нельзя: круги идут на разных ядрах сразу (continue — можно)")
+        sc_error(0, statement, (kc_english() ? "{name} cannot exit parallel for because its iterations run concurrently. Use continue to skip an iteration" : "{name} из parallel for нельзя: круги идут на разных ядрах сразу (continue — можно)"))
     }
     kc_sc_loop_snapshot(loop, kc_move_snapshot(), breaking)
     sc_set_context(2, 1)
@@ -392,14 +392,14 @@ fun sc_defer_statement(statement: int) {
     on_error := kc_sc_statement(statement, 10) != 0
     if kind == StmtKind.Return || kind == StmtKind.Break || kind == StmtKind.Continue || kind == StmtKind.Defer {
         name := on_error ? "errdefer" : "defer"
-        sc_error(0, statement, "в {name} нельзя return, break, continue, defer")
+        sc_error(0, statement, (kc_english() ? "return, break, continue and defer are not allowed in {name}" : "в {name} нельзя return, break, continue, defer"))
     }
     if on_error {
         procedure := tc_context(3)
         result := procedure != 0 ? kc_tc_proc(procedure, 1) : 0
         if sc_result_error(result) == 0 {
-            name := procedure != 0 ? tc_text(6, procedure) : "процедура"
-            sc_error(0, statement, "errdefer — для выхода с ошибкой из T or E, а {name} такой результат не возвращает; всегда — defer")
+            name := procedure != 0 ? tc_text(6, procedure) : (kc_english() ? "function" : "процедура")
+            sc_error(0, statement, (kc_english() ? "errdefer runs on an error return from T or E, but {name} has no error result. Use defer to run on every exit" : "errdefer — для выхода с ошибкой из T or E, а {name} такой результат не возвращает; всегда — defer"))
         }
     }
     before := kc_move_snapshot()
@@ -530,16 +530,16 @@ fun sc_range_value(statement, bounds: int, keyed, mutable: bool) -> int {
         b = common
     }
     if !tc_integer(a) || a != b {
-        tc_error(bounds, "диапазон — целые числа одного типа ({tc_name(a)} .. {tc_name(b)})")
+        tc_error(bounds, (kc_english() ? "range bounds must be integers of the same type ({tc_name(a)} .. {tc_name(b)})" : "диапазон — целые числа одного типа ({tc_name(a)} .. {tc_name(b)})"))
     }
     kc_use_value(first, false)
     kc_use_value(last, false)
     kc_tc_expr_set(bounds, 2, a)
     if keyed {
-        sc_error(0, statement, "у диапазона одно имя: for i in a..b")
+        sc_error(0, statement, (kc_english() ? "use one name for a range, as in for i in a..b" : "у диапазона одно имя: for i in a..b"))
     }
     if mutable {
-        sc_error(0, statement, "for i in *xs — только для списков")
+        sc_error(0, statement, (kc_english() ? "for i in *xs requires a list" : "for i in *xs — только для списков"))
     }
     return a
 }
@@ -560,7 +560,7 @@ fun sc_iteration_source(statement, iterator: int) -> int {
                 kc_sc_iteration_flags(statement, enumeration, false, false)
                 kc_tc_expr_set(iterator, 2, enumeration)
                 if keyed || mutable {
-                    sc_error(0, statement, "по перечислению: for e in {tc_name(enumeration)}")
+                    sc_error(0, statement, (kc_english() ? "iterate over an enum with for e in {tc_name(enumeration)}" : "по перечислению: for e in {tc_name(enumeration)}"))
                 }
                 return enumeration
             }
@@ -582,13 +582,13 @@ fun sc_iteration_source(statement, iterator: int) -> int {
         consume_list := tc_kind(type_id) == TcTypeKind.List && kc_tc_type(type_id, 17) == 0 && kc_sc_iteration_info(statement, 10) == 0
         if consume_list {
             if kc_sc_iteration_info(statement, 5) != 0 || kc_tc_type(type_id, 18) != 0 {
-                sc_error(0, statement, "для parallel и soa укажите режим обхода: in &items или in *items")
+                sc_error(0, statement, (kc_english() ? "parallel and soa iteration require in &items or in *items" : "для parallel и soa укажите режим обхода: in &items или in *items"))
             }
             kc_sc_consume_list(statement)
         }
         kc_use_value(iterator, consume_list)
         if consume_list && kind == ExprKind.Ident && kc_tc_expr(iterator, 8) != 0 {
-            kc_ca_moved_reason(iterator, tc_native_text("для чтения используйте for item in &{tc_text(0, iterator)}|в цикле for (строка {kc_ca_metadata(iterator, 11, 0)})"))
+            kc_ca_moved_reason(iterator, tc_native_text((kc_english() ? "for read access use for item in &{tc_text(0, iterator)}|in the for loop (line {kc_ca_metadata(iterator, 11, 0)})" : "для чтения используйте for item in &{tc_text(0, iterator)}|в цикле for (строка {kc_ca_metadata(iterator, 11, 0)})")))
         }
     }
     subject := tc_kind(type_id)
@@ -596,19 +596,19 @@ fun sc_iteration_source(statement, iterator: int) -> int {
     if subject == TcTypeKind.Channel {
         kc_tc_scope(false)
         if keyed || mutable {
-            sc_error(0, statement, "по каналу — одно имя: for v in ch (v — своё, из канала)")
+            sc_error(0, statement, (kc_english() ? "use a single name for a channel, as in for v in ch. The loop owns v" : "по каналу — одно имя: for v in ch (v — своё, из канала)"))
         }
         return -1
     }
     if subject == TcTypeKind.Set {
         if mutable {
-            sc_error(0, statement, "по set — for x in s (менять — s += / s -=)")
+            sc_error(0, statement, (kc_english() ? "iterate over a set with for x in s. Modify it with s += or s -=" : "по set — for x in s (менять — s += / s -=)"))
         }
         return element
     }
     if subject == TcTypeKind.String || subject == TcTypeKind.Str {
         if mutable {
-            sc_error(0, statement, "по строке — for c in s (менять строку на месте нельзя: соберите новую)")
+            sc_error(0, statement, (kc_english() ? "iterate over a string with for c in s. Build a new string to change it" : "по строке — for c in s (менять строку на месте нельзя: соберите новую)"))
         }
         kc_sc_iteration_flags(statement, 0, true, false)
         return builtins.rune_id
@@ -616,23 +616,23 @@ fun sc_iteration_source(statement, iterator: int) -> int {
     if tc_expr_kind(iterator) == ExprKind.Call && subject == TcTypeKind.Option {
         kc_sc_iteration_flags(statement, 0, false, true)
         if mutable {
-            sc_error(0, statement, "по вызову — for x in it.next(): x — своё значение круга")
+            sc_error(0, statement, (kc_english() ? "use for x in it.next() to own the return value of each iteration" : "по вызову — for x in it.next(): x — своё значение круга"))
         }
         call := tc_call_kind(iterator)
         if call == CallKind.PoolGet || call == CallKind.MapGet || call == CallKind.ListGet {
             source := expression_source_text(iterator)
             name := tc_text(11, kc_sc_iteration_info(statement, 1))
-            tc_error(iterator, "for по {source}: get ничего не меняет — каждый круг то же значение, цикл не кончился бы; одно значение — if {name} := {source} {{ ... }}")
+            tc_error(iterator, (kc_english() ? "for over {source} would never finish because get returns the same value each time. Use if {name} := {source} {{ ... }} for one lookup" : "for по {source}: get ничего не меняет — каждый круг то же значение, цикл не кончился бы; одно значение — if {name} := {source} {{ ... }}"))
         }
         return element
     }
     if sc_iterator_has_next(type_id) {
         name := tc_place(iterator) ? tc_expr_name(iterator) : "it"
-        tc_error(iterator, "{tc_name(type_id)} — итератор: обход вызовом, он делается каждый круг — for x in {name}.next()")
+        tc_error(iterator, (kc_english() ? "{tc_name(type_id)} is an iterator. Call it on each iteration with for x in {name}.next()" : "{tc_name(type_id)} — итератор: обход вызовом, он делается каждый круг — for x in {name}.next()"))
         return builtins.int_id
     }
     if subject != TcTypeKind.List && subject != TcTypeKind.Array && subject != TcTypeKind.Map && subject != TcTypeKind.Pool {
-        tc_error(iterator, "обходить можно список, массив, map, pool, set, строку, диапазон a..b, перечисление или вызов, дающий T? (for x in it.next() — каждый круг, до none); здесь {tc_name(type_id)}")
+        tc_error(iterator, (kc_english() ? "expected a list, array, map, pool, set, string, range, enum or call returning T? (for x in it.next() until none), got {tc_name(type_id)}" : "обходить можно список, массив, map, pool, set, строку, диапазон a..b, перечисление или вызов, дающий T? (for x in it.next() — каждый круг, до none); здесь {tc_name(type_id)}"))
         return builtins.int_id
     }
     return element
@@ -642,27 +642,27 @@ fun sc_iteration_key(statement, iterator, type_id: int, calls, strings: bool) ->
     kind := tc_kind(type_id)
     if kc_sc_iteration_info(statement, 0) == 0 {
         if kind == TcTypeKind.Map {
-            sc_error(0, statement, "по map — ключ и значение: for k, v in m")
+            sc_error(0, statement, (kc_english() ? "iterate over keys and values with for k, v in m" : "по map — ключ и значение: for k, v in m"))
         }
         return 0
     }
-    name: string = "номер"
-    description: string = "номер элемента: 0, 1, 2 …"
+    name: string = (kc_english() ? "index" : "номер")
+    description: string = (kc_english() ? "zero-based element index" : "номер элемента: 0, 1, 2 …")
     key_type := builtins.int_id
     if kind == TcTypeKind.Map {
         key_type = kc_typecheck_map_key_argument(type_id)
-        name = "ключ"
-        description = "ключ элемента map"
+        name = (kc_english() ? "key" : "ключ").clone()
+        description = (kc_english() ? "key of the map entry" : "ключ элемента map").clone()
     } else if kind == TcTypeKind.Pool {
         key_type = ti_type(TcTypeKind.Handle, kc_tc_type(type_id, 1))
         name = "handle"
-        description = "handle элемента pool — по нему его находят"
+        description = (kc_english() ? "handle used to look up the pool element" : "handle элемента pool — по нему его находят").clone()
     } else if strings {
-        name = "байт"
-        description = "байт, где буква начинается в строке (не номер буквы)"
+        name = (kc_english() ? "byte" : "байт").clone()
+        description = (kc_english() ? "byte offset of the character in the string" : "байт, где буква начинается в строке (не номер буквы)").clone()
     } else if calls {
-        name = "круг"
-        description = "номер круга: 0, 1, 2 … — сколько раз вызов уже дал значение"
+        name = (kc_english() ? "iteration" : "круг").clone()
+        description = (kc_english() ? "zero-based count of previous calls that returned a value" : "номер круга: 0, 1, 2 … — сколько раз вызов уже дал значение").clone()
     } else if kind == TcTypeKind.Array && kc_tc_type(type_id, 9) != 0 {
         key_type = kc_tc_type(type_id, 9)
     }
@@ -700,8 +700,8 @@ fun sc_iteration_value(statement, iterator, type_id, element: int, calls, borrow
     if sc_notes_active() && name != "_" && tc_kind(kc_tc_expr(iterator, 2)) == TcTypeKind.List {
         consumes := kc_sc_iteration_info(statement, 11) != 0
         prefix := consumes ? "" : mutable ? "*" : "&"
-        description := consumes ? "Цикл забирает список. Для чтения используйте in &items" :
-        mutable ? "Изменения записываются в элемент списка" : "Чтение элемента без передачи владения"
+        description := consumes ? (kc_english() ? "The loop takes ownership of the list. Use in &items for read access" : "Цикл забирает список. Для чтения используйте in &items") :
+        mutable ? (kc_english() ? "Changes are written back to the list element" : "Изменения записываются в элемент списка") : (kc_english() ? "Read the element without moving it" : "Чтение элемента без передачи владения")
         kc_sc_iteration_hint(statement, tc_native_text(": {prefix}{tc_text(3, element)}"), tc_native_text(&description), false)
     }
     soa := kc_tc_type(type_id, 18) != 0
@@ -711,7 +711,7 @@ fun sc_iteration_value(statement, iterator, type_id, element: int, calls, borrow
     kc_sc_symbol_set(value, 4, reference ? 1 : 0)
     kind := tc_kind(type_id)
     if reference && kind == TcTypeKind.Array && tc_unaligned(iterator) {
-        tc_error(iterator, "обход по ссылке на невыровненный массив @packed небезопасен: скопируйте массив в выровненную переменную")
+        tc_error(iterator, (kc_english() ? "borrowing an unaligned @packed array during iteration is unsafe. Copy it to an aligned variable" : "обход по ссылке на невыровненный массив @packed небезопасен: скопируйте массив в выровненную переменную"))
     }
     kc_sc_symbol_set(value, 8, kind == TcTypeKind.List && soa ? 1 : 0)
     if !calls {
@@ -720,7 +720,7 @@ fun sc_iteration_value(statement, iterator, type_id, element: int, calls, borrow
     kc_sc_symbol_set(value, 3, sc_context(4) + 1)
     if name != "_" {
         if ti_lookup(&name) != 0 {
-            sc_error(0, statement, "{name} — имя типа")
+            sc_error(0, statement, (kc_english() ? "{name} is a type name" : "{name} — имя типа"))
         }
         kc_sc_iteration_bind(value, statement)
     }
@@ -770,12 +770,12 @@ fun sc_iteration_parallel(statement, iterator, type_id, index: int, range, enume
     message: string
     kind := tc_kind(type_id)
     if sc_context(6) != 0 {
-        message = "parallel for внутри parallel for: внутренний — обычный for (ядра уже заняты внешним)"
+        message = (kc_english() ? "nested parallel for: use a regular for in the inner loop. The outer loop already uses the cores" : "parallel for внутри parallel for: внутренний — обычный for (ядра уже заняты внешним)").clone()
     } else if enumeration || (type_id != 0 && kind != TcTypeKind.List && kind != TcTypeKind.Array && !range) {
-        message = "parallel for — по диапазону a..b, списку или массиву"
+        message = (kc_english() ? "parallel for requires a range a..b, a list or an array" : "parallel for — по диапазону a..b, списку или массиву").clone()
     } else if kc_tc_type(type_id, 18) != 0 {
         name := tc_expr_name(iterator)
-        message = "parallel for по soa list пока нет: parallel for i in 0..{name}.len {{ {name}[i].x ... }}"
+        message = (kc_english() ? "parallel for does not yet support soa lists. Use parallel for i in 0..{name}.len {{ {name}[i].x ... }}" : "parallel for по soa list пока нет: parallel for i in 0..{name}.len {{ {name}[i].x ... }}").clone()
     }
     if message.len != 0 {
         sc_error(0, statement, &message)
@@ -1036,8 +1036,8 @@ fun sc_iteration_body(statement, iterator, element: int) {
     if calls && sc_notes_active() && kc_tc_expr(iterator, 47) != 0 {
         call := expression_source_text(iterator)
         name := tr_text(kc_sc_iteration_info(statement, 1))
-        description := "{call} зовётся в начале каждого круга, пока не вернёт none; его значение — {name}"
-        kc_sc_iteration_call_hint(iterator, tc_native_text("↻ каждый круг"), tc_native_text(&description))
+        description := (kc_english() ? "{call} runs at the start of each iteration until it returns none. Its value is bound to {name}" : "{call} зовётся в начале каждого круга, пока не вернёт none; его значение — {name}")
+        kc_sc_iteration_call_hint(iterator, tc_native_text((kc_english() ? "↻ each iteration" : "↻ каждый круг")), tc_native_text(&description))
     }
     value := sc_iteration_value(statement, iterator, type_id, element, calls || consumes, borrowed)
     locked := borrowed && kc_lock_push(iterator, kc_sc_statement_position(statement), value, false)
@@ -1096,10 +1096,10 @@ fun sc_iteration_statement(statement: int) {
 fun sc_assembly_statement(statement: int) {
     sc_set_context(25, 1)
     if sc_context(19) == 0 {
-        sc_error(0, statement, "asm — только внутри unsafe {{ ... }}: компилятор тут не может проверить память")
+        sc_error(0, statement, (kc_english() ? "asm requires unsafe {{ ... }} because the compiler cannot verify memory safety here" : "asm — только внутри unsafe {{ ... }}: компилятор тут не может проверить память"))
     }
     if tc_text(14, 0) == "wasm32" || tc_text(13, 0) == "web" {
-        sc_error(0, statement, "asm требует нативную архитектуру: выберите arm64 или amd64 через when build.arch")
+        sc_error(0, statement, (kc_english() ? "asm requires a native target. Use when build.arch to select arm64 or amd64" : "asm требует нативную архитектуру: выберите arm64 или amd64 через when build.arch"))
     }
     outputs := kc_sc_statement(statement, 36)
     inputs := kc_sc_statement(statement, 37)
@@ -1111,7 +1111,7 @@ fun sc_assembly_statement(statement: int) {
         tc_set_context(0, 0)
         if !tc_integer(type_id) && tc_kind(type_id) != TcTypeKind.Pointer &&
         type_id != builtins.f32_id && type_id != builtins.f64_id {
-            tc_error(operand, "asm: «{tc_text(0, operand)}» имеет тип {tc_name(type_id)}; нужен целый тип, указатель, f32 или f64")
+            tc_error(operand, (kc_english() ? "asm: '{tc_text(0, operand)}' has type {tc_name(type_id)}. Expected an integer, pointer, f32 or f64" : "asm: «{tc_text(0, operand)}» имеет тип {tc_name(type_id)}; нужен целый тип, указатель, f32 или f64"))
         } else if output {
             kc_note_mutation(operand, kc_sc_position(3, statement))
         }
@@ -1131,7 +1131,7 @@ fun sc_lock_statement(statement: int) {
             kc_sc_lock_shared(mutex)
         }
     } else {
-        tc_error(expression, "lock — для mutex[T], а здесь {tc_name(mutex)}")
+        tc_error(expression, (kc_english() ? "lock requires mutex[T], got {tc_name(mutex)}" : "lock — для mutex[T], а здесь {tc_name(mutex)}"))
     }
     kc_tc_scope(true)
     if kc_sc_statement(statement, 29) != 0 {
@@ -1179,23 +1179,23 @@ fun sc_select_arm(clause, original: int) -> SelectArm? {
         kc_sc_case_set(clause, 9, call)
         callee = kc_tc_expr(call, 3)
         if kc_sc_case(clause, 4) != 0 {
-            sc_error(1, clause, "у after нет значения: case after(0.5):")
+            sc_error(1, clause, (kc_english() ? "after returns no value. Use case after(0.5):" : "у after нет значения: case after(0.5):"))
         }
     }
     if tc_expr_kind(call) != ExprKind.Call || tc_expr_kind(callee) != ExprKind.Field {
-        tc_error(call, "case в select — канал: x := ch.recv() или ch.send(v)")
+        tc_error(call, (kc_english() ? "select expects a channel operation such as x := ch.recv() or ch.send(v)" : "case в select — канал: x := ch.recv() или ch.send(v)"))
         return none
     }
     method := tc_text(0, callee)
     if method != "send" && method != "recv" {
-        tc_error(call, "case в select — канал: x := ch.recv() или ch.send(v)")
+        tc_error(call, (kc_english() ? "select expects a channel operation such as x := ch.recv() or ch.send(v)" : "case в select — канал: x := ch.recv() или ch.send(v)"))
         return none
     }
     receiver := kc_tc_expr(callee, 3)
     channel := kc_typecheck_expr(receiver, 0)
     kc_use_value(receiver, false)
     if tc_kind(channel) != TcTypeKind.Channel {
-        tc_error(receiver, "{tc_name(channel)} — не канал (chan[T])")
+        tc_error(receiver, (kc_english() ? "{tc_name(channel)} is not a channel (chan[T])" : "{tc_name(channel)} — не канал (chan[T])"))
         return none
     }
     kc_tc_expr_set(call, 2, channel)
@@ -1203,20 +1203,20 @@ fun sc_select_arm(clause, original: int) -> SelectArm? {
     count := kc_tc_expr(call, 12)
     if method == "send" {
         if count != 1 {
-            tc_error(call, ".send(v): одно значение")
+            tc_error(call, (kc_english() ? ".send(v) takes one value" : ".send(v): одно значение"))
             return none
         }
         arm.send = kc_tc_item(0, call, 0)
         _ = kc_typecheck_expr(arm.send, arm.payload)
         tc_expect_assignable(arm.send, arm.payload)
         if kc_tc_type(arm.payload, 12) != 0 && !tc_place(arm.send) {
-            tc_error(arm.send, "в select отправляют переменную (оно уйдёт, только если выбран этот case), а здесь временное значение: x := ...; case ch.send(x)")
+            tc_error(arm.send, (kc_english() ? "select sends a variable only if its case is chosen. Save the temporary to x before case ch.send(x)" : "в select отправляют переменную (оно уйдёт, только если выбран этот case), а здесь временное значение: x := ...; case ch.send(x)"))
         }
         if kc_sc_case(clause, 4) != 0 {
-            sc_error(1, clause, "у send нет значения: case ch.send(v):")
+            sc_error(1, clause, (kc_english() ? "send returns no value. Use case ch.send(v):" : "у send нет значения: case ch.send(v):"))
         }
     } else if count != 0 {
-        tc_error(call, ".recv() без аргументов")
+        tc_error(call, (kc_english() ? ".recv() takes no arguments" : ".recv() без аргументов"))
     }
     return arm
 }
@@ -1231,7 +1231,7 @@ fun sc_select_statement(statement: int) {
         call := kc_sc_case(clause, 9)
         if call == 0 {
             if has_default {
-                sc_error(1, clause, "default уже есть")
+                sc_error(1, clause, (kc_english() ? "duplicate default branch" : "default уже есть"))
             }
             has_default = true
         }
@@ -1260,9 +1260,9 @@ fun sc_select_statement(statement: int) {
         }
     }
     if count == 0 {
-        sc_error(0, statement, "select без case ждал бы вечно")
+        sc_error(0, statement, (kc_english() ? "select without cases would wait forever" : "select без case ждал бы вечно"))
     } else if !has_default {
-        tc_wait_at(kc_sc_statement_position(statement), "select без default")
+        tc_wait_at(kc_sc_statement_position(statement), (kc_english() ? "select without default" : "select без default"))
     }
     kc_move_restore(merged)
     sc_set_context(2, any_open ? 0 : 1)
@@ -1271,7 +1271,7 @@ fun sc_select_statement(statement: int) {
 fun kc_check_statement(statement: int) {
     kind := StmtKind(kc_sc_statement(statement, 0))
     if sc_context(1) != 0 && (kind == StmtKind.Return || kind == StmtKind.Defer) {
-        sc_error(0, statement, "в defer нельзя return или вложенный defer")
+        sc_error(0, statement, (kc_english() ? "defer cannot contain return or another defer" : "в defer нельзя return или вложенный defer"))
         return
     }
     saved := sc_context(0)
@@ -1301,7 +1301,7 @@ fun kc_check_statement(statement: int) {
             tc_set_context(4, tc_context(4) - 1)
             kc_use_value(expression, false)
             if type_id != builtins.bool_id {
-                tc_error(expression, "условие цикла должно быть bool, а здесь {tc_name(type_id)}")
+                tc_error(expression, (kc_english() ? "loop condition must be bool, got {tc_name(type_id)}" : "условие цикла должно быть bool, а здесь {tc_name(type_id)}"))
             }
         }
         kc_check_loop_body(statement, expression == 0)
@@ -1358,10 +1358,10 @@ enum ScReturnSyntax {
 
 fun kc_check_return(statement: int) {
     if tc_context(6) != 0 {
-        sc_error(0, statement, "return из group нельзя: group сначала дожидается своих задач (выйти — после group)")
+        sc_error(0, statement, (kc_english() ? "a group must wait for its tasks. Move return after the group" : "return из group нельзя: group сначала дожидается своих задач (выйти — после group)"))
     }
     if tc_context(2) != 0 {
-        sc_error(0, statement, "return из parallel for нельзя: круги идут на разных ядрах сразу")
+        sc_error(0, statement, (kc_english() ? "cannot return from parallel for because iterations run concurrently" : "return из parallel for нельзя: круги идут на разных ядрах сразу"))
     }
     procedure := tc_context(3)
     sc_set_context(2, 1)
@@ -1373,7 +1373,7 @@ fun kc_check_return(statement: int) {
         result := type_id == builtins.text_view ? builtins.string_id : type_id
         kc_tc_proc_set(procedure, 1, result)
         if kc_contains_view(result) {
-            tc_error(value, "лямбда не может вернуть заимствованный вид: верните копию")
+            tc_error(value, (kc_english() ? "a lambda cannot return a borrow. Return a copy" : "лямбда не может вернуть заимствованный вид: верните копию"))
         }
         kc_use_value_into(value, result)
         return
@@ -1384,24 +1384,24 @@ fun kc_check_return(statement: int) {
         if count == 1 {
             value := kc_sc_item(0, statement, 0)
             if kc_typecheck_expr(value, builtins.void_id) != builtins.void_id {
-                sc_error(0, statement, "{name} ничего не возвращает: здесь допустимо выражение типа void")
+                sc_error(0, statement, (kc_english() ? "{name} returns nothing. Only a void expression is allowed here" : "{name} ничего не возвращает: здесь допустимо выражение типа void"))
             }
             kc_use_value(value, false)
         } else if count > 1 {
-            sc_error(0, statement, "{name} ничего не возвращает")
+            sc_error(0, statement, (kc_english() ? "{name} returns nothing" : "{name} ничего не возвращает"))
         }
         return
     }
     if count == 0 {
         if wanted != builtins.error_id {
-            sc_error(0, statement, "{name} должна вернуть {tc_name(wanted)}")
+            sc_error(0, statement, (kc_english() ? "{name} must return {tc_name(wanted)}" : "{name} должна вернуть {tc_name(wanted)}"))
         }
         return
     }
     if tc_kind(wanted) == TcTypeKind.Tuple && count > 1 {
         fields := kc_sc_count(0, wanted)
         if count != fields {
-            sc_error(0, statement, "нужно {fields} значений, а здесь {count}")
+            sc_error(0, statement, (kc_english() ? "expected {fields} values, got {count}" : "нужно {fields} значений, а здесь {count}"))
             return
         }
         for index in 0..count {
@@ -1415,7 +1415,7 @@ fun kc_check_return(statement: int) {
         return
     }
     if count > 1 {
-        sc_error(0, statement, "{name} возвращает одно значение ({tc_name(wanted)})")
+        sc_error(0, statement, (kc_english() ? "{name} returns one value ({tc_name(wanted)})" : "{name} возвращает одно значение ({tc_name(wanted)})"))
         return
     }
     value := kc_sc_item(0, statement, 0)
@@ -1428,10 +1428,10 @@ fun kc_check_return(statement: int) {
                 kc_check_view_return(value, wanted, procedure)
                 return
             }
-            sc_error(0, statement, "{name} возвращает {tc_name(wanted)}, а {tc_expr_name(value)} — {tc_name(received)}")
+            sc_error(0, statement, (kc_english() ? "{name} returns {tc_name(wanted)}, but {tc_expr_name(value)} has type {tc_name(received)}" : "{name} возвращает {tc_name(wanted)}, а {tc_expr_name(value)} — {tc_name(received)}"))
             return
         }
-        sc_error(0, statement, "{name} возвращает {kc_sc_count(0, wanted)} значения ({tc_name(wanted)}): return a, b")
+        sc_error(0, statement, (kc_english() ? "{name} returns {kc_sc_count(0, wanted)} values ({tc_name(wanted)}). Use return a, b" : "{name} возвращает {kc_sc_count(0, wanted)} значения ({tc_name(wanted)}): return a, b"))
         return
     }
     _ = kc_typecheck_expr(value, wanted)
@@ -1441,15 +1441,15 @@ fun kc_check_return(statement: int) {
         prefix := ScReturnSyntax(kc_sc_statement(statement, 34)) == ScReturnSyntax.Expression ? "= " : "return "
         hint: string
         if kc_tc_type(wanted, 1) == kc_tc_type(wanted, 2) {
-            hint = "Укажите «{prefix}ok значение» или «{prefix}fail ошибка»"
+            hint = (kc_english() ? "Use '{prefix}ok value' or '{prefix}fail error'" : "Укажите «{prefix}ok значение» или «{prefix}fail ошибка»").clone()
         }
         else if received == kc_tc_type(wanted, 1) {
-            hint = "Для успеха пишите «{prefix}ok значение»"
+            hint = (kc_english() ? "Use '{prefix}ok value' for success" : "Для успеха пишите «{prefix}ok значение»").clone()
         }
         else {
-            hint = "Для ошибки пишите «{prefix}fail ошибка»"
+            hint = (kc_english() ? "Use '{prefix}fail error' for failure" : "Для ошибки пишите «{prefix}fail ошибка»").clone()
         }
-        tc_error(value, "нужен {tc_name(wanted)}, а здесь {tc_name(received)}. {hint}")
+        tc_error(value, (kc_english() ? "expected {tc_name(wanted)}, found {tc_name(received)}. {hint}" : "нужен {tc_name(wanted)}, а здесь {tc_name(received)}. {hint}"))
         return
     }
     tc_expect_assignable(value, wanted)
@@ -1493,13 +1493,13 @@ fun kc_check_catch(expression, wanted: int) -> int {
             if procedure == 0 || tc_kind(procedure_type) != TcTypeKind.Result ||
             !tc_assignable_plain(payload, kc_tc_type(procedure_type, 2)) {
                 name := tc_name(error_type)
-                tc_error(expression, "? передаёт ошибку {name}: процедура должна возвращать T or {name}")
+                tc_error(expression, (kc_english() ? "? propagates a {name} error. The function must return T or {name}" : "? передаёт ошибку {name}: процедура должна возвращать T or {name}"))
             }
             if tc_context(2) != 0 {
-                tc_error(expression, "return из parallel for нельзя")
+                tc_error(expression, (kc_english() ? "cannot return from parallel for" : "return из parallel for нельзя"))
             }
             if tc_context(6) != 0 {
-                tc_error(expression, "return из group нельзя")
+                tc_error(expression, (kc_english() ? "cannot return from a group" : "return из group нельзя"))
             }
             return kc_tc_type(left_type, 1)
         }
@@ -1522,21 +1522,21 @@ fun kc_check_catch(expression, wanted: int) -> int {
     if returns && errors && !values {
         kc_sc_extra_expr_set(expression, 1, 1)
         if procedure == 0 || sc_result_error(procedure_type) != sc_result_error(left_type) {
-            name := procedure != 0 ? tc_text(6, procedure) : "процедура"
+            name := procedure != 0 ? tc_text(6, procedure) : (kc_english() ? "function" : "процедура")
             hint := procedure != 0 ? tc_text(6, procedure) : "f"
-            tc_error(expression, "? отдаёт ошибку наверх, а {name} её не возвращает: последний результат — err ({hint} fun(...) ..., err); или вернуть своё: or return false")
+            tc_error(expression, (kc_english() ? "? propagates an error, but {name} cannot return one. Add an error result ({hint}) or use or return false" : "? отдаёт ошибку наверх, а {name} её не возвращает: последний результат — err ({hint} fun(...) ..., err); или вернуть своё: or return false"))
         }
         if tc_context(2) != 0 {
-            tc_error(expression, "return из parallel for нельзя: круги идут на разных ядрах сразу")
+            tc_error(expression, (kc_english() ? "cannot return from parallel for because iterations run concurrently" : "return из parallel for нельзя: круги идут на разных ядрах сразу"))
         }
         if tc_context(6) != 0 {
-            tc_error(expression, "return из group нельзя: group сначала дожидается своих задач (выйти — после group)")
+            tc_error(expression, (kc_english() ? "a group must wait for its tasks. Move return after the group" : "return из group нельзя: group сначала дожидается своих задач (выйти — после group)"))
         }
         if left_type == builtins.error_id {
             return builtins.void_id
         }
         if kc_sc_count(0, left_type) != 2 {
-            tc_error(expression, "? — у вызова с одним значением и err (T, err) или с одной err, а здесь {tc_name(left_type)}")
+            tc_error(expression, (kc_english() ? "? requires a fallible call returning a value and an error or just an error, got {tc_name(left_type)}" : "? — у вызова с одним значением и err (T, err) или с одной err, а здесь {tc_name(left_type)}"))
         }
         return kc_tc_field(left_type, 0, 0)
     }
@@ -1545,8 +1545,8 @@ fun kc_check_catch(expression, wanted: int) -> int {
             absent := ast_like(ExprKind.None, expression)
             kc_sc_append_expression(exit, 0, absent)
         } else {
-            hint := procedure_type == builtins.bool_id ? "false" : "значение"
-            tc_error(expression, "? у T?: {tc_text(6, procedure)} возвращает {tc_name(procedure_type)} — что вернуть, когда ничего нет, скажите: or return {hint}")
+            hint := procedure_type == builtins.bool_id ? "false" : (kc_english() ? "value" : "значение")
+            tc_error(expression, (kc_english() ? "? on T?: {tc_text(6, procedure)} returns {tc_name(procedure_type)}. Specify what to return on none with or return {hint}" : "? у T?: {tc_text(6, procedure)} возвращает {tc_name(procedure_type)} — что вернуть, когда ничего нет, скажите: or return {hint}"))
             return kc_tc_type(left_type, 1)
         }
     }
@@ -1555,12 +1555,12 @@ fun kc_check_catch(expression, wanted: int) -> int {
         kc_sc_extra_expr_set(expression, 2, 1)
         value = left_type == builtins.error_id ? builtins.void_id : kc_sc_count(0, left_type) == 2 ? kc_tc_field(left_type, 0, 0) : 0
         if value == 0 {
-            tc_error(expression, "or — у вызова с одним значением и err (T, err) или с одной err, а здесь {tc_name(left_type)}")
+            tc_error(expression, (kc_english() ? "or requires a fallible call returning a value and an error or just an error, got {tc_name(left_type)}" : "or — у вызова с одним значением и err (T, err) или с одной err, а здесь {tc_name(left_type)}"))
         }
     }
     if value == 0 {
         if !errors {
-            tc_error(expression, "or break / or continue / or return — после T? или (T, err), а здесь {tc_name(left_type)}")
+            tc_error(expression, (kc_english() ? "or break, or continue and or return require an optional or a result, got {tc_name(left_type)}" : "or break / or continue / or return — после T? или (T, err), а здесь {tc_name(left_type)}"))
         }
         return left_type
     }
@@ -1583,7 +1583,7 @@ fun kc_check_switch_expression(expression, wanted: int) -> int {
     tc_set_context(4, tc_context(4) - 1)
     type_id := wanted != 0 ? wanted : kc_sc_statement(statement, 21)
     if type_id == 0 {
-        tc_error(expression, "switch-выражение должно иметь хотя бы одну ветку")
+        tc_error(expression, (kc_english() ? "a switch expression needs at least one branch" : "switch-выражение должно иметь хотя бы одну ветку"))
         type_id = builtins.int_id
     }
     subject := kc_tc_expr(kc_sc_statement(statement, 1), 2)
@@ -1606,14 +1606,14 @@ fun kc_check_switch_expression(expression, wanted: int) -> int {
     }
     if subject == builtins.bool_id && !fallback {
         if !yes || !no {
-            tc_error(expression, "switch-выражение по bool: нужны case true и case false или default")
+            tc_error(expression, (kc_english() ? "a switch expression over bool requires case true and case false or a default" : "switch-выражение по bool: нужны case true и case false или default"))
         }
         else {
             kc_sc_statement_set(statement, 25, 1)
         }
     } else if tc_kind(subject) != TcTypeKind.Enum && tc_kind(subject) != TcTypeKind.Union &&
     tc_kind(subject) != TcTypeKind.Result && !fallback {
-        tc_error(expression, "switch-выражение по {tc_name(subject)} требует default")
+        tc_error(expression, (kc_english() ? "a switch expression over {tc_name(subject)} requires a default" : "switch-выражение по {tc_name(subject)} требует default"))
     }
     result := ast_variable(tc_native_text("$switch"), ast_expression_at(expression))
     kc_sc_symbol_set(result, 0, type_id)

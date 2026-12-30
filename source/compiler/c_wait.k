@@ -1,7 +1,7 @@
 fun cg_resume_point(position: int) -> int {
     n := cg_next_wait()
     if !kc_task_resume_valid(n) {
-        kc_cli_fatal(tc_native_text("{cg_location(position)}: в задаче больше 32767 ожиданий"))
+        kc_cli_fatal(tc_native_text((kc_english() ? "{cg_location(position)}: more than 32,767 waits in one task" : "{cg_location(position)}: в задаче больше 32767 ожиданий")))
     }
     cg_line("fr->_w.w.st = {n};")
     return n

@@ -7,11 +7,11 @@ when build.os != "web" {
 
     fun doc_root(out: *string, y: f64) {
         out.push("<g class=\"zn zn-root\"><rect x=\"0\" y=\"{y - 48.0:.1}\" width=\"200\" height=\"96\" rx=\"0\"/>\n")
-        out.push("<text x=\"14\" y=\"{y - 22.0:.1}\" class=\"zt-root\">Методы у типов</text>\n")
-        out.push("<text x=\"14\" y=\"{y + 2.0:.1}\" class=\"zt-note\">у всех:</text>\n")
-        doc_root_method(*out, "clone", "make", "копия", y + 9.0)
+        out.push((kc_english() ? "<text x=\"14\" y=\"{y - 22.0:.1}\" class=\"zt-root\">Type methods</text>\n" : "<text x=\"14\" y=\"{y - 22.0:.1}\" class=\"zt-root\">Методы у типов</text>\n"))
+        out.push((kc_english() ? "<text x=\"14\" y=\"{y + 2.0:.1}\" class=\"zt-note\">common:</text>\n" : "<text x=\"14\" y=\"{y + 2.0:.1}\" class=\"zt-note\">у всех:</text>\n"))
+        doc_root_method(*out, "clone", "make", (kc_english() ? "copy" : "копия"), y + 9.0)
         out.push("\n")
-        doc_root_method(*out, "take", "take", "забрать", y + 27.0)
+        doc_root_method(*out, "take", "take", (kc_english() ? "take" : "забрать"), y + 27.0)
         out.push("</g>\n")
     }
 
@@ -69,12 +69,12 @@ when build.os != "web" {
         h := int(graph.y + 20.0)
         out: string
         out.push("<div class=\"zoom\" data-w=\"{w}\" data-h=\"{h}\">\n")
-        out.push("<div class=\"zoom-bar\"><button type=\"button\" data-z=\"in\" aria-label=\"крупнее\">+</button>")
-        out.push("<button type=\"button\" data-z=\"out\" aria-label=\"мельче\">−</button>")
-        out.push("<button type=\"button\" data-z=\"fit\">вписать</button>")
-        out.push("<button type=\"button\" data-z=\"full\">во весь экран</button>")
-        out.push("<span>Ctrl + колесо, щипок или два пальца — масштаб; тянуть — сдвиг</span></div>\n")
-        out.push("<svg class=\"zoom-svg\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"Методы у типов: схема\">\n")
+        out.push((kc_english() ? "<div class=\"zoom-bar\"><button type=\"button\" data-z=\"in\" aria-label=\"Zoom in\">+</button>" : "<div class=\"zoom-bar\"><button type=\"button\" data-z=\"in\" aria-label=\"крупнее\">+</button>"))
+        out.push((kc_english() ? "<button type=\"button\" data-z=\"out\" aria-label=\"Zoom out\">−</button>" : "<button type=\"button\" data-z=\"out\" aria-label=\"мельче\">−</button>"))
+        out.push((kc_english() ? "<button type=\"button\" data-z=\"fit\">Fit</button>" : "<button type=\"button\" data-z=\"fit\">вписать</button>"))
+        out.push((kc_english() ? "<button type=\"button\" data-z=\"full\">Full screen</button>" : "<button type=\"button\" data-z=\"full\">во весь экран</button>"))
+        out.push((kc_english() ? "<span>Use Ctrl + wheel or pinch to zoom. Drag to pan.</span></div>\n" : "<span>Ctrl + колесо, щипок или два пальца — масштаб; тянуть — сдвиг</span></div>\n"))
+        out.push((kc_english() ? "<svg class=\"zoom-svg\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"Type methods diagram\">\n" : "<svg class=\"zoom-svg\" viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"Методы у типов: схема\">\n"))
         out.push("<g class=\"zoom-world\">\n")
         out.push(cg_join(&graph.edges, "\n"))
         out.push("\n")
@@ -87,11 +87,11 @@ when build.os != "web" {
         out.push("<div class=\"zoom-panel\" hidden></div>\n")
         out.push("<div class=\"mdia-legend\">")
         kinds: list[string] = {"look", "change", "take", "wait", "make"}
-        labels: list[string] = {"читает", "меняет", "забирает", "ждёт", "создаёт"}
+        labels: list[string] = { (kc_english() ? "reads" : "читает"), (kc_english() ? "changes" : "меняет"), (kc_english() ? "takes" : "забирает"), (kc_english() ? "waits" : "ждёт"), (kc_english() ? "creates" : "создаёт")}
         for i in 0..kinds.len {
             out.push("<span class=\"m m-{kinds[i]}\">{labels[i]}</span>")
         }
-        out.push("<span class=\"zoom-tip\">нажмите на метод — пример</span></div>\n</div>")
+        out.push((kc_english() ? "<span class=\"zoom-tip\">Select a method for an example</span></div>\n</div>" : "<span class=\"zoom-tip\">нажмите на метод — пример</span></div>\n</div>"))
         return out
     }
 }

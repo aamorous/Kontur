@@ -47,7 +47,7 @@ when build.os != "web" {
         unit := package_child(work, "compiler.c")
         header := package_child(work, "files.h")
         if kc_sh_fs(9, unit, kc_self_source(source, true)) == 0 || kc_sh_fs(9, header, kc_self_files(source)) == 0 {
-            cli_fatal("kontur self same-c: не записать исходники")
+            cli_fatal((kc_english() ? "kontur self same-c: cannot write sources" : "kontur self same-c: не записать исходники"))
         }
         names: list[string]
         tools: list[SelfTool]
@@ -79,11 +79,11 @@ when build.os != "web" {
                 tools.push({name: config.name.clone(), binary: output})
                 names.push(config.name.clone())
             } else {
-                cli_write("kontur self same-c: не собран {config.name}\n{built.errors}", true)
+                cli_write((kc_english() ? "kontur self same-c: cannot build {config.name}\n{built.errors}" : "kontur self same-c: не собран {config.name}\n{built.errors}"), true)
             }
         }
         built_names := cg_join(&names, " ")
-        cli_write("компиляторы: {built_names}\n")
+        cli_write((kc_english() ? "compilers: {built_names}\n" : "компиляторы: {built_names}\n"))
         kc_cli_flush()
         return tools
     }
@@ -100,7 +100,7 @@ when build.os != "web" {
             tool := &tools[round % tools.len]
             got := developer_export(tool.binary, path, environment)
             if got.code != first.code || got.output != first.output || got.errors != first.errors {
-                cli_write("не то же: {path} ({tool.name})\n")
+                cli_write((kc_english() ? "mismatch: {path} ({tool.name})\n" : "не то же: {path} ({tool.name})\n"))
                 return -1
             }
         }
@@ -113,14 +113,14 @@ when build.os != "web" {
     fun self_same_c(root: int) -> bool {
         programs := developer_programs(root, true)
         if programs.len == 0 {
-            cli_write("kontur self same-c: нет тестов и примеров\n", true)
+            cli_write((kc_english() ? "kontur self same-c: no tests or examples found\n" : "kontur self same-c: нет тестов и примеров\n"), true)
             return false
         }
         work := developer_work()
         defer kc_cli_remove_tree(work)
         tools := self_build_variants(package_child(root, "kontur.c"), work)
         if tools.len < 2 {
-            cli_write("kontur self same-c: нужны хотя бы две сборки компилятора\n", true)
+            cli_write((kc_english() ? "kontur self same-c: at least two compiler builds are required\n" : "kontur self same-c: нужны хотя бы две сборки компилятора\n"), true)
             return false
         }
         count, bad, generated: int
@@ -136,9 +136,9 @@ when build.os != "web" {
             }
             count += 1
         }
-        cli_write("файлов: {count}, разный C: {bad}\n")
+        cli_write((kc_english() ? "files: {count}, C output mismatches: {bad}\n" : "файлов: {count}, разный C: {bad}\n"))
         if generated == 0 {
-            cli_write("kontur self same-c: ни одна программа не дала C\n", true)
+            cli_write((kc_english() ? "kontur self same-c: no program generated C\n" : "kontur self same-c: ни одна программа не дала C\n"), true)
         }
         return bad == 0 && generated > 0
     }

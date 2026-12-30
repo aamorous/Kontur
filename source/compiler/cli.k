@@ -1,3 +1,5 @@
+@safe extern fun kc_english() -> bool
+
 @safe extern fun kc_cli_fatal(message: int)
 
 @safe extern fun kc_cli_args() -> int

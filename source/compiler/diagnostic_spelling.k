@@ -52,7 +52,7 @@ fun pretty_expression(node: int) -> string {
     if kind == ExprKind.Call {
         return "{pretty_expression(kc_pretty_expr_value(node, 2))}(...)"
     }
-    return "это"
+    return (kc_english() ? "this is" : "это").clone()
 }
 
 fun pretty_type(node: int, plain: bool = false) -> string {

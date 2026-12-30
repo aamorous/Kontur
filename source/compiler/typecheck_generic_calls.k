@@ -59,7 +59,7 @@ fun tc_generic_place(expression: int) -> int {
 }
 
 fun tc_generic_argument_error(expression, procedure, type_id, index: int) {
-    tc_error(expression, "{tc_text(6, procedure)}: {tc_name(type_id)} — не {tc_text(9, kc_gu_proc_pattern(procedure, index))} (параметр {tr_text(kc_call_proc(procedure, 2, index))})")
+    tc_error(expression, (kc_english() ? "{tc_text(6, procedure)}: got {tc_name(type_id)}, expected {tc_text(9, kc_gu_proc_pattern(procedure, index))} for parameter {tr_text(kc_call_proc(procedure, 2, index))}" : "{tc_text(6, procedure)}: {tc_name(type_id)} — не {tc_text(9, kc_gu_proc_pattern(procedure, index))} (параметр {tr_text(kc_call_proc(procedure, 2, index))})"))
 }
 
 fun kc_typecheck_generic_call(expression, procedure, receiver: int, first_checked: bool) -> int {
@@ -151,7 +151,7 @@ fun kc_typecheck_generic_call(expression, procedure, receiver: int, first_checke
     explicit := kc_call_expr(expression, 2)
     if explicit != 0 {
         if explicit != parameters.len {
-            tc_error(expression, "{tc_text(6, procedure)}: нужно {parameters.len} типов, а дано {explicit}")
+            tc_error(expression, (kc_english() ? "{tc_text(6, procedure)}: expected {parameters.len} types, got {explicit}" : "{tc_text(6, procedure)}: нужно {parameters.len} типов, а дано {explicit}"))
             return builtins.int_id
         }
         for index in 0..parameters.len {
@@ -243,7 +243,7 @@ fun kc_typecheck_generic_call(expression, procedure, receiver: int, first_checke
     }
     for parameter in &parameters {
         if kc_gu_bindings(bindings, 1, kc_tr_constraint(parameter, 1), 0) == 0 {
-            tc_error(expression, "{tc_text(6, procedure)}: не понять, что такое {tr_text(kc_tr_constraint(parameter, 1))} — по аргументам его не видно")
+            tc_error(expression, (kc_english() ? "{tc_text(6, procedure)}: cannot infer {tr_text(kc_tr_constraint(parameter, 1))} from the arguments" : "{tc_text(6, procedure)}: не понять, что такое {tr_text(kc_tr_constraint(parameter, 1))} — по аргументам его не видно"))
             matched = false
         }
     }

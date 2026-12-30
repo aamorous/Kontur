@@ -20,7 +20,7 @@ when build.os != "web" {
 
     // The book and the mobile guide share the same link for the preface.
     fun doc_intro() -> DocHeading {
-        return DocHeading{title: "Введение", id: "top", level: 2}
+        return DocHeading{title: (kc_english() ? "Introduction" : "Введение"), id: "top", level: 2}
     }
 
     // Section controls are part of the HTML and work without scripts.
@@ -93,21 +93,21 @@ when build.os != "web" {
             }
             at := text_find(line, "](", 0)
             if !sh_starts(line, "- [") || at < 4 || !path_suffix(line, ")") {
-                cli_fatal("docs/doc.md:{row + 1}: нужна ссылка на главу")
+                cli_fatal((kc_english() ? "docs/doc.md:{row + 1}: expected a chapter link" : "docs/doc.md:{row + 1}: нужна ссылка на главу"))
             }
             path := &line[at + 2..line.len - 1]
             if !sh_starts(path, "guide/") || !path_suffix(path, ".md") || !web_asset_relative(path) || seen.has(path) {
-                cli_fatal("docs/doc.md:{row + 1}: недопустимая или повторная глава {path}")
+                cli_fatal((kc_english() ? "docs/doc.md:{row + 1}: invalid or duplicate chapter {path}" : "docs/doc.md:{row + 1}: недопустимая или повторная глава {path}"))
             }
             slash := text_find(path, "/", 6)
             if slash < 7 || slash + 4 >= path.len || text_find(path, "/", slash + 1) >= 0 {
-                cli_fatal("docs/doc.md:{row + 1}: ожидается guide/раздел/глава.md")
+                cli_fatal((kc_english() ? "docs/doc.md:{row + 1}: expected guide/section/chapter.md" : "docs/doc.md:{row + 1}: ожидается guide/раздел/глава.md"))
             }
             seen[path.clone()] = true
             pages.push({group: group.clone(), source: "docs/{path}"})
         }
         if pages.len == 0 {
-            cli_fatal("docs/doc.md: нет глав")
+            cli_fatal((kc_english() ? "docs/doc.md: no chapters" : "docs/doc.md: нет глав"))
         }
         return pages
     }
@@ -145,9 +145,9 @@ when build.os != "web" {
         builder := DocBuilder{root: root, work: developer_work()}
         defer kc_cli_remove_tree(builder.work)
         body := doc_body(*builder)
-        cli_write("docs/index.html: примеров собрано {builder.count}\n")
+        cli_write((kc_english() ? "docs/index.html: checked {builder.count} examples\n" : "docs/index.html: примеров собрано {builder.count}\n"))
         if builder.failed.len > 0 {
-            cli_write("\nне так, как написано:\n", true)
+            cli_write((kc_english() ? "\nExample checks failed:\n" : "\nне так, как написано:\n"), true)
             for failure in &builder.failed {
                 cli_write("— {failure}\n", true)
             }
@@ -155,7 +155,7 @@ when build.os != "web" {
         }
         page := doc_layout(&template, &body)
         if !cli_save(package_child(dir, "index.html"), &page) {
-            cli_fatal("не записать docs/index.html")
+            cli_fatal((kc_english() ? "cannot write docs/index.html" : "не записать docs/index.html"))
         }
         return true
     }

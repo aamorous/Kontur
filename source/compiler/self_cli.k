@@ -24,33 +24,33 @@ export fun kc_self_root() -> int {
         return root
     }
     folder := kc_path_parent(kc_sh_fs(6, 0, 0))
-    cli_fatal("нет kontur.c: ни в KONTUR_ROOT, ни рядом с компилятором ({tr_text(folder)}) — kontur self работает с исходниками языка")
+    cli_fatal((kc_english() ? "kontur.c not found in KONTUR_ROOT or next to the compiler ({tr_text(folder)}). kontur self requires the compiler source" : "нет kontur.c: ни в KONTUR_ROOT, ни рядом с компилятором ({tr_text(folder)}) — kontur self работает с исходниками языка"))
     return 0
 }
 
 fun self_usage() -> int {
-    cli_write("kontur self — работа над самим языком (в lang/, где kontur.c):\n", true)
-    cli_write("  kontur self build [--minimal | --with-web] [--check] [--debug] [-o программа]   собрать компилятор на Kontur, сверить повторную генерацию C\n", true)
-    cli_write("  kontur self engine ПАПКА    извлечь исходники движка и шейдеры в новую папку\n", true)
-    cli_write("  kontur self stage          язык текущей ступени компилятора\n", true)
-    cli_write("  kontur self seed [--check|--write]   сверить или обновить загрузочную секцию kontur.c\n", true)
-    cli_write("  kontur self source         исходник на Kontur из начала kontur.c\n", true)
-    cli_write("  kontur self fmt [--check]  форматировать или проверить исходник на Kontur в kontur.c\n", true)
-    cli_write("  kontur self c              C, полученный из этого исходника\n", true)
-    cli_write("  kontur self toc            оглавление kontur.c и номера разделов (после правок kontur.c)\n", true)
-    cli_write("  kontur self file ИМЯ       вывести встроенный файл, например std/math.k\n", true)
-    cli_write("  kontur self files out.h    рантайм и std строкой C (компилятор для песочницы, без файлов)\n", true)
-    cli_write("  kontur self same-c         тот же C от компилятора, чем бы он ни был собран (gcc, clang, tcc …)\n", true)
-    cli_write("  kontur self check-c        сделанный C — анализатором gcc и MemorySanitizer clang\n", true)
-    cli_write("  kontur self web [-o папка] [--single] [--xz]   компактный компилятор для браузера без движка\n", true)
-    cli_write("  kontur self web --refresh   пересобрать docs/kontur-web.js из исходников через XCC\n", true)
-    cli_write("  kontur self docs           главы docs/guide → docs/index.html, каждый пример собран и запущен\n", true)
-    cli_write("  kontur self bench          замеры: Kontur, Odin и Go (lang/dev/bench) — время, сборка, память, размер\n", true)
-    cli_write("  kontur self bench tasks    задачи Kontur и горутины Go (bench/tasks)\n", true)
-    cli_write("  kontur self bench http [с] HTTP-сервер Kontur и net/http Go (bench/http; Linux, 4 ядра)\n", true)
-    cli_write("  kontur self lab [out.apk|out.apk.xz]  Kontur Lab: замеры на телефоне и песочница\n", true)
-    cli_write("    KONTUR_LAB_REFERENCE=/путь/к/kontur  сравнить две версии на одних исходниках\n", true)
-    cli_write("  kontur self lab-assets п   только страницы для APK: примеры, код тестов, тема, подсветка\n", true)
+    cli_write((kc_english() ? "kontur self — compiler development (in lang/, next to kontur.c)\n" : "kontur self — работа над самим языком (в lang/, где kontur.c):\n"), true)
+    cli_write((kc_english() ? "  kontur self build [--minimal | --with-web] [--check] [--debug] [-o program]   build the compiler and optionally compare generated C\n" : "  kontur self build [--minimal | --with-web] [--check] [--debug] [-o программа]   собрать компилятор на Kontur, сверить повторную генерацию C\n"), true)
+    cli_write((kc_english() ? "  kontur self engine DIR     extract engine sources and shaders to a new directory\n" : "  kontur self engine ПАПКА    извлечь исходники движка и шейдеры в новую папку\n"), true)
+    cli_write((kc_english() ? "  kontur self stage          show the language of this compiler stage\n" : "  kontur self stage          язык текущей ступени компилятора\n"), true)
+    cli_write((kc_english() ? "  kontur self seed [--check|--write]   verify or update the bootstrap section in kontur.c\n" : "  kontur self seed [--check|--write]   сверить или обновить загрузочную секцию kontur.c\n"), true)
+    cli_write((kc_english() ? "  kontur self source         print the Kontur source at the start of kontur.c\n" : "  kontur self source         исходник на Kontur из начала kontur.c\n"), true)
+    cli_write((kc_english() ? "  kontur self fmt [--check]  format or check the Kontur source in kontur.c\n" : "  kontur self fmt [--check]  форматировать или проверить исходник на Kontur в kontur.c\n"), true)
+    cli_write((kc_english() ? "  kontur self c              translate the compiler source to C\n" : "  kontur self c              C, полученный из этого исходника\n"), true)
+    cli_write((kc_english() ? "  kontur self toc            refresh contents and section numbers in kontur.c\n" : "  kontur self toc            оглавление kontur.c и номера разделов (после правок kontur.c)\n"), true)
+    cli_write((kc_english() ? "  kontur self file NAME      print a bundled file, e.g. std/math.k\n" : "  kontur self file ИМЯ       вывести встроенный файл, например std/math.k\n"), true)
+    cli_write((kc_english() ? "  kontur self files out.h    embed the runtime and standard library in a C header\n" : "  kontur self files out.h    рантайм и std строкой C (компилятор для песочницы, без файлов)\n"), true)
+    cli_write((kc_english() ? "  kontur self same-c         check C output across bootstrap compilers (GCC, Clang, TCC)\n" : "  kontur self same-c         тот же C от компилятора, чем бы он ни был собран (gcc, clang, tcc …)\n"), true)
+    cli_write((kc_english() ? "  kontur self check-c        analyze generated C with GCC and Clang MemorySanitizer\n" : "  kontur self check-c        сделанный C — анализатором gcc и MemorySanitizer clang\n"), true)
+    cli_write((kc_english() ? "  kontur self web [-o DIR] [--single] [--xz]   export a compact browser compiler without the engine\n" : "  kontur self web [-o папка] [--single] [--xz]   компактный компилятор для браузера без движка\n"), true)
+    cli_write((kc_english() ? "  kontur self web --refresh  rebuild docs/kontur-web.js from source with XCC\n" : "  kontur self web --refresh   пересобрать docs/kontur-web.js из исходников через XCC\n"), true)
+    cli_write((kc_english() ? "  kontur self docs           build docs/index.html from docs/guide and check examples\n" : "  kontur self docs           главы docs/guide → docs/index.html, каждый пример собран и запущен\n"), true)
+    cli_write((kc_english() ? "  kontur self bench          compare Kontur, Odin and Go (lang/dev/bench)\n" : "  kontur self bench          замеры: Kontur, Odin и Go (lang/dev/bench) — время, сборка, память, размер\n"), true)
+    cli_write((kc_english() ? "  kontur self bench tasks    compare Kontur tasks and Go goroutines (bench/tasks)\n" : "  kontur self bench tasks    задачи Kontur и горутины Go (bench/tasks)\n"), true)
+    cli_write((kc_english() ? "  kontur self bench http [s] compare Kontur HTTP and Go net/http (bench/http, Linux, 4 cores)\n" : "  kontur self bench http [с] HTTP-сервер Kontur и net/http Go (bench/http; Linux, 4 ядра)\n"), true)
+    cli_write((kc_english() ? "  kontur self lab [out.apk|out.apk.xz]  build Kontur Lab benchmarks and mobile sandbox\n" : "  kontur self lab [out.apk|out.apk.xz]  Kontur Lab: замеры на телефоне и песочница\n"), true)
+    cli_write((kc_english() ? "    KONTUR_LAB_REFERENCE=/path/to/kontur  compare two compilers on identical sources\n" : "    KONTUR_LAB_REFERENCE=/путь/к/kontur  сравнить две версии на одних исходниках\n"), true)
+    cli_write((kc_english() ? "  kontur self lab-assets DIR  prepare examples, benchmark sources, theme and syntax highlighting for the APK\n" : "  kontur self lab-assets п   только страницы для APK: примеры, код тестов, тема, подсветка\n"), true)
     return 2
 }
 
@@ -63,14 +63,14 @@ fun self_file(name: int) -> int {
                 data = compiler_section(string(ptr[u8](source)), tr_text(name))
             }
             if data == 0 {
-                cli_fatal("нет встроенного файла {tr_text(name)}")
+                cli_fatal((kc_english() ? "embedded file not found: {tr_text(name)}" : "нет встроенного файла {tr_text(name)}"))
             }
             return kc_self_print(data, false) ? 0 : 1
         }
     }
     data = kc_bundled_file(name)
     if data == 0 {
-        cli_fatal("нет встроенного файла {tr_text(name)}")
+        cli_fatal((kc_english() ? "embedded file not found: {tr_text(name)}" : "нет встроенного файла {tr_text(name)}"))
     }
     return kc_self_print(data, false) ? 0 : 1
 }
@@ -85,7 +85,7 @@ fun cli_self(args: int) -> int {
     option := count > 3 ? kc_native_word(args, 3) : 0
     if what == "file" {
         if count != 4 {
-            cli_fatal("kontur self file ИМЯ")
+            cli_fatal((kc_english() ? "kontur self file NAME" : "kontur self file ИМЯ"))
         }
         return self_file(option)
     }
@@ -125,7 +125,7 @@ fun cli_self(args: int) -> int {
             return kc_self_print(code, what == "source") ? 0 : 1
         case "toc":
             path := package_child(kc_self_root(), "kontur.c")
-            message := self_toc(path) ? "оглавление и заголовки обновлены" : "уже как надо"
+            message := self_toc(path) ? (kc_english() ? "updated contents and section headings" : "оглавление и заголовки обновлены") : (kc_english() ? "already up to date" : "уже как надо")
             cli_write("{tr_text(path)}: {message}\n")
             return 0
         case "same-c":
@@ -140,7 +140,7 @@ fun cli_self(args: int) -> int {
             return self_lab(kc_self_root(), option) ? 0 : 1
         case "lab-assets":
             if option == 0 {
-                cli_fatal("kontur self lab-assets папка")
+                cli_fatal((kc_english() ? "kontur self lab-assets DIR" : "kontur self lab-assets папка"))
             }
             self_assets(kc_self_root(), option)
             return 0
@@ -154,7 +154,7 @@ fun cli_self(args: int) -> int {
             cli_fatal("kontur self files out.h")
         }
         if kc_sh_fs(9, option, kc_self_files(package_child(kc_self_root(), "kontur.c"))) == 0 {
-            cli_fatal("не записать {tr_text(option)}")
+            cli_fatal((kc_english() ? "cannot write {tr_text(option)}" : "не записать {tr_text(option)}"))
         }
         return 0
     }

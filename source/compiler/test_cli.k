@@ -65,7 +65,7 @@ when build.os != "web" {
         }
         entries := kc_directory(path)
         if entries == 0 {
-            cli_fatal("нет папки {tr_text(path)}")
+            cli_fatal((kc_english() ? "directory not found: {tr_text(path)}" : "нет папки {tr_text(path)}"))
             return
         }
         defer kc_directory_close(entries)
@@ -112,14 +112,14 @@ when build.os != "web" {
         want := cli_text(tc_native_text("{file[..file.len - 3]}.want"))
         input := cli_text(path)
         if want.data == 0 {
-            suite_report(*s, &base, ": нет {base[..base.len - 3]}.want")
+            suite_report(*s, &base, (kc_english() ? ": missing {base[..base.len - 3]}.want" : ": нет {base[..base.len - 3]}.want"))
         } else if input.data == 0 || input.nul || want.nul {
-            suite_report(*s, &base, ": не удалось прочесть текст примера")
+            suite_report(*s, &base, (kc_english() ? ": cannot read the formatting example" : ": не удалось прочесть текст примера"))
         } else {
             source := tr_text(input.data)
             formatted := kf_format(&source)
             if formatted != tr_text(want.data) || kf_format(&formatted) != formatted || !kf_same_tokens(&source, &formatted) {
-                suite_report(*s, &base, ": kontur fmt даёт другое:\n{formatted}", false)
+                suite_report(*s, &base, (kc_english() ? ": unexpected kontur fmt output:\n{formatted}" : ": kontur fmt даёт другое:\n{formatted}"), false)
             } else {
                 suite_report(*s, &base, "")
             }
@@ -129,33 +129,38 @@ when build.os != "web" {
     fun suite_skip(s: &TestSuite, expect: &TestExpectation) -> string {
         for os in &expect.excluded {
             if os == tr_text(s.os) {
-                return "не для {os}"
+                return (kc_english() ? "unavailable on {os}" : "не для {os}").clone()
             }
         }
         if s.plain && suite_checked_only(&expect.panic) {
-            return "паника только с проверками: без --plain"
+            return (kc_english() ? "panic requires checked mode. Omit --plain" : "паника только с проверками: без --plain").clone()
         }
         for name in &expect.variables {
             if cli_env(name).len == 0 {
-                return "нет {name}"
+                return (kc_english() ? "missing {name}" : "нет {name}").clone()
             }
         }
         for name in &expect.headers {
             if !suite_header(name, package_child(s.temp, "header.c")) {
-                return "нет {name}"
+                return (kc_english() ? "missing {name}" : "нет {name}").clone()
             }
         }
         for name in &expect.programs {
             if !kc_host_program(tc_native_text(name), true) {
-                return "нет {name}"
+                return (kc_english() ? "missing {name}" : "нет {name}").clone()
             }
         }
         return ""
     }
 
-    fun suite_build(s: &TestSuite, file, bin: int) -> CliProcess {
+    fun suite_build(s: &TestSuite, file, bin: int, locale: &string) -> CliProcess {
         cmd := kc_cli_args()
         kc_cli_push(cmd, s.driver)
+        // A fixture can check exact diagnostics in either language.
+        if locale.len > 0 {
+            cli_word(cmd, "--lang")
+            cli_word(cmd, locale)
+        }
         cli_word(cmd, "build")
         kc_cli_push(cmd, file)
         cli_word(cmd, "-o")
@@ -177,21 +182,21 @@ when build.os != "web" {
     }
 
     fun suite_compile(s: &TestSuite, expect: &TestExpectation, file, bin: int) -> string {
-        built := suite_build(s, file, bin)
+        built := suite_build(s, file, bin, &expect.locale)
         if expect.errors.len > 0 {
             if built.code == 0 {
-                return "должна была быть ошибка компиляции, а собралось"
+                return (kc_english() ? "expected compilation to fail, but it succeeded" : "должна была быть ошибка компиляции, а собралось").clone()
             }
             if built.code != 1 {
-                return "компилятор завершился с кодом {built.code} при проверке ожидаемой ошибки:\n{built.errors}"
+                return (kc_english() ? "compiler exited with code {built.code} while checking an expected error:\n{built.errors}" : "компилятор завершился с кодом {built.code} при проверке ожидаемой ошибки:\n{built.errors}").clone()
             }
             for reason in &expect.errors {
                 if !kb_contains(&built.errors, reason) {
-                    return "нет ошибки «{reason}»; было:\n{built.errors}"
+                    return (kc_english() ? "missing expected error '{reason}'. Received:\n{built.errors}" : "нет ошибки «{reason}»; было:\n{built.errors}").clone()
                 }
             }
         } else if built.code != 0 {
-            return "не собралось:\n{built.errors}"
+            return (kc_english() ? "build failed:\n{built.errors}" : "не собралось:\n{built.errors}").clone()
         } else if expect.has_copies {
             cmd := kc_cli_args()
             kc_cli_push(cmd, s.driver)
@@ -200,11 +205,11 @@ when build.os != "web" {
             cli_word(cmd, "--copies")
             checked := cli_capture(cmd)
             if checked.code != 0 {
-                return "не удалось проверить копии:\n{checked.errors}"
+                return (kc_english() ? "cannot check copies:\n{checked.errors}" : "не удалось проверить копии:\n{checked.errors}").clone()
             }
             actual := suite_copies(&checked.output)
             if actual != expect.copies {
-                return "копии не там: ожидались на строках {expect.copies}, а были на {actual}"
+                return (kc_english() ? "expected copies on lines {expect.copies}, got {actual}" : "копии не там: ожидались на строках {expect.copies}, а были на {actual}").clone()
             }
         }
         return ""
@@ -222,17 +227,17 @@ when build.os != "web" {
     fun suite_main(expect: &TestExpectation, result: &CliProcess) -> string {
         if expect.panic.len > 0 {
             if result.code == 0 {
-                return "должна была быть паника, а программа завершилась"
+                return (kc_english() ? "expected a panic, but the program exited normally" : "должна была быть паника, а программа завершилась").clone()
             }
             if !kb_contains(&result.errors, &expect.panic) {
-                return "нет паники «{expect.panic}»; было:\n{result.errors}"
+                return (kc_english() ? "missing expected panic '{expect.panic}'. Received:\n{result.errors}" : "нет паники «{expect.panic}»; было:\n{result.errors}").clone()
             }
         } else if result.code != 0 {
-            return "программа упала (код {result.code}):\n{result.output}{result.errors}"
+            return (kc_english() ? "program failed (exit code {result.code}):\n{result.output}{result.errors}" : "программа упала (код {result.code}):\n{result.output}{result.errors}").clone()
         } else if expect.has_out && result.output != expect.output {
-            return "вывод не тот.\nожидалось:\n{expect.output}было:\n{result.output}"
+            return (kc_english() ? "stdout mismatch.\nExpected:\n{expect.output}Received:\n{result.output}" : "вывод не тот.\nожидалось:\n{expect.output}было:\n{result.output}").clone()
         } else if expect.has_err && result.errors != expect.err_output {
-            return "в stderr не то.\nожидалось:\n{expect.err_output}было:\n{result.errors}"
+            return (kc_english() ? "stderr mismatch.\nExpected:\n{expect.err_output}Received:\n{result.errors}" : "в stderr не то.\nожидалось:\n{expect.err_output}было:\n{result.errors}").clone()
         }
         return ""
     }
@@ -253,11 +258,11 @@ when build.os != "web" {
         // working directory, both for --k-list and each isolated run.
         caller := s.web ? kc_path_full(tc_native_text(".")) : 0
         if s.web && !kc_cli_chdir(s.temp) {
-            cli_fatal("kontur test: не войти в {tr_text(s.temp)}")
+            cli_fatal((kc_english() ? "kontur test: cannot enter {tr_text(s.temp)}" : "kontur test: не войти в {tr_text(s.temp)}"))
         }
         defer {
             if s.web && !kc_cli_chdir(caller) {
-                cli_fatal("kontur test: не вернуться в {tr_text(caller)}")
+                cli_fatal((kc_english() ? "kontur test: cannot return to {tr_text(caller)}" : "kontur test: не вернуться в {tr_text(caller)}"))
             }
         }
         list_cmd := suite_command(s, bin)
@@ -309,7 +314,7 @@ when build.os != "web" {
             if run.code == 0 {
                 suite_report(*s, "{name} {entry}", "")
             } else {
-                suite_report(*s, "{name} {entry}", " (код {run.code}):\n{run.output}{run.errors}", false)
+                suite_report(*s, "{name} {entry}", (kc_english() ? " (exit code {run.code}):\n{run.output}{run.errors}" : " (код {run.code}):\n{run.output}{run.errors}"), false)
             }
         }
     }
@@ -325,7 +330,7 @@ when build.os != "web" {
             data := cli_text(source)
             if data.data == 0 || data.nul {
                 kc_cli_scope(false)
-                suite_report(*s, &name, ": не удалось прочесть текст теста")
+                suite_report(*s, &name, (kc_english() ? ": cannot read test source" : ": не удалось прочесть текст теста"))
                 return
             }
             expect = suite_expectation(tr_text(data.data))
@@ -337,7 +342,7 @@ when build.os != "web" {
             return
         }
         if expect.seed.len > 0 && !suite_seed(&expect.seed) {
-            suite_report(*s, &name, ": зерно должно быть целым числом от 0 до 18446744073709551615")
+            suite_report(*s, &name, (kc_english() ? ": seed must be an integer between 0 and 18446744073709551615" : ": зерно должно быть целым числом от 0 до 18446744073709551615"))
             return
         }
         bin_name := path_suffix(&base, ".k") ? base[..base.len - 2].clone() : base.clone()
@@ -367,7 +372,7 @@ when build.os != "web" {
         suite_collect(path, programs, fixtures)
         s.temp = kc_cli_workdir(kc_cli_tmp())
         if s.temp == 0 {
-            cli_fatal("kontur test: не удалось создать временную папку")
+            cli_fatal((kc_english() ? "kontur test: cannot create a temporary directory" : "kontur test: не удалось создать временную папку"))
             return false
         }
         if s.web {
@@ -387,7 +392,7 @@ when build.os != "web" {
             suite_program(*s, kc_native_word(programs, i), i)
         }
         kc_cli_rmdir(s.temp)
-        cli_write("{s.total} тестов, не прошло: {s.failed}\n")
+        cli_write((kc_english() ? "{s.total} tests, {s.failed} failed\n" : "{s.total} тестов, не прошло: {s.failed}\n"))
         return s.failed == 0
     }
 
@@ -435,19 +440,19 @@ when build.os != "web" {
                 s.incremental = true
             case "--seed":
                 if i == count {
-                    cli_fatal("kontur test --seed: нужно значение")
+                    cli_fatal((kc_english() ? "kontur test --seed: expected a value" : "kontur test --seed: нужно значение"))
                     return 1
                 }
                 seed := kc_native_word(args, i)
                 if !suite_seed(tr_text(seed)) {
-                    cli_fatal("kontur test --seed: нужно целое число от 0 до 18446744073709551615")
+                    cli_fatal((kc_english() ? "kontur test --seed: expected an integer between 0 and 18446744073709551615" : "kontur test --seed: нужно целое число от 0 до 18446744073709551615"))
                     return 1
                 }
                 kc_cli_environment(tc_native_text("KONTUR_SEED"), seed)
                 i += 1
             default:
                 if sh_starts(&arg, "-") {
-                    cli_fatal("kontur test: неизвестный флаг {arg}")
+                    cli_fatal((kc_english() ? "kontur test: unknown flag {arg}" : "kontur test: неизвестный флаг {arg}"))
                     return 1
                 }
                 end := arg.len
@@ -483,13 +488,13 @@ when build.os != "web" {
         // program without guessing which examples need input or filesystem access.
         if dirs.len == 0 {
             if kc_path_kind(tc_native_text("lang/kontur.c")) != 1 && kc_path_kind(tc_native_text("kontur.c")) != 1 {
-                cli_fatal("kontur test: укажите файл или папку с тестами")
+                cli_fatal((kc_english() ? "kontur test: specify a test file or directory" : "kontur test: укажите файл или папку с тестами"))
                 return 1
             }
             source := kc_bundled_file(tc_native_text("runtime/smoke.k"))
             folder := kc_cli_workdir(kc_cli_tmp())
             if folder == 0 {
-                cli_fatal("kontur test: не удалось создать временную папку")
+                cli_fatal((kc_english() ? "kontur test: cannot create a temporary directory" : "kontur test: не удалось создать временную папку"))
                 return 1
             }
             path := package_child(folder, "smoke.k")
@@ -498,10 +503,10 @@ when build.os != "web" {
                 kc_cli_rmdir(folder)
             }
             if source == 0 || kc_sh_fs(9, path, source) == 0 {
-                cli_fatal("kontur test: не удалось подготовить встроенные тесты")
+                cli_fatal((kc_english() ? "kontur test: cannot prepare built-in tests" : "kontur test: не удалось подготовить встроенные тесты"))
                 return 1
             }
-            cli_write("Встроенные проверки компилятора и стандартной библиотеки (без lang/dev/tests)\n")
+            cli_write((kc_english() ? "Built-in compiler and standard library tests (without lang/dev/tests)\n" : "Встроенные проверки компилятора и стандартной библиотеки (без lang/dev/tests)\n"))
             if !suite_run(*s, path) {
                 code = 1
             }

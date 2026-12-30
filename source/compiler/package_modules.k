@@ -7,14 +7,14 @@
 fun package_text(path, owner, at: int, main: bool) -> int {
     input := cli_text(path)
     if input.data == 0 {
-        sp_error(at, "не читается {tr_text(path)}: {tr_text(input.error)}")
+        sp_error(at, (kc_english() ? "cannot read {tr_text(path)}: {tr_text(input.error)}" : "не читается {tr_text(path)}: {tr_text(input.error)}"))
         return 0
     }
     if input.nul {
         file := kc_source_record(owner, path, input.data, 0)
         prefix := tr_text(input.data)
         pos := cli_end(&prefix)
-        sp_error(kc_sp_make_position(pos.line, pos.column, file), "нулевой байт в исходнике")
+        sp_error(kc_sp_make_position(pos.line, pos.column, file), (kc_english() ? "null byte in source" : "нулевой байт в исходнике"))
         return 0
     }
     if main && kc_fmt_enabled() {
@@ -51,7 +51,7 @@ fun read_package_sources(request, owner, name: int, main, standard, compiler: bo
         } else if standard {
             data = kc_request_std(name)
             if data == 0 {
-                sp_error(at, "не читается {tr_text(path)}")
+                sp_error(at, (kc_english() ? "cannot read {tr_text(path)}" : "не читается {tr_text(path)}"))
             }
         } else {
             data = package_text(path, owner, at, main)
@@ -102,7 +102,7 @@ fun package_modules(request, owner: int) {
     }
     kc_source_slot(owner, kept, 0)
     if kept == 0 {
-        sp_error(kc_package_origin(request, true), "пакеты подключают друг друга по кругу: все файлы папки импортированы как модули")
+        sp_error(kc_package_origin(request, true), (kc_english() ? "import cycle: all files in this directory were imported as modules" : "пакеты подключают друг друга по кругу: все файлы папки импортированы как модули"))
     }
 }
 
@@ -197,7 +197,7 @@ fun package_metadata(owner: int) {
         if first.len == 0 {
             first = name.clone()
         } else if name.len > 0 && name != first {
-            sp_error(kc_source_position(file), "в одной папке — один пакет: здесь {name}, а в других файлах {first}")
+            sp_error(kc_source_position(file), (kc_english() ? "one package per directory. Found {name} here and {first} in other files" : "в одной папке — один пакет: здесь {name}, а в других файлах {first}"))
         }
         source_options(owner, file)
     }

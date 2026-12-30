@@ -5,7 +5,7 @@ when build.os != "web" {
         raw := asset_text(package_child(lab_directory(root), "assets/catalog-legacy.json"))
         entries := jv_get(jv_parse(&raw), "entries")
         if kc_jv_kind(entries) != 'a' {
-            cli_fatal("lab/assets/catalog-legacy.json: нужен список entries")
+            cli_fatal((kc_english() ? "lab/assets/catalog-legacy.json: expected an entries list" : "lab/assets/catalog-legacy.json: нужен список entries"))
         }
         index: map[string, int]
         next: list[int]
@@ -33,7 +33,7 @@ when build.os != "web" {
                     if e.anchor == anchor {
                         if chosen >= 0 {
                             key := jv_text(old, "legacyKey")
-                            cli_fatal("lab/assets/catalog-legacy.json: неоднозначный пример {key}")
+                            cli_fatal((kc_english() ? "lab/assets/catalog-legacy.json: ambiguous example {key}" : "lab/assets/catalog-legacy.json: неоднозначный пример {key}"))
                         }
                         chosen = j
                     }

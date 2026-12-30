@@ -31,7 +31,7 @@ when build.os != "web" {
 
     fun sv_move(plan: &ShBuild, path, to: &string) -> bool {
         if sh_filesystem(10, sh_store(path), sh_store(to)) == 0 {
-            tc_error(plan.origin, "embed.shader: не удалось переместить {path} в {to}")
+            tc_error(plan.origin, (kc_english() ? "embed.shader: cannot move {path} to {to}" : "embed.shader: не удалось переместить {path} в {to}"))
             return false
         }
         return true
@@ -64,7 +64,7 @@ when build.os != "web" {
         for tool in &tools {
             id := st_tool(tool).identity
             if id == 0 {
-                tc_error(plan.origin, "embed.shader target {plan.target}: нужен {tool} в PATH")
+                tc_error(plan.origin, (kc_english() ? "embed.shader target {plan.target} requires {tool} in PATH" : "embed.shader target {plan.target}: нужен {tool} в PATH"))
                 return ""
             }
             identity.push("|")
@@ -82,7 +82,7 @@ when build.os != "web" {
                 return true
             }
         }
-        tc_error(plan.origin, "embed.shader: @compute: не подтверждены границы, интерфейс или точность SPIR-V после оптимизации")
+        tc_error(plan.origin, (kc_english() ? "embed.shader: @compute: cannot verify SPIR-V bounds, interface or precision after optimization" : "embed.shader: @compute: не подтверждены границы, интерфейс или точность SPIR-V после оптимизации"))
         return false
     }
 
@@ -175,7 +175,7 @@ when build.os != "web" {
         job := plan.job
         work := kc_cli_workdir(dir)
         if work == 0 {
-            tc_error(plan.origin, "embed.shader: не удалось создать временный каталог в {tr_text(dir)}")
+            tc_error(plan.origin, (kc_english() ? "embed.shader: cannot create a temporary directory in {tr_text(dir)}" : "embed.shader: не удалось создать временный каталог в {tr_text(dir)}"))
             return 0
         }
         tmp := tr_text(sh_filesystem(2, work, sh_store("module")))
@@ -227,7 +227,7 @@ when build.os != "web" {
                 return 0
             }
             if tr_text(reflection).len == 0 {
-                tc_error(plan.origin, "embed.shader: пустое описание интерфейса SPIR-V")
+                tc_error(plan.origin, (kc_english() ? "embed.shader: empty SPIR-V interface description" : "embed.shader: пустое описание интерфейса SPIR-V"))
                 return 0
             }
             if !sv_layout(job, reflection) {
@@ -248,7 +248,7 @@ when build.os != "web" {
         at := sh_store(&tmp)
         data := kc_shader_job_read(job, at)
         if data == 0 {
-            tc_error(plan.origin, "embed.shader: инструмент не создал результат {tmp}")
+            tc_error(plan.origin, (kc_english() ? "embed.shader: tool did not produce {tmp}" : "embed.shader: инструмент не создал результат {tmp}"))
             return 0
         }
         if plan.target == "spirv" && !sv_guard(plan, data) {
@@ -258,7 +258,7 @@ when build.os != "web" {
             return 0
         }
         if !sv_publish(job, at, path, key, data, reflection) {
-            tc_error(plan.origin, "embed.shader: не удалось записать кэш {tr_text(path)}")
+            tc_error(plan.origin, (kc_english() ? "embed.shader: cannot write cache {tr_text(path)}" : "embed.shader: не удалось записать кэш {tr_text(path)}"))
             return 0
         }
         return data
@@ -268,14 +268,14 @@ when build.os != "web" {
         stage := tr_text(stage_id)
         target := tr_text(target_id)
         if !sh_stage_name(&stage) {
-            tc_error(origin, "embed.shader: stage — vertex, fragment или compute; получен {stage}")
+            tc_error(origin, (kc_english() ? "embed.shader: expected vertex, fragment or compute for stage, got {stage}" : "embed.shader: stage — vertex, fragment или compute; получен {stage}"))
             return 0
         }
         metal := target == "msl" || target == "metallib"
         hlsl := target == "hlsl50" || target == "hlsl60" || target == "dxil" || target == "dxbc"
         es := target == "essl300" || target == "essl100"
         if !metal && !hlsl && !es && target != "glsl330" && target != "glsl120" && target != "spirv" && target != "wgsl" && target != "reflect" {
-            tc_error(origin, "embed.shader: неизвестный target {target} (glsl330, glsl120, essl300, essl100, spirv, msl, metallib, hlsl50, hlsl60, dxil, dxbc, wgsl, reflect)")
+            tc_error(origin, (kc_english() ? "embed.shader: unknown target {target} (glsl330, glsl120, essl300, essl100, spirv, msl, metallib, hlsl50, hlsl60, dxil, dxbc, wgsl, reflect)" : "embed.shader: неизвестный target {target} (glsl330, glsl120, essl300, essl100, spirv, msl, metallib, hlsl50, hlsl60, dxil, dxbc, wgsl, reflect)"))
             return 0
         }
         plan := ShBuild{job: job, origin: origin, stage: stage.clone(), target: target.clone(), path: tr_text(path),

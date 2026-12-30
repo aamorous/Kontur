@@ -83,11 +83,11 @@ fun ed_methods(items: *EdItems, type_id: int, kind: TcTypeKind) -> string {
         return "used reserved peak growths reserve reserve_virtual trim reset"
     case TcTypeKind.List:
         if kc_tc_type(type_id, 18) == 0 {
-            ed_item(*items, "map", "map(project) — преобразовать элементы в новый список")
-            ed_item(*items, "where", "where(test) — собрать подходящие элементы в новый список")
+            ed_item(*items, "map", (kc_english() ? "map(project) — transform each element into a new list" : "map(project) — преобразовать элементы в новый список"))
+            ed_item(*items, "where", (kc_english() ? "where(test) — collect matching elements in a new list" : "where(test) — собрать подходящие элементы в новый список"))
             if kc_tc_type(type_id, 17) == 0 {
-                ed_item(*items, "retain", "retain(test) — оставить подходящие элементы на месте. Можно продолжить через .each(action)")
-                ed_item(*items, "each", "each(action) — изменить элементы на месте")
+                ed_item(*items, "retain", (kc_english() ? "retain(test) — keep matches in place. Can be followed by .each(action)" : "retain(test) — оставить подходящие элементы на месте. Можно продолжить через .each(action)"))
+                ed_item(*items, "each", (kc_english() ? "each(action) — modify elements in place" : "each(action) — изменить элементы на месте"))
             }
         }
         return "push insert swap pop get remove swap_remove clear reserve len cap clone take"
@@ -115,14 +115,14 @@ fun ed_methods(items: *EdItems, type_id: int, kind: TcTypeKind) -> string {
 
 fun ed_method_detail(type_id: int, kind: TcTypeKind, name: &string) -> string {
     if name == "remove" && kind == TcTypeKind.Map {
-        return "remove(k: {ed_type(kc_typecheck_map_key_argument(type_id))}) -> {ed_type(kc_tc_type(type_id, 1))}? — удалить и забрать значение"
+        return (kc_english() ? "remove(k: {ed_type(kc_typecheck_map_key_argument(type_id))}) -> {ed_type(kc_tc_type(type_id, 1))}? — remove the key and take the value" : "remove(k: {ed_type(kc_typecheck_map_key_argument(type_id))}) -> {ed_type(kc_tc_type(type_id, 1))}? — удалить и забрать значение").clone()
     }
     if name == "remove" && kind == TcTypeKind.Pool {
         element := ed_type(kc_tc_type(type_id, 1))
-        return "remove(h: handle[{element}]) -> {element}? — удалить и забрать элемент"
+        return (kc_english() ? "remove(h: handle[{element}]) -> {element}? — remove and take the element" : "remove(h: handle[{element}]) -> {element}? — удалить и забрать элемент").clone()
     }
     if name == "take" && (kind == TcTypeKind.Map || kind == TcTypeKind.Pool || kind == TcTypeKind.List) {
-        return "take() -> {tc_name(type_id)} — забрать весь контейнер, оставить пустой"
+        return (kc_english() ? "take() -> {tc_name(type_id)} — take the whole container and leave it empty" : "take() -> {tc_name(type_id)} — забрать весь контейнер, оставить пустой").clone()
     }
     return "{tc_name(type_id)}.{name}"
 }
@@ -235,14 +235,14 @@ fun ed_local_names(items: *EdItems, procedure, line: int) {
 fun ed_names(output, owner, procedure, file, line: int) {
     items := EdItems{output: output}
     cp_put(output, ",\"items\":[")
-    ed_item(*items, "asm", "asm(a, out b) {{ … }} — нативные инструкции внутри unsafe")
-    ed_item(*items, "file", "видимость только внутри файла")
-    ed_item(*items, "ptr", "ptr[T] — сырой указатель. Чтение через &T, изменение через *T")
+    ed_item(*items, "asm", (kc_english() ? "asm(a, out b) {{ … }} — native instructions inside unsafe" : "asm(a, out b) {{ … }} — нативные инструкции внутри unsafe"))
+    ed_item(*items, "file", (kc_english() ? "visible only within this file" : "видимость только внутри файла"))
+    ed_item(*items, "ptr", (kc_english() ? "ptr[T] — raw pointer. Use &T for reading and *T for writing" : "ptr[T] — сырой указатель. Чтение через &T, изменение через *T"))
     for word in lex_words("package import fun struct enum union const return if else for in switch select case default break continue defer errdefer true false none nil try catch unsafe extern export or when pub") {
-        ed_item(*items, &word, word == "for" ? "for x in &xs читает, in *xs изменяет, in xs забирает владеющий список" : "слово языка")
+        ed_item(*items, &word, word == "for" ? (kc_english() ? "for x in &xs reads, in *xs modifies, in xs takes ownership of the list" : "for x in &xs читает, in *xs изменяет, in xs забирает владеющий список") : (kc_english() ? "keyword" : "слово языка"))
     }
     for type_id in &ti_named_types {
-        ed_item(*items, tc_name(type_id), "тип")
+        ed_item(*items, tc_name(type_id), (kc_english() ? "a type" : "тип"))
     }
     ed_package_items(*items, owner, file, false)
     if procedure != 0 {

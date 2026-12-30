@@ -113,9 +113,9 @@ fun kc_typecheck_cpp_overload(expression, symbol: int) -> int {
     }
     if survivors != 1 {
         if survivors != 0 {
-            tc_error(expression, "C++: неоднозначная перегрузка {tc_text(4, symbol)}; укажите типы аргументов явно")
+            tc_error(expression, (kc_english() ? "C++: ambiguous overload for {tc_text(4, symbol)}. Specify the argument types" : "C++: неоднозначная перегрузка {tc_text(4, symbol)}; укажите типы аргументов явно"))
         } else {
-            tc_error(expression, "C++: нет подходящей перегрузки {tc_text(4, symbol)} для этих аргументов")
+            tc_error(expression, (kc_english() ? "C++: no matching overload of {tc_text(4, symbol)} for these arguments" : "C++: нет подходящей перегрузки {tc_text(4, symbol)} для этих аргументов"))
         }
         return builtins.int_id
     }

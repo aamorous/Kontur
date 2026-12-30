@@ -212,7 +212,7 @@ when build.os != "web" {
             }
             kc_drop_input(module)
             if !valid {
-                return sn_issue(&site, "@compute: не подтверждены границы, интерфейс или точность SPIR-V после оптимизации")
+                return sn_issue(&site, (kc_english() ? "@compute: cannot verify SPIR-V bounds, interface or precision after optimization" : "@compute: не подтверждены границы, интерфейс или точность SPIR-V после оптимизации"))
             }
         }
         data := sn_read(sh_store(&reflected), limit)

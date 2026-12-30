@@ -34,7 +34,7 @@ fun kc_check_assign(statement: int) {
             part := tc_check_slice(destination)
             kc_tc_expr_set(destination, 2, part)
             if kc_tc_type(actual, 5) == 0 || tc_kind(part) != TcTypeKind.List || kc_tc_type(part, 1) != kc_tc_type(actual, 1) || kc_tc_type(kc_tc_expr(kc_tc_expr(destination, 3), 2), 18) != 0 {
-                tc_error(destination, "присваивание срезу — пакет simd с таким же типом элементов")
+                tc_error(destination, (kc_english() ? "slice assignment requires a SIMD vector with the same element type" : "присваивание срезу — пакет simd с таким же типом элементов"))
                 return
             }
             base := kc_tc_expr(destination, 3)
@@ -48,7 +48,7 @@ fun kc_check_assign(statement: int) {
     if operation != LexKind.Assign {
         op_text := da_tok_text(operation)
         if places != 1 || values != 1 {
-            vm_error(position, "{op_text} — по одному слева и справа")
+            vm_error(position, (kc_english() ? "{op_text} requires one operand on each side" : "{op_text} — по одному слева и справа"))
             return
         }
         destination := kc_ob_item(3, statement, 0)
@@ -69,7 +69,7 @@ fun kc_check_assign(statement: int) {
             actual := kc_typecheck_expr(binary, type_id)
             kc_tc_expr_set(binary, 2, actual)
             if actual != type_id {
-                vm_error(position, "{op_text}: получится {tc_name(actual)}, а здесь {tc_name(type_id)}")
+                vm_error(position, (kc_english() ? "{op_text} produces {tc_name(actual)}, expected {tc_name(type_id)}" : "{op_text}: получится {tc_name(actual)}, а здесь {tc_name(type_id)}"))
             }
             // Keep the checked RHS, but never execute the cloned LHS.
             kc_da_value(statement, 0, kc_tc_expr(binary, 4))
@@ -79,7 +79,7 @@ fun kc_check_assign(statement: int) {
             actual := kc_typecheck_expr(value, 0)
             kc_use_value(value, false)
             if !tc_integer(type_id) || !tc_integer(actual) {
-                vm_error(position, "сдвиг — для целых чисел")
+                vm_error(position, (kc_english() ? "bit shifts require integers" : "сдвиг — для целых чисел"))
             }
             tc_shift_count(type_id, value)
             return
@@ -87,21 +87,21 @@ fun kc_check_assign(statement: int) {
         _ = kc_typecheck_expr(value, type_id)
         kc_use_value(value, false)
         if tc_string(type_id) {
-            vm_error(position, "строки не складываются через {op_text}: это скрытое выделение памяти; s.push(x) или temp.format")
+            vm_error(position, (kc_english() ? "concatenating strings with {op_text} would allocate implicitly. Use s.push(x) or interpolation" : "строки не складываются через {op_text}: это скрытое выделение памяти; s.push(x) или temp.format"))
             return
         }
         wrapping := operation == LexKind.PlusWrapAssign || operation == LexKind.MinusWrapAssign || operation == LexKind.StarWrapAssign
         if (operation == LexKind.PercentAssign || operation == LexKind.AmpAssign ||
             operation == LexKind.PipeAssign || operation == LexKind.CaretAssign) && !tc_integer(type_id) {
-            vm_error(position, "эта операция — для целых, а здесь {tc_name(type_id)}")
+            vm_error(position, (kc_english() ? "this operation requires integers, got {tc_name(type_id)}" : "эта операция — для целых, а здесь {tc_name(type_id)}"))
         } else if wrapping && !tc_integer(type_id) {
-            hint := tc_numeric(type_id) ? " (у дробных переполнения нет: просто +=, -=, *=)" : ""
-            vm_error(position, "{op_text} — по кругу, для целых, а здесь {tc_name(type_id)}{hint}")
+            hint := tc_numeric(type_id) ? (kc_english() ? " (use +=, -= or *= for floating point)" : " (у дробных переполнения нет: просто +=, -=, *=)") : ""
+            vm_error(position, (kc_english() ? "{op_text} wraps integers, got {tc_name(type_id)}{hint}" : "{op_text} — по кругу, для целых, а здесь {tc_name(type_id)}{hint}"))
         } else if !tc_numeric(type_id) {
-            vm_error(position, "{op_text} — только для чисел, а здесь {tc_name(type_id)}")
+            vm_error(position, (kc_english() ? "{op_text} requires numbers, got {tc_name(type_id)}" : "{op_text} — только для чисел, а здесь {tc_name(type_id)}"))
         }
         else if tc_half(type_id) {
-            vm_error(position, "f16 только хранят: h = f16(f32(h) + x)")
+            vm_error(position, (kc_english() ? "f16 is for storage only. Use h = f16(f32(h) + x)" : "f16 только хранят: h = f16(f32(h) + x)"))
         }
         else {
             tc_expect_assignable(value, type_id)
@@ -118,7 +118,7 @@ fun kc_check_assign(statement: int) {
         kc_use_value(value, true)
         parts := da_parts(actual, places)
         if !parts.valid {
-            vm_error(position, "слева {places} мест, а справа одно значение типа {tc_name(actual)}")
+            vm_error(position, (kc_english() ? "{places} targets on the left but just one value of type {tc_name(actual)} on the right" : "слева {places} мест, а справа одно значение типа {tc_name(actual)}"))
             return
         }
         for index in 0..places {
@@ -137,7 +137,7 @@ fun kc_check_assign(statement: int) {
                 tc_record_script_binding(kc_tc_expr(base, 2), kc_tc_expr(destination, 26), value)
             }
             if type_id != parts.types[index] && !(kc_arena_string_memory(destination) != 0 && tc_string(parts.types[index])) {
-                tc_error(destination, "сюда нужен {tc_name(type_id)}, а результат — {tc_name(parts.types[index])}")
+                tc_error(destination, (kc_english() ? "expected {tc_name(type_id)}, got result of type {tc_name(parts.types[index])}" : "сюда нужен {tc_name(type_id)}, а результат — {tc_name(parts.types[index])}"))
             }
             kc_note_mutation(destination, at)
             kc_typecheck_note_resize(destination, "=")
@@ -149,7 +149,7 @@ fun kc_check_assign(statement: int) {
         return
     }
     if values != places {
-        vm_error(position, "слева {places}, справа {values}")
+        vm_error(position, (kc_english() ? "{places} targets on the left, {values} values on the right" : "слева {places}, справа {values}"))
         return
     }
     if places > 1 {

@@ -206,7 +206,7 @@ fun sr_script(registry, script, file: int, main_seen: *bool) {
         }
         if hooks[slot] != 0 {
             line := kc_ts_proc(hooks[slot], 4, 0)
-            tc_error_at(2, hook, "system.scripts: в {filename} несколько callbacks {tc_text(6, hook)} (предыдущий на строке {line})")
+            tc_error_at(2, hook, (kc_english() ? "system.scripts: {filename} has multiple {tc_text(6, hook)} callbacks (previous one on line {line})" : "system.scripts: в {filename} несколько callbacks {tc_text(6, hook)} (предыдущий на строке {line})"))
             duplicate[slot] = true
         } else {
             hooks[slot] = hook
@@ -226,9 +226,9 @@ fun sr_script(registry, script, file: int, main_seen: *bool) {
         }
         signature := kc_tc_type(wanted, 15)
         if !sr_fits(hook, signature) {
-            suffix := kc_tc_proc(signature, 1) != builtins.void_id ? " с результатом void" : ""
-            actual := kc_tc_proc(hook, 0) > 0 ? "обобщённая процедура" : tc_name(kc_ep_proc_type(hook))
-            tc_error_at(2, hook, "system.scripts: {name} в {filename} — нужна {tc_name(wanted)} или её префикс параметров{suffix}; здесь {actual}")
+            suffix := kc_tc_proc(signature, 1) != builtins.void_id ? (kc_english() ? " returning void" : " с результатом void") : ""
+            actual := kc_tc_proc(hook, 0) > 0 ? (kc_english() ? "generic function" : "обобщённая процедура") : tc_name(kc_ep_proc_type(hook))
+            tc_error_at(2, hook, (kc_english() ? "system.scripts: {name} in {filename} expects {tc_name(wanted)} or a prefix of its parameters{suffix}, got {actual}" : "system.scripts: {name} в {filename} — нужна {tc_name(wanted)} или её префикс параметров{suffix}; здесь {actual}"))
             continue
         }
         kc_ga_push_named(item, sr_bound(sr_adapter(hook, wanted)), tc_native_text(&name))

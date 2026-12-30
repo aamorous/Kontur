@@ -18,7 +18,7 @@ fun kg_mesh_inputs(s: *KgStage, camera: bool) {
 fun kg_mesh_vertex(m: *KgModule, s: *KgStage, f: &KgFunction) {
     if f.args[0].ty != "shader.Vertex" || f.args.len > 2 ||
     (f.args.len == 2 && (f.args[1].role != "uniform" || f.args[1].ty != "shader.Camera")) {
-        kg_error(*m, "shader.attach: @vertex ожидает shader.Vertex и при необходимости uniform shader.Camera", f.line)
+        kg_error(*m, (kc_english() ? "shader.attach: @vertex expects shader.Vertex and optionally uniform shader.Camera" : "shader.attach: @vertex ожидает shader.Vertex и при необходимости uniform shader.Camera"), f.line)
         return
     }
     camera := f.args.len == 2
@@ -54,7 +54,7 @@ fun kg_default_vertex(m: *KgModule, f: &KgFunction) -> string {
         s.declarations.push("layout(location=0) out vec4 k_out_value;\n")
         s.output = "k_out_value = k_in_tint;\n"
     } else {
-        kg_error(*m, "shader.attach: без vertex фрагмент принимает shader.Pixel или vec4", f.line)
+        kg_error(*m, (kc_english() ? "shader.attach: without an explicit vertex stage the fragment takes shader.Pixel or vec4" : "shader.attach: без vertex фрагмент принимает shader.Pixel или vec4"), f.line)
         return ""
     }
     s.prelude.push("vec4 ku_p = vec4(k_in_pos, 1.0);\n")

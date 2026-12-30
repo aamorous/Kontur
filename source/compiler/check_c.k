@@ -20,7 +20,7 @@ when build.os != "web" {
             }
         }
         if warnings.len != 0 {
-            cli_write("анализатор, {name}: {warnings.len}\n")
+            cli_write((kc_english() ? "analyzer, {name}: {warnings.len}\n" : "анализатор, {name}: {warnings.len}\n"))
             for i in 0..warnings.len {
                 if i == 5 {
                     break
@@ -43,11 +43,11 @@ when build.os != "web" {
         }
         caller := kc_path_full(tc_native_text("."))
         if !kc_cli_chdir(kc_path_parent(program)) {
-            cli_fatal("kontur self check-c: нет папки программы {tr_text(program)}")
+            cli_fatal((kc_english() ? "kontur self check-c: program directory not found: {tr_text(program)}" : "kontur self check-c: нет папки программы {tr_text(program)}"))
         }
         result := cli_capture(host_args({"timeout", "30", tr_text(binary)}))
         if !kc_cli_chdir(caller) {
-            cli_fatal("kontur self check-c: не вернуться в {tr_text(caller)}")
+            cli_fatal((kc_english() ? "kontur self check-c: cannot return to {tr_text(caller)}" : "kontur self check-c: не вернуться в {tr_text(caller)}"))
         }
         at := text_find(&result.errors, "MemorySanitizer", 0)
         if at >= 0 {
@@ -82,7 +82,7 @@ when build.os != "web" {
         }
         file := package_child(work, "{name}.c")
         if !cli_save(file, &code.output) {
-            cli_fatal("kontur self check-c: не записать {tr_text(file)}")
+            cli_fatal((kc_english() ? "kontur self check-c: cannot write {tr_text(file)}" : "kontur self check-c: не записать {tr_text(file)}"))
         }
         summary.count += 1
         if summary.gcc {
@@ -97,7 +97,7 @@ when build.os != "web" {
     fun self_check_c(root: int) -> bool {
         checks := CheckReport{gcc: info_on_path("gcc"), msan: info_on_path("clang") && info_on_path("timeout")}
         if !checks.gcc && !checks.msan {
-            cli_write("kontur self check-c: нужен GCC или Clang с timeout\n", true)
+            cli_write((kc_english() ? "kontur self check-c: requires GCC or Clang and timeout\n" : "kontur self check-c: нужен GCC или Clang с timeout\n"), true)
             return false
         }
         work := developer_work()
@@ -105,10 +105,10 @@ when build.os != "web" {
         for path in developer_programs(root, false) {
             self_inspect(*checks, work, &path)
         }
-        cli_write("программ: {checks.count}, GCC проверил {checks.analyzed}, замечаний: {checks.warnings}\n")
-        cli_write("MemorySanitizer: успешных запусков {checks.executed}, ошибок {checks.failures}\n")
+        cli_write((kc_english() ? "programs: {checks.count}, analyzed by GCC: {checks.analyzed}, findings: {checks.warnings}\n" : "программ: {checks.count}, GCC проверил {checks.analyzed}, замечаний: {checks.warnings}\n"))
+        cli_write((kc_english() ? "MemorySanitizer: {checks.executed} successful runs, {checks.failures} failures\n" : "MemorySanitizer: успешных запусков {checks.executed}, ошибок {checks.failures}\n"))
         if checks.analyzed + checks.executed + checks.failures == 0 {
-            cli_write("kontur self check-c: ни одна программа не проверена\n", true)
+            cli_write((kc_english() ? "kontur self check-c: no programs were checked\n" : "kontur self check-c: ни одна программа не проверена\n"), true)
             return false
         }
         return checks.failures == 0

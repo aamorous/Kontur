@@ -8,7 +8,7 @@ when build.os != "web" {
             data = kc_cli_binary(path, addr(size))
         }
         if size < 0 || (size != 0 && data == 0) {
-            cli_fatal("не прочитать {tr_text(path)}")
+            cli_fatal((kc_english() ? "cannot read {tr_text(path)}" : "не прочитать {tr_text(path)}"))
         }
         result: string
         if data != 0 {
@@ -26,7 +26,7 @@ when build.os != "web" {
     fun asset_text(path: int) -> string {
         input := cli_text(path)
         if input.error != 0 || input.nul {
-            cli_fatal("не прочитать {tr_text(path)}")
+            cli_fatal((kc_english() ? "cannot read {tr_text(path)}" : "не прочитать {tr_text(path)}"))
         }
         return tr_text(input.data)
     }
@@ -35,7 +35,7 @@ when build.os != "web" {
         path := relative.len == 0 ? root : package_child(root, relative)
         items := kc_directory(path)
         if items == 0 {
-            cli_fatal("не прочитать каталог {tr_text(path)}")
+            cli_fatal((kc_english() ? "cannot read directory {tr_text(path)}" : "не прочитать каталог {tr_text(path)}"))
         }
         return items
     }
@@ -49,7 +49,7 @@ when build.os != "web" {
 
     fun asset_subdirs(paths, root: int, relative: &string, depth: int) {
         if depth > 128 {
-            cli_fatal("слишком глубокая вложенность каталогов в {tr_text(root)}")
+            cli_fatal((kc_english() ? "directory nesting too deep in {tr_text(root)}" : "слишком глубокая вложенность каталогов в {tr_text(root)}"))
         }
         cli_word(paths, relative)
         items := asset_directory(root, relative)

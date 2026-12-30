@@ -9,12 +9,12 @@ when build.os != "web" {
     // a working executable there already, even if merging this profile fails.
     fun kc_profile_build(options, driver, output, file, args: int) -> bool {
         if CcMode(kc_cc_mode(options)) != CcMode.Release {
-            cli_fatal("--pgo — для обычной сборки Clang")
+            cli_fatal((kc_english() ? "--pgo requires a standard Clang build" : "--pgo — для обычной сборки Clang"))
             return false
         }
         work := kc_cli_workdir(kc_path_parent(kc_path_full(output)))
         if work == 0 {
-            cli_fatal("kontur --pgo: не удалось создать папку рядом с {tr_text(output)}")
+            cli_fatal((kc_english() ? "kontur --pgo: cannot create a directory next to {tr_text(output)}" : "kontur --pgo: не удалось создать папку рядом с {tr_text(output)}"))
             return false
         }
         kc_cli_temporary(work, true)
@@ -31,11 +31,11 @@ when build.os != "web" {
         run := kc_cli_args()
         kc_cli_push(run, instrumented)
         cli_append(run, args, 0)
-        cli_write("kontur: --pgo: запуск для замера\n")
+        cli_write((kc_english() ? "kontur: --pgo: starting the profiling run\n" : "kontur: --pgo: запуск для замера\n"))
         code := kc_cli_here(run)
         kc_cli_release(run)
         if code != 0 {
-            cli_write("kontur: --pgo: программа вышла с кодом {code} (замер всё равно взят)\n", true)
+            cli_write((kc_english() ? "kontur: --pgo: program exited with code {code}. Using the collected profile\n" : "kontur: --pgo: программа вышла с кодом {code} (замер всё равно взят)\n"), true)
         }
         merge := kc_cli_args()
         cli_word(merge, "llvm-profdata")
@@ -45,7 +45,7 @@ when build.os != "web" {
         kc_cli_push(merge, raw)
         result := cli_capture(merge)
         if result.code != 0 {
-            cli_fatal("--pgo с clang: нужен llvm-profdata\n{result.errors}")
+            cli_fatal((kc_english() ? "--pgo with Clang requires llvm-profdata\n{result.errors}" : "--pgo с clang: нужен llvm-profdata\n{result.errors}"))
             return false
         }
         profile := tc_native_text("-fprofile-instr-use={tr_text(merged)}")

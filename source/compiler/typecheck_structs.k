@@ -112,7 +112,7 @@ fun ts_file_type(type_id: int) -> int {
 fun ts_exposed_type(type_id, origin: int, name: &string) {
     hidden := ts_file_type(type_id)
     if hidden != 0 {
-        sp_error(origin, "{name} открыто пакету, но тип {tc_name(hidden)} объявлен file; откройте тип пакету или сделайте объявление file")
+        sp_error(origin, (kc_english() ? "{name} is visible to the package, but type {tc_name(hidden)} is file-private. Expose the type or mark the declaration file" : "{name} открыто пакету, но тип {tc_name(hidden)} объявлен file; откройте тип пакету или сделайте объявление file"))
     }
 }
 
@@ -140,7 +140,7 @@ fun kc_typecheck_resolve_struct(type_id: int) {
         return
     }
     if kc_tr_type(type_id, 1) != 0 {
-        sp_error(kc_ts_position(type_id, 0, 0), "структура {tc_name(type_id)} содержит саму себя (используйте box, list или handle)")
+        sp_error(kc_ts_position(type_id, 0, 0), (kc_english() ? "struct {tc_name(type_id)} contains itself. Use box, list or handle" : "структура {tc_name(type_id)} содержит саму себя (используйте box, list или handle)"))
         return
     }
     kc_ts_type_set(type_id, 0, 1)
@@ -169,7 +169,7 @@ fun kc_typecheck_resolve_struct(type_id: int) {
         origin := kc_ts_position(type_id, 1, index)
         for previous in 0..kc_tc_type(type_id, 23) {
             if ts_field_name(type_id, previous) == name {
-                sp_error(origin, "поле {name} уже есть")
+                sp_error(origin, (kc_english() ? "duplicate field {name}" : "поле {name} уже есть"))
             }
         }
         field_type := kc_typecheck_resolve_type(kc_ts_field(type_id, index, 1))
@@ -178,10 +178,10 @@ fun kc_typecheck_resolve_struct(type_id: int) {
         }
         ts_stored_struct(field_type)
         if tr_contains_view(0, field_type) {
-            sp_error(origin, "поле {name}: структура хранит своё, а это вид (он освободился бы раньше неё); своё — {ts_own_name(field_type)}, а итератору хватит номера (at: int), строку — параметром")
+            sp_error(origin, (kc_english() ? "field {name}: structs own their data. A borrow could expire first. Use {ts_own_name(field_type)} or store an iterator position (at: int) and pass the string as an argument" : "поле {name}: структура хранит своё, а это вид (он освободился бы раньше неё); своё — {ts_own_name(field_type)}, а итератору хватит номера (at: int), строку — параметром"))
         }
         if field_type == builtins.void_id {
-            sp_error(origin, "у поля не может быть типа void")
+            sp_error(origin, (kc_english() ? "a field cannot have type void" : "у поля не может быть типа void"))
         }
         stored_type := field_type
         storage := 0
@@ -203,16 +203,16 @@ fun kc_typecheck_resolve_struct(type_id: int) {
                     }
                 }
                 if later {
-                    sp_error(arena_origin, "арена {arena_text} — объявите её выше {name}: она освобождается после того, что в ней")
+                    sp_error(arena_origin, (kc_english() ? "declare arena {arena_text} before {name} so it outlives its contents" : "арена {arena_text} — объявите её выше {name}: она освобождается после того, что в ней"))
                 }
                 else {
-                    sp_error(arena_origin, "в {tc_name(type_id)} нет поля {arena_text} (арены): mem: arena, потом {name}: list[T] in mem")
+                    sp_error(arena_origin, (kc_english() ? "{tc_name(type_id)} has no arena field {arena_text}. Declare mem: arena before {name}: list[T] in mem" : "в {tc_name(type_id)} нет поля {arena_text} (арены): mem: arena, потом {name}: list[T] in mem"))
                 }
             } else if kc_tc_type(kc_tc_field(type_id, at, 0), 29) == 0 {
-                sp_error(arena_origin, "{arena_text} — не арена, а {tc_name(kc_tc_field(type_id, at, 0))}: mem: arena")
+                sp_error(arena_origin, (kc_english() ? "{arena_text} has type {tc_name(kc_tc_field(type_id, at, 0))}. Expected mem: arena" : "{arena_text} — не арена, а {tc_name(kc_tc_field(type_id, at, 0))}: mem: arena"))
             }
             else if !tc_string(field_type) && tc_kind(field_type) != TcTypeKind.Map && (tc_kind(field_type) != TcTypeKind.List || kc_tc_type(field_type, 18) != 0) {
-                sp_error(arena_origin, "в арене — string, list[T] или map[K, V]: {name} in {arena_text} (а здесь {tc_name(field_type)})")
+                sp_error(arena_origin, (kc_english() ? "an arena can store string, list[T] or map[K, V]. Field {name} in {arena_text} has type {tc_name(field_type)}" : "в арене — string, list[T] или map[K, V]: {name} in {arena_text} (а здесь {tc_name(field_type)})"))
             }
             else {
                 storage = at + 1
@@ -233,8 +233,8 @@ fun kc_typecheck_resolve_struct(type_id: int) {
             kind := tc_kind(field_type)
             empty := kind == TcTypeKind.Int || kind == TcTypeKind.Float || kind == TcTypeKind.Bool || tc_string(field_type) || kind == TcTypeKind.List || kind == TcTypeKind.Map || kind == TcTypeKind.Set || kind == TcTypeKind.Option
             if !empty {
-                suffix := template ? " в {tc_name(type_id)}" : ""
-                sp_error(kc_ts_position(type_id, 3, index), "поле {name}{suffix}: omitempty — для чисел, bool, string, list, map, set и T? (у {tc_name(field_type)} нет «пусто»)")
+                suffix := template ? (kc_english() ? " in {tc_name(type_id)}" : " в {tc_name(type_id)}") : ""
+                sp_error(kc_ts_position(type_id, 3, index), (kc_english() ? "field {name}{suffix}: omitempty supports numbers, bool, string, list, map, set and T?. Type {tc_name(field_type)} has no empty value" : "поле {name}{suffix}: omitempty — для чисел, bool, string, list, map, set и T? (у {tc_name(field_type)} нет «пусто»)"))
             }
         }
         kc_ts_append(type_id, index, stored_type, storage, kc_ts_field(type_id, index, 3) != 0 || bound, c_name, bound)
@@ -246,7 +246,7 @@ fun kc_typecheck_resolve_struct(type_id: int) {
             previous_json := kc_ts_actual(type_id, previous, 0)
             previous_name := previous_json != 0 ? tr_text(previous_json) : ts_field_name(type_id, previous)
             if kc_ts_actual(type_id, index, 1) == 0 && kc_ts_actual(type_id, previous, 1) == 0 && name == previous_name {
-                sp_error(kc_ts_actual(type_id, index, 2), "в json у {tc_text(15, type_id, previous)} и {tc_text(15, type_id, index)} одно имя «{name}»")
+                sp_error(kc_ts_actual(type_id, index, 2), (kc_english() ? "{tc_text(15, type_id, previous)} and {tc_text(15, type_id, index)} share the JSON name '{name}'" : "в json у {tc_text(15, type_id, previous)} и {tc_text(15, type_id, index)} одно имя «{name}»"))
             }
         }
     }
@@ -258,12 +258,12 @@ fun kc_typecheck_resolve_struct(type_id: int) {
         drop := binding != 0 && kc_tc_binding_package(binding) ? kc_tc_name(0, drop_name, kc_tc_package_scope(binding), 0) : 0
         origin := kc_ts_position(type_id, 4, 0)
         if drop == 0 || TcSymbolKind(kc_tc_symbol(drop, 0)) != TcSymbolKind.Procedure {
-            sp_error(origin, "@resource {tc_name(type_id)}: нет функции {qualifier}.{tc_text(11, drop_name)}")
+            sp_error(origin, (kc_english() ? "@resource {tc_name(type_id)}: no function {qualifier}.{tc_text(11, drop_name)}" : "@resource {tc_name(type_id)}: нет функции {qualifier}.{tc_text(11, drop_name)}"))
         }
         else {
             procedure := kc_tc_item(2, drop, 0)
             if kc_tc_proc(procedure, 6) != 1 {
-                sp_error(origin, "@resource {tc_name(type_id)}: {qualifier}.{tc_text(11, drop_name)} отпускает — у неё один параметр, указатель (а здесь {kc_tc_proc(procedure, 6)})")
+                sp_error(origin, (kc_english() ? "@resource {tc_name(type_id)}: the release function {qualifier}.{tc_text(11, drop_name)} needs one pointer parameter, got {kc_tc_proc(procedure, 6)}" : "@resource {tc_name(type_id)}: {qualifier}.{tc_text(11, drop_name)} отпускает — у неё один параметр, указатель (а здесь {kc_tc_proc(procedure, 6)})"))
             }
             else {
                 kc_ts_type_set(type_id, 3, procedure)
@@ -284,17 +284,17 @@ fun kc_typecheck_resolve_struct(type_id: int) {
                 }
                 existing := kc_tc_type(type_id, 26)
                 if existing != 0 {
-                    tc_error_at(2, procedure, "у {tc_name(type_id)} уже есть @drop — {tc_text(6, existing)} (строка {kc_ts_proc(existing, 4, 0)})")
+                    tc_error_at(2, procedure, (kc_english() ? "{tc_name(type_id)} already has @drop {tc_text(6, existing)} on line {kc_ts_proc(existing, 4, 0)}" : "у {tc_name(type_id)} уже есть @drop — {tc_text(6, existing)} (строка {kc_ts_proc(existing, 4, 0)})"))
                     continue
                 }
                 if kc_tc_proc(procedure, 6) != 1 || kc_tc_parameter(procedure, 0, 1) == 0 {
-                    tc_error_at(2, procedure, "@drop {tc_text(6, procedure)}: один параметр — *{tc_name(type_id)} (поменять и отпустить) или {tc_name(type_id)} (забрать)")
+                    tc_error_at(2, procedure, (kc_english() ? "@drop {tc_text(6, procedure)} requires one parameter, *{tc_name(type_id)} to modify and release or {tc_name(type_id)} to take ownership" : "@drop {tc_text(6, procedure)}: один параметр — *{tc_name(type_id)} (поменять и отпустить) или {tc_name(type_id)} (забрать)"))
                 }
                 if kc_ts_proc(procedure, 3, 0) != 0 {
-                    tc_error_at(2, procedure, "@drop {tc_text(6, procedure)} ничего не возвращает: его зовёт компилятор — результат некому взять")
+                    tc_error_at(2, procedure, (kc_english() ? "@drop {tc_text(6, procedure)} must return nothing. The compiler calls it implicitly" : "@drop {tc_text(6, procedure)} ничего не возвращает: его зовёт компилятор — результат некому взять"))
                 }
                 if kc_tc_proc(procedure, 0) != 0 {
-                    tc_error_at(2, procedure, "@drop {tc_text(6, procedure)} — не обобщённая")
+                    tc_error_at(2, procedure, (kc_english() ? "@drop {tc_text(6, procedure)} cannot be generic" : "@drop {tc_text(6, procedure)} — не обобщённая"))
                 }
                 kc_ts_type_set(type_id, 4, procedure)
                 kc_ts_proc_drop(procedure, type_id)
@@ -318,7 +318,7 @@ fun kc_typecheck_resolve_union(type_id: int) {
     name := tc_text(11, kc_ts_union(type_id, 0, 0))
     origin := kc_ts_union(type_id, 4, 0)
     if kc_tr_type(type_id, 1) != 0 {
-        sp_error(origin, "union {name} содержит сам себя (используйте list или box)")
+        sp_error(origin, (kc_english() ? "union {name} contains itself. Use list or box" : "union {name} содержит сам себя (используйте list или box)"))
         return
     }
     kc_ts_type_set(type_id, 0, 1)
@@ -332,7 +332,7 @@ fun kc_typecheck_resolve_union(type_id: int) {
     tc_set_context(19, kc_tc_package_scope(owner))
     tc_set_context(18, -1)
     if kc_ts_union(type_id, 1, 0) == 0 {
-        sp_error(origin, "в union {name} нет типов")
+        sp_error(origin, (kc_english() ? "union {name} has no variants" : "в union {name} нет типов"))
     }
     for index in 0..kc_ts_union(type_id, 1, 0) {
         node := kc_ts_union(type_id, 2, index)
@@ -340,16 +340,16 @@ fun kc_typecheck_resolve_union(type_id: int) {
         ts_stored_struct(variant)
         at := tr_position(node)
         if variant == builtins.void_id {
-            sp_error(at, "в union не бывает void")
+            sp_error(at, (kc_english() ? "a union cannot contain void" : "в union не бывает void"))
         }
         if kc_ts_union(type_id, 3, 0) == 0 {
             ts_exposed_type(variant, at, &name)
         }
         if tr_contains_view(0, variant) {
-            sp_error(at, "union не хранит вид на чужую строку: string")
+            sp_error(at, (kc_english() ? "a union cannot store a borrowed string. Use string" : "union не хранит вид на чужую строку: string"))
         }
         if tc_union_case(type_id, variant) >= 0 {
-            sp_error(at, "{tc_name(variant)} в {name} уже есть")
+            sp_error(at, (kc_english() ? "{tc_name(variant)} is already present in {name}" : "{tc_name(variant)} в {name} уже есть"))
         }
         kc_ts_union_push(type_id, variant)
         kc_ts_type_set(type_id, 2, kc_tc_type(type_id, 12) != 0 || kc_tc_type(variant, 12) != 0 ? 1 : 0)
@@ -401,18 +401,18 @@ fun kc_typecheck_signature(procedure: int) {
             type_id = builtins.text_view
         }
         if type_id == builtins.void_id {
-            sp_error(ast_parameter_at(procedure, index), "у параметра не может быть типа void")
+            sp_error(ast_parameter_at(procedure, index), (kc_english() ? "a parameter cannot have type void" : "у параметра не может быть типа void"))
         }
         if kc_tc_parameter(procedure, index, 2) != 0 {
             origin := ast_parameter_at(procedure, index)
             if index != parameters - 1 {
-                sp_error(origin, "..T — только последний параметр")
+                sp_error(origin, (kc_english() ? "..T must be the last parameter" : "..T — только последний параметр"))
             }
             if mode != 0 {
-                sp_error(origin, "..T только читают: без &")
+                sp_error(origin, (kc_english() ? "..T is already read-only. Omit &" : "..T только читают: без &"))
             }
             if kc_ts_proc(procedure, 8, index) != 0 {
-                sp_error(origin, "у ..T нет значения по умолчанию: без аргументов он пустой")
+                sp_error(origin, (kc_english() ? "..T has no default. Without arguments it is empty" : "у ..T нет значения по умолчанию: без аргументов он пустой"))
             }
             type_id = ti_type(TcTypeKind.List, type_id, 0, TiShape.Slice)
         }
@@ -431,7 +431,7 @@ fun kc_typecheck_signature(procedure: int) {
             if shader || foreign || (parameters != 1 && !sh_with_uniform(procedure)) || kc_tc_parameter(procedure, 0, 0) != result ||
             ParameterMode(kc_tc_parameter(procedure, 0, 1)) != ParameterMode.Own ||
             (attr == "compute" ? result != builtins.f32_id : !sh_vec4(result)) {
-                tc_error_at(2, procedure, "нужна одна стадия, @compute для f32 -> f32, @vertex или @fragment для vec4 -> vec4")
+                tc_error_at(2, procedure, (kc_english() ? "specify a single stage: @compute for f32 -> f32, @vertex or @fragment for vec4 -> vec4" : "нужна одна стадия, @compute для f32 -> f32, @vertex или @fragment для vec4 -> vec4"))
             }
             shader = true
         }
@@ -442,13 +442,13 @@ fun kc_typecheck_signature(procedure: int) {
         }
         origin := ast_expression(ExprKind.Ident, ast_parameter_at(procedure, index))
         if !shader || foreign || exported || index != 1 || parameters != 2 || kc_tc_proc(procedure, 0) != 0 {
-            tc_error(origin, "uniform допустим только вторым параметром @vertex, @fragment или @compute")
+            tc_error(origin, (kc_english() ? "uniform is only valid on the second parameter of @vertex, @fragment or @compute" : "uniform допустим только вторым параметром @vertex, @fragment или @compute"))
         } else if kc_ts_proc(procedure, 8, index) != 0 || kc_tc_parameter(procedure, index, 2) != 0 {
-            tc_error(origin, "у uniform нет значения по умолчанию или переменного числа аргументов")
+            tc_error(origin, (kc_english() ? "uniform cannot be variadic or have a default value" : "у uniform нет значения по умолчанию или переменного числа аргументов"))
         } else {
             _ = sh_uniform_layout(kc_tc_parameter(procedure, index, 0), origin)
             if ts_has_attr(procedure, "compute") && ce_layout(kc_tc_parameter(procedure, index, 0)).size > 16384 {
-                tc_error(origin, "@compute: размер uniform превышает 16 КиБ")
+                tc_error(origin, (kc_english() ? "@compute: uniform exceeds 16 KiB" : "@compute: размер uniform превышает 16 КиБ"))
             }
         }
     }
@@ -461,26 +461,26 @@ fun kc_typecheck_signature(procedure: int) {
         }
         hidden := ts_file_type(result)
         if hidden != 0 {
-            tc_error_at(2, procedure, "{name} открыто пакету, но тип {tc_name(hidden)} объявлен file; откройте тип пакету или сделайте объявление file")
+            tc_error_at(2, procedure, (kc_english() ? "{name} is visible to the package, but type {tc_name(hidden)} is file-private. Expose the type or mark the declaration file" : "{name} открыто пакету, но тип {tc_name(hidden)} объявлен file; откройте тип пакету или сделайте объявление file"))
         }
     }
     if (foreign || exported) && kc_call_package(owner, 0, 0) == 0 {
-        what := foreign ? "C-функции" : "export-процедуры"
+        what := foreign ? (kc_english() ? "a C function" : "C-функции") : (kc_english() ? "an exported function" : "export-процедуры")
         for index in 0..parameters {
             type_id := kc_tc_parameter(procedure, index, 0)
             if !ts_c_compatible(type_id) {
-                sp_error(ast_parameter_at(procedure, index), "у {what} параметр — число, bool, enum или ptr[T], а здесь {tc_name(type_id)} (строку в C: temp.cstr(s))")
+                sp_error(ast_parameter_at(procedure, index), (kc_english() ? "{what} takes numbers, bool, enums or ptr[T], got {tc_name(type_id)}. Use temp.cstr(s) for a C string" : "у {what} параметр — число, bool, enum или ptr[T], а здесь {tc_name(type_id)} (строку в C: temp.cstr(s))"))
             }
             else if kc_tc_parameter(procedure, index, 1) == 1 {
-                sp_error(ast_parameter_at(procedure, index), "у {what} параметры — значения; изменить через C: ptr[T] и addr(x)")
+                sp_error(ast_parameter_at(procedure, index), (kc_english() ? "{what} takes arguments by value. Use ptr[T] and addr(x) for C to modify a value" : "у {what} параметры — значения; изменить через C: ptr[T] и addr(x)"))
             }
         }
         if !ts_c_compatible(result) {
-            tc_error_at(2, procedure, "{what} возвращает число, bool, enum, ptr[T] или ничего, а здесь {tc_name(result)}")
+            tc_error_at(2, procedure, (kc_english() ? "{what} must return a number, bool, enum, ptr[T] or nothing, got {tc_name(result)}" : "{what} возвращает число, bool, enum, ptr[T] или ничего, а здесь {tc_name(result)}"))
         }
     }
     if foreign && kc_ts_proc(procedure, 10, 0) != 0 {
-        tc_error_at(2, procedure, "у extern fun нет тела: она сделана в C")
+        tc_error_at(2, procedure, (kc_english() ? "extern fun has no body because C provides the implementation" : "у extern fun нет тела: она сделана в C"))
     }
 }
 

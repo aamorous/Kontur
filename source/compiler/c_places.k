@@ -101,7 +101,7 @@ fun cg_index_access(e: int, access: CgAccess) -> string {
     address := access == CgAccess.Address
     read := access == CgAccess.Read
     if !read && kc_tc_type(t, 18) != 0 {
-        kc_cli_fatal(tc_native_text(address ? "внутренняя ошибка: адрес элемента soa list" : "внутренняя ошибка: элемент soa list как место"))
+        kc_cli_fatal(tc_native_text(address ? (kc_english() ? "internal error: address of a soa list element" : "внутренняя ошибка: адрес элемента soa list") : (kc_english() ? "internal error: soa list element used as a location" : "внутренняя ошибка: элемент soa list как место")))
     }
     if kind == TcTypeKind.Map && !read {
         target := cg_clone_expr(e)
@@ -170,8 +170,8 @@ fun cg_index_access(e: int, access: CgAccess) -> string {
 fun cg_ident_place(e: int, address: bool) -> string {
     symbol := cg_symbol(e)
     if kc_tc_symbol(symbol, 24) != 0 {
-        reason := address ? "адрес элемента soa list" : "элемент soa list как место"
-        kc_cli_fatal(tc_native_text("внутренняя ошибка: {reason} ({tc_text(4, symbol)})"))
+        reason := address ? (kc_english() ? "address of a soa list element" : "адрес элемента soa list") : (kc_english() ? "soa list element used as a location" : "элемент soa list как место")
+        kc_cli_fatal(tc_native_text((kc_english() ? "internal error: {reason} ({tc_text(4, symbol)})" : "внутренняя ошибка: {reason} ({tc_text(4, symbol)})")))
     }
     name := symbol != 0 ? cp_name(CpName.Symbol, symbol) : "0"
     if cg_reference(symbol) {

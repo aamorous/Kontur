@@ -71,7 +71,7 @@ fun kf_build(path, data: int) -> int {
     }
     result := tc_native_text(&formatted)
     if !kc_fmt_save(path, data, result) {
-        cli_write("kontur fmt: {tr_text(path)} — форматирование при сборке не записано\n", true)
+        cli_write((kc_english() ? "kontur fmt: {tr_text(path)} — cannot save formatting during build\n" : "kontur fmt: {tr_text(path)} — форматирование при сборке не записано\n"), true)
         return data
     }
     return result
@@ -88,7 +88,7 @@ fun kf_collect(selection: *KfSelection, path: int) {
         if file == "-" || path_suffix(&file, ".k") {
             kc_cli_push(selection.files, path)
         } else {
-            cli_write("kontur fmt: форматируются только файлы .k: {file}\n", true)
+            cli_write((kc_english() ? "kontur fmt: expected a .k file, got {file}\n" : "kontur fmt: форматируются только файлы .k: {file}\n"), true)
             selection.errors += 1
         }
         return
@@ -104,7 +104,7 @@ fun kf_collect(selection: *KfSelection, path: int) {
         selection.visited[full] = true
         entries := kc_directory(current)
         if entries == 0 {
-            cli_write("kontur fmt: не читается каталог {tr_text(current)}\n", true)
+            cli_write((kc_english() ? "kontur fmt: cannot read directory {tr_text(current)}\n" : "kontur fmt: не читается каталог {tr_text(current)}\n"), true)
             selection.errors += 1
             continue
         }
@@ -137,12 +137,12 @@ fun kf_process(path: int, check: bool) -> int {
     read := cli_text(stream ? 0 : path)
     if read.nul {
         pos := cli_end(tr_text(read.data))
-        cli_write("kontur fmt: {file}:{pos.line}:{pos.column}: нулевой байт в исходнике\n", true)
+        cli_write((kc_english() ? "kontur fmt: {file}:{pos.line}:{pos.column}: null byte in source\n" : "kontur fmt: {file}:{pos.line}:{pos.column}: нулевой байт в исходнике\n"), true)
         return 2
     }
     input := read.data
     if input == 0 {
-        cli_write("kontur fmt: не читается {file}\n", true)
+        cli_write((kc_english() ? "kontur fmt: cannot read {file}\n" : "kontur fmt: не читается {file}\n"), true)
         return 2
     }
     original := tr_text(input)
@@ -152,7 +152,7 @@ fun kf_process(path: int, check: bool) -> int {
     }
     formatted := kf_format(&original)
     if !kf_same_tokens(&original, &formatted) {
-        cli_write("kontur fmt: {file} — не тронут: после выравнивания текст читался бы иначе (это ошибка fmt)\n", true)
+        cli_write((kc_english() ? "kontur fmt: {file} unchanged. Formatting would change the program (formatter bug)\n" : "kontur fmt: {file} — не тронут: после выравнивания текст читался бы иначе (это ошибка fmt)\n"), true)
         return 2
     }
     if stream {
@@ -163,7 +163,7 @@ fun kf_process(path: int, check: bool) -> int {
         return 0
     }
     if !check && !kc_fmt_save(path, input, tc_native_text(&formatted)) {
-        cli_write("kontur fmt: не записывается {file}\n", true)
+        cli_write((kc_english() ? "kontur fmt: cannot write {file}\n" : "kontur fmt: не записывается {file}\n"), true)
         return 2
     }
     cli_write("{file}\n")

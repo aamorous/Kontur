@@ -239,7 +239,7 @@ fun ed_symbol_help(symbol: int) -> EdHelp {
         prefix := mutable ? "*" : borrowed && type_id != builtins.text_view ? "&" : ""
         return EdHelp{text: "{name}: {prefix}{ed_type(type_id)}", position: position}
     case TcSymbolKind.Global:
-        return EdHelp{text: "{name}: {ed_type(type_id)}   // глобальная", position: position}
+        return EdHelp{text: (kc_english() ? "{name}: {ed_type(type_id)}   // global" : "{name}: {ed_type(type_id)}   // глобальная").clone(), position: position}
     case TcSymbolKind.Constant:
         return EdHelp{text: "{name} const: {ed_type(type_id)}", position: position}
     case TcSymbolKind.Procedure:
@@ -260,9 +260,9 @@ fun ed_symbol_help(symbol: int) -> EdHelp {
     case TcSymbolKind.Package:
         owner := kc_tc_symbol(symbol, 16)
         if owner != 0 && kc_sp_package(owner, 1) != 0 {
-            return EdHelp{text: "пакет {name} — заголовок C {tr_text(kc_ed_node(8, owner, 0))}"}
+            return EdHelp{text: (kc_english() ? "package {name} — C header {tr_text(kc_ed_node(8, owner, 0))}" : "пакет {name} — заголовок C {tr_text(kc_ed_node(8, owner, 0))}").clone()}
         }
-        return EdHelp{text: "пакет {name}"}
+        return EdHelp{text: (kc_english() ? "package {name}" : "пакет {name}").clone()}
     case TcSymbolKind.Module:
         return EdHelp{text: "import \"std:{name}\""}
     }
@@ -282,7 +282,7 @@ fun ed_field_help(expression: int) -> EdHelp {
     field >= 0 && field < kc_tc_type(receiver, 23) {
         name := tc_text(15, receiver, field)
         type_id := kc_tc_field(receiver, field, 0)
-        return EdHelp{text: "{name}: {ed_type(type_id)}   // поле {tc_name(receiver)}", position: kc_ed_node(7, receiver, field)}
+        return EdHelp{text: (kc_english() ? "{name}: {ed_type(type_id)}   // field {tc_name(receiver)}" : "{name}: {ed_type(type_id)}   // поле {tc_name(receiver)}").clone(), position: kc_ed_node(7, receiver, field)}
     }
     if receiver != 0 && tc_kind(receiver) == TcTypeKind.Enum {
         return EdHelp{text: "{tc_name(receiver)}.{tc_text(0, expression)}", position: ed_type_position(receiver)}

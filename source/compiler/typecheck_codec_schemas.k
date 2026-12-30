@@ -60,14 +60,14 @@ fun tc_json_construction(type_id, origin: int, seen: *map[int, bool]) {
             owner := kc_tc_type(type_id, 24)
             if !kc_typecheck_seen(owner, kc_tc_field(type_id, index, 1) != 0, tc_context(12)) {
                 package_name := owner != 0 ? tc_text(10, owner) : ""
-                tc_error(origin, "json.decode: у {tc_name(type_id)} есть закрытые поля; декодирование выполняет пакет {package_name}")
+                tc_error(origin, (kc_english() ? "json.decode: {tc_name(type_id)} has private fields. Decode it in package {package_name}" : "json.decode: у {tc_name(type_id)} есть закрытые поля; декодирование выполняет пакет {package_name}"))
                 break
             }
             tc_json_construction(kc_tc_field(type_id, index, 0), origin, *seen)
         }
     } else if kind == TcTypeKind.List || kind == TcTypeKind.Map || kind == TcTypeKind.Option {
         element := kc_tc_type(type_id, 1)
-        kc_typecheck_require_empty(origin, element, tc_native_text("json.decode создаёт элемент"))
+        kc_typecheck_require_empty(origin, element, tc_native_text((kc_english() ? "json.decode constructs an element" : "json.decode создаёт элемент")))
         tc_json_construction(element, origin, *seen)
     } else if kind == TcTypeKind.Array {
         tc_json_construction(kc_tc_type(type_id, 1), origin, *seen)
@@ -77,7 +77,7 @@ fun tc_json_construction(type_id, origin: int, seen: *map[int, bool]) {
 fun tc_json_type(type_id, origin: int, decode: bool, what: &string, codecs: *CodecTypes) -> bool {
     kind := tc_kind(type_id)
     if kind == TcTypeKind.List && kc_tc_type(type_id, 17) != 0 && decode {
-        tc_error(origin, "{what}: в вид на чужой список не прочитать: нужен свой list")
+        tc_error(origin, (kc_english() ? "{what}: decoding requires an owned list" : "{what}: в вид на чужой список не прочитать: нужен свой list"))
         return false
     }
     if codecs.seen.has(type_id) {
@@ -89,7 +89,7 @@ fun tc_json_type(type_id, origin: int, decode: bool, what: &string, codecs: *Cod
     case TcTypeKind.Int, TcTypeKind.Float, TcTypeKind.Bool, TcTypeKind.String, TcTypeKind.Enum, TcTypeKind.Set:
     case TcTypeKind.Str:
         if decode {
-            tc_error(origin, "{what}: вид на чужую строку не заполнить из json: string")
+            tc_error(origin, (kc_english() ? "{what}: decoding JSON requires an owned string" : "{what}: вид на чужую строку не заполнить из json: string"))
             accepted = false
         }
     case TcTypeKind.Struct:
@@ -101,19 +101,19 @@ fun tc_json_type(type_id, origin: int, decode: bool, what: &string, codecs: *Cod
             if tc_json_skip(type_id, index) || (decode && kc_tc_field(type_id, index, 2) != 0 && field_type == builtins.text_view) {
                 continue
             }
-            accepted = tc_json_type(field_type, origin, decode, "{what}, поле {tc_text(15, type_id, index)}", *codecs)
+            accepted = tc_json_type(field_type, origin, decode, (kc_english() ? "{what}, field {tc_text(15, type_id, index)}" : "{what}, поле {tc_text(15, type_id, index)}"), *codecs)
         }
     case TcTypeKind.List, TcTypeKind.Array, TcTypeKind.Option:
         accepted = tc_json_type(kc_tc_type(type_id, 1), origin, decode, what, *codecs)
     case TcTypeKind.Map:
         if kc_tc_type(type_id, 2) != builtins.string_id {
-            tc_error(origin, "{what}: у json ключи — строки: map[string, V], а здесь {tc_name(type_id)}")
+            tc_error(origin, (kc_english() ? "{what}: JSON keys must be strings. Expected map[string, V], got {tc_name(type_id)}" : "{what}: у json ключи — строки: map[string, V], а здесь {tc_name(type_id)}"))
             accepted = false
         } else {
             accepted = tc_json_type(kc_tc_type(type_id, 1), origin, decode, what, *codecs)
         }
     default:
-        tc_error(origin, "{what}: {tc_name(type_id)} так не переводится в json (числа, bool, строки, перечисления, структуры, списки, массивы, map[string, V], T?)")
+        tc_error(origin, (kc_english() ? "{what}: cannot encode {tc_name(type_id)} as JSON. Supported types are numbers, bool, strings, enums, structs, lists, arrays, map[string, V] and T?" : "{what}: {tc_name(type_id)} так не переводится в json (числа, bool, строки, перечисления, структуры, списки, массивы, map[string, V], T?)"))
         accepted = false
     }
     if accepted {
@@ -144,7 +144,7 @@ fun tc_binary_type(type_id, origin: int, check: *BinarySchema) -> bool {
             owner := kc_tc_type(type_id, 24)
             hidden := from != 0 && owner != 0 && from != owner && !kc_tc_binding_package(owner) && kc_tc_field(type_id, index, 1) == 0
             if kc_tc_field(type_id, index, 2) != 0 || hidden {
-                tc_error(origin, "std:{check.api}: поле {tc_name(type_id)}.{tc_text(15, type_id, index)} привязано к арене или недоступно из этого пакета")
+                tc_error(origin, (kc_english() ? "std:{check.api}: field {tc_name(type_id)}.{tc_text(15, type_id, index)} belongs to an arena or is inaccessible from this package" : "std:{check.api}: поле {tc_name(type_id)}.{tc_text(15, type_id, index)} привязано к арене или недоступно из этого пакета"))
                 return false
             }
             if !tc_binary_type(kc_tc_field(type_id, index, 0), origin, *check) {
@@ -169,7 +169,7 @@ fun tc_binary_type(type_id, origin: int, check: *BinarySchema) -> bool {
         accepted = false
     }
     if !accepted {
-        tc_error(origin, "std:{check.api}: тип {tc_name(type_id)} не поддерживается")
+        tc_error(origin, (kc_english() ? "std:{check.api}: unsupported type {tc_name(type_id)}" : "std:{check.api}: тип {tc_name(type_id)} не поддерживается"))
         return false
     }
     if check.emit {

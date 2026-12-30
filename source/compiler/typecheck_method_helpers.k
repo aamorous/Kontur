@@ -18,19 +18,19 @@ fun tc_builtin_type_literal(initial: int) -> bool {
 fun tc_check_place(expression: int, mutating: bool) -> int {
     type_id := kc_typecheck_expr(expression, 0)
     if !tc_place(expression) {
-        tc_error(expression, "здесь нужно место (переменная, поле, элемент), а это значение")
+        tc_error(expression, (kc_english() ? "expected a variable, field or element, found a temporary value" : "здесь нужно место (переменная, поле, элемент), а это значение"))
         return type_id
     }
     if mutating && kc_tc_expr(expression, 65) != 0 {
-        tc_error(expression, "через & нельзя менять значение. Используйте * для изменения")
+        tc_error(expression, (kc_english() ? "& grants read access. Use * for mutation" : "через & нельзя менять значение. Используйте * для изменения"))
     }
     if mutating && !kc_place_mutable(expression) {
-        tc_error(expression, "{tc_expr_name(expression)} нельзя менять: {move_why_immutable(expression)}")
+        tc_error(expression, (kc_english() ? "cannot modify {tc_expr_name(expression)}: {move_why_immutable(expression)}" : "{tc_expr_name(expression)} нельзя менять: {move_why_immutable(expression)}"))
     }
     left := kc_tc_expr(expression, 3)
     owner := kc_tc_expr(left, 2)
     if mutating && tc_expr_kind(expression) == ExprKind.Field && owner != 0 && tc_kind(owner) == TcTypeKind.Struct && kc_tc_type(owner, 27) != 0 {
-        tc_need_unsafe(expression, "{tc_expr_name(left)}.ptr = ... — другой указатель в ресурсе (старый не отпущен)")
+        tc_need_unsafe(expression, (kc_english() ? "{tc_expr_name(left)}.ptr = ... would replace a resource pointer without releasing the old one" : "{tc_expr_name(left)}.ptr = ... — другой указатель в ресурсе (старый не отпущен)"))
     }
     return type_id
 }
@@ -73,8 +73,8 @@ fun tc_get_result(expression, element: int, how: &string) -> int {
     }
     if kc_tc_type(element, 12) != 0 {
         call_kind := tc_call_kind(expression)
-        copy := call_kind == CallKind.MapGet ? "m[k].clone() (вынуть — m.remove(k))" : (call_kind == CallKind.PoolGet ? "p[h].clone() (вынуть — p.remove(h))" : "xs[i].clone()")
-        tc_error(expression, "get смотрит на значение, а не копирует, а {tc_name(element)} владеет памятью: if v := &{how} {{ ... }} (смотрит), {how}?.поле, копия — {copy}")
+        copy := call_kind == CallKind.MapGet ? (kc_english() ? "m[k].clone() (use m.remove(k) to take the value)" : "m[k].clone() (вынуть — m.remove(k))") : (call_kind == CallKind.PoolGet ? (kc_english() ? "p[h].clone() (use p.remove(h) to take the value)" : "p[h].clone() (вынуть — p.remove(h))") : "xs[i].clone()")
+        tc_error(expression, (kc_english() ? "get borrows its result and {tc_name(element)} owns memory. Use if v := &{how} {{ ... }}, {how}?.field or copy it with {copy}" : "get смотрит на значение, а не копирует, а {tc_name(element)} владеет памятью: if v := &{how} {{ ... }} (смотрит), {how}?.поле, копия — {copy}"))
     }
     return ti_type(TcTypeKind.Option, element)
 }
@@ -84,7 +84,7 @@ fun kc_typecheck_handle_argument(argument, pool_type: int) {
     actual := kc_typecheck_expr(argument, expected)
     tc_used(argument)
     if actual != expected && kc_tc_type(actual, 13) != expected {
-        tc_error(argument, "нужна ручка {tc_name(expected)}, а здесь {tc_name(actual)}")
+        tc_error(argument, (kc_english() ? "expected a {tc_name(expected)} handle, got {tc_name(actual)}" : "нужна ручка {tc_name(expected)}, а здесь {tc_name(actual)}"))
     }
 }
 

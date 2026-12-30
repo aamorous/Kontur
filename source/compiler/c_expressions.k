@@ -233,29 +233,29 @@ fun cg_string_reason(e: int) -> string {
             proc_name := tc_text(6, procedure)
             reason := cg_proc_reason(procedure)
             if reason.len > 0 {
-                return "на выходе: результат {proc_name} — своя строка ({reason}, строка {cg_reason_line(procedure)}), а это вид — копия"
+                return (kc_english() ? "return: {proc_name} requires an owned string ({reason}, line {cg_reason_line(procedure)}). Copying a borrow" : "на выходе: результат {proc_name} — своя строка ({reason}, строка {cg_reason_line(procedure)}), а это вид — копия").clone()
             }
-            return "на выходе: результат {proc_name} — своя строка, а это вид — копия"
+            return (kc_english() ? "return: {proc_name} requires an owned string. Copying a borrow" : "на выходе: результат {proc_name} — своя строка, а это вид — копия").clone()
         }
     }
-    why := "только для чтения (параметр &string, кусок s[a..b]), а здесь нужна своя строка"
+    why := (kc_english() ? "a read-only string (&string or s[a..b]) is used where an owned string is required" : "только для чтения (параметр &string, кусок s[a..b]), а здесь нужна своя строка")
     switch tc_expr_kind(e) {
     case ExprKind.Ident:
         symbol := cg_symbol(e)
         if symbol != 0 && cg_symbol_kind(symbol) == TcSymbolKind.Variable {
             origin := kc_vs_read(1, symbol, 4)
             if origin != 0 {
-                return "{tc_text(0, e)} — вид ({expression_source_text(origin)}), а поле, список и map хранят своё"
+                return (kc_english() ? "{tc_text(0, e)} is borrowed ({expression_source_text(origin)}), but fields, lists and maps own their values" : "{tc_text(0, e)} — вид ({expression_source_text(origin)}), а поле, список и map хранят своё").clone()
             }
         }
         return "{tc_text(0, e)} — {why}"
     case ExprKind.Call:
         if tc_call_kind(e) == CallKind.TempFormat {
-            return "temp.format — текст во временной памяти кадра, а здесь нужна своя строка"
+            return (kc_english() ? "temp.format stores text in frame memory. An owned string is required here" : "temp.format — текст во временной памяти кадра, а здесь нужна своя строка").clone()
         }
-        return "результат — кусок строки (без копии), а здесь нужна своя"
+        return (kc_english() ? "the result is a string slice. An owned string is required here" : "результат — кусок строки (без копии), а здесь нужна своя").clone()
     case ExprKind.Index:
-        return "кусок s[a..b] смотрит в чужую строку, а здесь нужна своя"
+        return (kc_english() ? "s[a..b] borrows a string. An owned string is required here" : "кусок s[a..b] смотрит в чужую строку, а здесь нужна своя").clone()
     default:
         return why.clone()
     }
@@ -267,23 +267,23 @@ fun cg_copy_reason(e: int) -> string {
         symbol := cg_symbol(e)
         name := tc_text(4, symbol)
         if kc_tc_symbol(symbol, 4) != 0 {
-            return "{name} сохраняет независимое значение; изменение или передача значения не позволяет убрать копию"
+            return (kc_english() ? "{name} needs an independent value. Mutation or a move prevents copy elimination" : "{name} сохраняет независимое значение; изменение или передача значения не позволяет убрать копию").clone()
         }
         if cg_symbol_kind(symbol) == TcSymbolKind.Parameter {
             if ParameterMode(kc_proof_symbol(symbol, 5)) == ParameterMode.Read {
-                return "{name} — параметр только для чтения, а здесь нужна своя строка"
+                return (kc_english() ? "{name} is a read-only parameter. An owned string is required here" : "{name} — параметр только для чтения, а здесь нужна своя строка").clone()
             }
-            return "{name} — &-параметр (строка того, кто позвал), а здесь нужна своя"
+            return (kc_english() ? "{name} borrows the caller's string. An owned string is required here" : "{name} — &-параметр (строка того, кто позвал), а здесь нужна своя").clone()
         }
         if cg_symbol_kind(symbol) == TcSymbolKind.Global {
-            return "{name} — глобальная, а здесь нужна своя строка"
+            return (kc_english() ? "{name} is a global. An owned string is required here" : "{name} — глобальная, а здесь нужна своя строка").clone()
         }
-        return "{name} — элемент списка в цикле, а здесь нужна своя строка"
+        return (kc_english() ? "{name} is a list element in a loop. An owned string is required here" : "{name} — элемент списка в цикле, а здесь нужна своя строка").clone()
     }
     if kind == ExprKind.Field || kind == ExprKind.Index {
-        return "поле или элемент остаётся на месте, а здесь нужна своя строка"
+        return (kc_english() ? "the field or element stays in place. An owned string is required here" : "поле или элемент остаётся на месте, а здесь нужна своя строка").clone()
     }
-    return "здесь нужна своя строка"
+    return (kc_english() ? "an owned string is required here" : "здесь нужна своя строка").clone()
 }
 
 // Convert the expression at its use site. A view of a literal can be
@@ -381,7 +381,7 @@ fun cg_arena_value(e, symbol: int) -> string {
     }
     address := kc_task_symbol(symbol, 1) != 0 ? "" : "&"
     name := tc_text(4, symbol)
-    cg_log(e, "байты строки копируются в арену {name} (string in {name}), без копии в куче")
+    cg_log(e, (kc_english() ? "string bytes copied to arena {name} (string in {name}) without a heap copy" : "байты строки копируются в арену {name} (string in {name}), без копии в куче"))
     return "k_arena_str(k_arena_get({address}{cp_name(CpName.Symbol, symbol)}), {value})"
 }
 

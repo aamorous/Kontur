@@ -117,7 +117,7 @@ when build.os != "web" {
             return tc_native_text(&errors)
         }
         status := kc_clang_status(unit)
-        return status == 0 ? 0 : tc_native_text("libclang не разобрал C++ (код {status})")
+        return status == 0 ? 0 : tc_native_text((kc_english() ? "libclang could not parse C++ (code {status})" : "libclang не разобрал C++ (код {status})"))
     }
 
     fun cxx_import(header: int, local: bool) -> int {
@@ -126,7 +126,7 @@ when build.os != "web" {
             cxx_library_state = found == 1 ? 1 : -1
         }
         if cxx_library_state < 0 {
-            return tc_native_text("импорт C++ требует libclang 14+; установите libclang или задайте KONTUR_LIBCLANG=/путь/к/libclang")
+            return tc_native_text((kc_english() ? "C++ imports require libclang 14 or later. Install it or set KONTUR_LIBCLANG=/path/to/libclang" : "импорт C++ требует libclang 14+; установите libclang или задайте KONTUR_LIBCLANG=/путь/к/libclang"))
         }
         cmd := cxx_driver()
         defer kc_cli_release(cmd)
@@ -138,13 +138,13 @@ when build.os != "web" {
         if !local {
             work = kc_cli_workdir(kc_cli_tmp())
             if work == 0 {
-                return tc_native_text("не создать временный каталог C++")
+                return tc_native_text((kc_english() ? "cannot create a temporary directory for C++" : "не создать временный каталог C++"))
             }
             input = package_child(work, "probe.hpp")
             if !cli_save(input, header_include(tr_text(header), false)) {
                 kc_sh_fs(11, input, 0)
                 kc_cli_rmdir(work)
-                return tc_native_text("не записывается временный файл C++")
+                return tc_native_text((kc_english() ? "cannot write the temporary C++ file" : "не записывается временный файл C++"))
             }
         }
         unit := kc_clang_open(input, cmd)
@@ -184,7 +184,7 @@ export fun kc_cxx_inclusion(file, name, depth: int) {
 
 fun cxx_scan(header: int, local: bool) -> int {
     when build.os == "web" {
-        return tc_native_text("импорт заголовков C++ требует нативного компилятора")
+        return tc_native_text((kc_english() ? "importing C++ headers requires a native compiler" : "импорт заголовков C++ требует нативного компилятора"))
     } else {
         return cxx_import(header, local)
     }

@@ -13,7 +13,7 @@ when build.os != "web" {
         for first < line.len && line[first] == ' ' {
             first += 1
         }
-        for tag in & {"ошибка:", "паника:", "Вывод:", "не для:", "нужен:", "нужна:"} {
+        for tag in & {"ошибка:", "паника:", "Вывод:", "не для:", "нужен:", "нужна:", "error:", "panic:", "output:", "skip:", "requires env:", "requires header:", "requires program:"} {
             if kf_prefix(line, first, tag) {
                 return true
             }
@@ -30,9 +30,9 @@ when build.os != "web" {
             if end == lines.len && doc_expectation(line) {
                 end = i
             }
-            if sh_starts(line, "// не для:") && kb_contains(line, "web") {
+            if (sh_starts(line, "// не для:") || sh_starts(line, "// skip:")) && kb_contains(line, "web") {
                 fixture.availability = "native"
-                fixture.requirements = "Нужен нативный запуск: тест помечен «не для: web»."
+                fixture.requirements = (kc_english() ? "Requires native execution. The test excludes web targets." : "Нужен нативный запуск: тест помечен «не для: web».").clone()
             }
         }
         for end > 0 && doc_trim(&lines[end - 1]).len == 0 {
@@ -58,10 +58,10 @@ when build.os != "web" {
         }
         if name == "e46_c_needs_unsafe.k" {
             fixture.availability = "native"
-            fixture.requirements = "Нужен нативный импорт string.h, чтобы проверить именно ограничение unsafe."
+            fixture.requirements = (kc_english() ? "Requires the native string.h import to check the unsafe restriction." : "Нужен нативный импорт string.h, чтобы проверить именно ограничение unsafe.").clone()
         } else if name == "p12_tasks_wait_each_other.k" {
             fixture.availability = "native"
-            fixture.requirements = "Нужен нативный планировщик для обнаружения взаимного ожидания задач; одностековая песочница не возобновляет эти задачи."
+            fixture.requirements = (kc_english() ? "Requires the native scheduler to detect a task deadlock. The single-stack sandbox cannot resume these tasks." : "Нужен нативный планировщик для обнаружения взаимного ожидания задач; одностековая песочница не возобновляет эти задачи.").clone()
         }
         return fixture
     }
@@ -116,12 +116,12 @@ when build.os != "web" {
                 out.push("<p>{doc_inline(&fixture.description)}</p>\n")
             }
             if fixture.availability == "native" {
-                out.push(doc_box("note", "Нативная среда", &fixture.requirements))
+                out.push(doc_box("note", (kc_english() ? "Native environment" : "Нативная среда"), &fixture.requirements))
                 out.push("\n")
             }
             out.push(doc_block("k", &fixture.code))
             out.push("\n")
-            out.push(doc_box(errors ? "err" : "panic", errors ? "Ошибка компиляции" : "Паника", &example.shown))
+            out.push(doc_box(errors ? "err" : "panic", errors ? (kc_english() ? "Compile error" : "Ошибка компиляции") : (kc_english() ? "Panic" : "Паника"), &example.shown))
             out.push("\n</div></details>\n")
         }
         out.push("</div>")

@@ -15,7 +15,7 @@ when build.os != "web" {
     fun lab_topic(catalog: *LabCatalog, chapter: *LabChapter, heading: &DocHeading, line: int) {
         lab_close_topic(*catalog, *chapter)
         if catalog.sections.has(heading.id) {
-            cli_fatal("{chapter.source}:{line}: повторный раздел {heading.id}")
+            cli_fatal((kc_english() ? "{chapter.source}:{line}: duplicate section {heading.id}" : "{chapter.source}:{line}: повторный раздел {heading.id}"))
         }
         parent: string
         level := heading.level - 1
@@ -44,7 +44,7 @@ when build.os != "web" {
         catalog: LabCatalog
         for page in &doc_book(root) {
             lines := sh_lines(asset_text(development_path(root, page.source)))
-            chapter := LabChapter{index: -1, section: "Начало", anchor: "start", group: page.group.clone(), source: page.source.clone()}
+            chapter := LabChapter{index: -1, section: (kc_english() ? "Getting started" : "Начало"), anchor: "start", group: page.group.clone(), source: page.source.clone()}
             i := 0
             for i < lines.len {
                 line := &lines[i]
@@ -69,7 +69,7 @@ when build.os != "web" {
                 if heading.level == 1 && catalog.topics.len == 0 {
                     heading = doc_intro()
                     if chapter.group.len == 0 {
-                        chapter.group = "Начало"
+                        chapter.group = (kc_english() ? "Getting started" : "Начало").clone()
                     }
                 }
                 if heading.level >= 2 {
@@ -90,7 +90,7 @@ when build.os != "web" {
             tags := "{t.group} {t.title} {t.id} {t.text}"
             if !t.child && !catalog.represented.has(&t.id) {
                 example := LabExample{group: t.group.clone(), section: t.title.clone(), kind: "reference", availability: "reference",
-                    requirements: "Справочный раздел документации.", source: t.source.clone(), anchor: t.id.clone(),
+                    requirements: (kc_english() ? "Reference section." : "Справочный раздел документации."), source: t.source.clone(), anchor: t.id.clone(),
                     tags: tags.clone(), origin: "topic", line: t.line}
                 lab_add(*catalog, example)
             }

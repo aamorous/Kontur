@@ -15,12 +15,12 @@ fun tc_shared_handle(type_id: int) -> bool {
 
 fun tc_check_spawn(expression: int, as_task: bool) -> int {
     what := as_task ? "task" : "thread"
-    into := as_task ? "в задачу" : "в поток"
+    into := as_task ? (kc_english() ? "to a task" : "в задачу") : (kc_english() ? "to a thread" : "в поток")
     tc_set_call_kind(expression, as_task ? CallKind.TaskRun : CallKind.ThreadRun)
     nothing := as_task ? builtins.void_id : ti_type(TcTypeKind.Thread, builtins.void_id)
     count := kc_tc_expr(expression, 12)
     if count == 0 || tc_expr_kind(kc_tc_item(0, expression, 0)) != ExprKind.Ident {
-        tc_error(expression, "{what} f(x): после {what} — имя процедуры и её аргументы")
+        tc_error(expression, (kc_english() ? "{what} f(x): put the function name and its arguments after {what}" : "{what} f(x): после {what} — имя процедуры и её аргументы"))
         for index in 0..count {
             _ = kc_typecheck_expr(kc_tc_item(0, expression, index), 0)
         }
@@ -29,11 +29,11 @@ fun tc_check_spawn(expression: int, as_task: bool) -> int {
     function := kc_tc_item(0, expression, 0)
     symbol := tc_lookup_ident(function)
     if symbol == 0 || TcSymbolKind(kc_tc_symbol(symbol, 0)) != TcSymbolKind.Procedure {
-        tc_error(function, "{tc_text(0, function)} — не процедура")
+        tc_error(function, (kc_english() ? "{tc_text(0, function)} is not a function" : "{tc_text(0, function)} — не процедура"))
         return nothing
     }
     if kc_tc_symbol(symbol, 7) != 1 || kc_tc_proc(kc_tc_item(2, symbol, 0), 0) > 0 {
-        tc_error(function, "{what} f(x): процедура одна такая (не перегруженная и не обобщённая): {tc_text(0, function)}")
+        tc_error(function, (kc_english() ? "{what} f(x): expected a single non-generic function without overloads, got {tc_text(0, function)}" : "{what} f(x): процедура одна такая (не перегруженная и не обобщённая): {tc_text(0, function)}"))
         return nothing
     }
     procedure := kc_tc_item(2, symbol, 0)
@@ -55,12 +55,12 @@ fun tc_check_spawn(expression: int, as_task: bool) -> int {
         mode := kc_tc_parameter(procedure, index, 1)
         origin := ast_parameter_at(procedure, index)
         if mode == 1 {
-            result_hint := as_task ? "по каналу" : "из wait()"
-            sp_error(origin, "{name} идёт {into}: *-параметр нельзя (менялось бы из двух потоков); параметр T передаёт значение, а результат — {result_hint}")
+            result_hint := as_task ? (kc_english() ? "through a channel" : "по каналу") : (kc_english() ? "from wait()" : "из wait()")
+            sp_error(origin, (kc_english() ? "passing {name} {into}: a * parameter would allow concurrent mutation. Pass T by value and return {result_hint}" : "{name} идёт {into}: *-параметр нельзя (менялось бы из двух потоков); параметр T передаёт значение, а результат — {result_hint}"))
         } else {
-            kc_mc_transfer(type_id, call, tc_native_text("{name} идёт {into}: "))
+            kc_mc_transfer(type_id, call, tc_native_text((kc_english() ? "passing {name} {into}: " : "{name} идёт {into}: ")))
             if mode == 0 && kc_tc_type(type_id, 12) != 0 && !tc_shared_handle(type_id) {
-                sp_error(origin, "{name} идёт {into}: {tc_name(type_id)} передаётся по значению (отдать насовсем), иначе его читали бы два потока: {tr_text(kc_call_proc(procedure, 2, index))}: {tc_name(type_id)}")
+                sp_error(origin, (kc_english() ? "passing {name} {into}: pass {tc_name(type_id)} by value to transfer ownership and avoid sharing it across threads. Use {tr_text(kc_call_proc(procedure, 2, index))}: {tc_name(type_id)}" : "{name} идёт {into}: {tc_name(type_id)} передаётся по значению (отдать насовсем), иначе его читали бы два потока: {tr_text(kc_call_proc(procedure, 2, index))}: {tc_name(type_id)}"))
             }
         }
     }
@@ -78,13 +78,13 @@ fun tc_check_spawn(expression: int, as_task: bool) -> int {
     with_result := as_task && result != builtins.void_id && !(grouped && group_error)
     if with_result && kc_mc_spawn_statement(expression) {
         if group_error {
-            tc_error(expression, "{name} идёт в задачу и возвращает void or string: её ошибку увидит group — group {{ task {name}(...) }}?; или h := task {name}(...), потом h.wait()")
+            tc_error(expression, (kc_english() ? "task {name} returns void or string. Handle its error with group {{ task {name}(...) }}? or save h := task {name}(...) and call h.wait()" : "{name} идёт в задачу и возвращает void or string: её ошибку увидит group — group {{ task {name}(...) }}?; или h := task {name}(...), потом h.wait()"))
         } else {
-            tc_error(expression, "результат {name} ({tc_name(result)}) пропал бы: h := task {name}(...), потом h.wait()")
+            tc_error(expression, (kc_english() ? "the result of {name} ({tc_name(result)}) would be lost. Use h := task {name}(...) and call h.wait()" : "результат {name} ({tc_name(result)}) пропал бы: h := task {name}(...), потом h.wait()"))
         }
         with_result = false
     }
-    kc_mc_transfer(result, expression, tc_native_text("{name} идёт {into}: результат "))
+    kc_mc_transfer(result, expression, tc_native_text((kc_english() ? "passing {name} {into}: result " : "{name} идёт {into}: результат ")))
     kc_mc_register_spawn(expression, procedure, as_task, grouped, with_result)
     if as_task {
         tc_set_context(9, 1)
@@ -108,7 +108,7 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         tc_set_call_kind(expression, name == "encode" ? CallKind.JsonEncode : CallKind.JsonPretty)
         json_used = true
         if count != 1 {
-            tc_error(expression, "json.{name}(x): одно значение")
+            tc_error(expression, (kc_english() ? "json.{name}(x) expects one value" : "json.{name}(x): одно значение"))
             for index in 0..count {
                 _ = kc_typecheck_expr(kc_tc_item(0, expression, index), 0)
             }
@@ -125,7 +125,7 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         json_used = true
         result := ti_type(TcTypeKind.Result, builtins.void_id, builtins.string_id)
         if count != 2 {
-            tc_error(expression, "json.decode(текст, *x): текст и куда")
+            tc_error(expression, (kc_english() ? "json.decode(text, *x) takes input text and a destination" : "json.decode(текст, *x): текст и куда"))
             for index in 0..count {
                 _ = kc_typecheck_expr(kc_tc_item(0, expression, index), 0)
             }
@@ -135,11 +135,11 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         type_id := kc_typecheck_expr(source, builtins.text_view)
         tc_used(source)
         if !tc_string(type_id) {
-            tc_error(source, "json.decode: сначала текст, а здесь {tc_name(type_id)}")
+            tc_error(source, (kc_english() ? "json.decode expects text first, got {tc_name(type_id)}" : "json.decode: сначала текст, а здесь {tc_name(type_id)}"))
         }
         destination := kc_tc_item(0, expression, 1)
         if tc_expr_kind(destination) != ExprKind.Unary || LexKind(kc_tc_expr(destination, 1)) != LexKind.Amp {
-            tc_error(destination, "json.decode меняет x: json.decode(текст, *x)")
+            tc_error(destination, (kc_english() ? "json.decode modifies x. Use json.decode(text, *x)" : "json.decode меняет x: json.decode(текст, *x)"))
             _ = kc_typecheck_expr(destination, 0)
             return result
         }
@@ -163,7 +163,7 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         return builtins.void_id
     }
     if module == "temp" && name == "format" {
-        tc_error(kc_tc_expr(expression, 3), "temp.format больше нет: строка с {{x}} и так собирается в temp — \"…{{x}}…\"")
+        tc_error(kc_tc_expr(expression, 3), (kc_english() ? "temp.format was removed. Interpolated strings like \"…{{x}}…\" already use temporary storage" : "temp.format больше нет: строка с {{x}} и так собирается в temp — \"…{{x}}…\""))
         tc_set_call_kind(expression, CallKind.TempFormat)
         tc_check_format_args(expression)
         return builtins.text_view
@@ -173,12 +173,12 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
     }
     if (module == "task" && (name == "run" || name == "go")) || (module == "thread" && name == "run") {
         what := module == "task" ? "task" : "thread"
-        tc_error(kc_tc_expr(expression, 3), "{module}.{name} больше нет: {what} f(x) — процедура и её аргументы после слова {what}")
+        tc_error(kc_tc_expr(expression, 3), (kc_english() ? "{module}.{name} was removed. Use {what} f(x), with the function and arguments after {what}" : "{module}.{name} больше нет: {what} f(x) — процедура и её аргументы после слова {what}"))
         return tc_check_spawn(expression, module == "task")
     }
     hint := wanted
     if module == "task" && name == "channel" {
-        tc_error(kc_tc_expr(expression, 3), "task.channel больше нет: chan[T](n) — канал на n значений, тип в [ ]")
+        tc_error(kc_tc_expr(expression, 3), (kc_english() ? "task.channel was removed. Use chan[T](n) for a channel with capacity n" : "task.channel больше нет: chan[T](n) — канал на n значений, тип в [ ]"))
         tc_set_call_kind(expression, CallKind.TaskChannel)
         for index in 0..count {
             _ = kc_typecheck_expr(kc_tc_item(0, expression, index), builtins.int_id)
@@ -189,20 +189,20 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         tc_set_call_kind(expression, CallKind.TaskChannel)
         tc_set_context(9, 1)
         if count != 1 {
-            tc_error(expression, "chan[T](n): сколько значений помещается")
+            tc_error(expression, (kc_english() ? "chan[T](n) requires a capacity" : "chan[T](n): сколько значений помещается"))
         } else {
             argument := kc_tc_item(0, expression, 0)
             type_id := kc_typecheck_expr(argument, builtins.int_id)
             tc_used(argument)
             if !tc_integer(type_id) {
-                tc_error(argument, "место в канале — целое число")
+                tc_error(argument, (kc_english() ? "channel capacity must be an integer" : "место в канале — целое число"))
             }
         }
         if kc_tc_expr(expression, 6) != 0 {
             hint = kc_typecheck_resolve_type(kc_tc_expr(expression, 6))
         }
         if hint == 0 || tc_kind(hint) != TcTypeKind.Channel {
-            tc_error(expression, "какого типа канал — не видно: ch := chan[int](16)")
+            tc_error(expression, (kc_english() ? "cannot infer the channel type. Specify it with ch := chan[int](16)" : "какого типа канал — не видно: ch := chan[int](16)"))
             return ti_type(TcTypeKind.Channel, builtins.int_id)
         }
         return hint
@@ -212,11 +212,11 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         _ = kc_mc_state(0, 1, true)
         type_id := kc_tc_expr(expression, 6) != 0 ? kc_typecheck_resolve_type(kc_tc_expr(expression, 6)) : 0
         if type_id == 0 || tc_kind(type_id) != TcTypeKind.Shared {
-            tc_error(expression, "shared[T](значение): тип в [ ]")
+            tc_error(expression, (kc_english() ? "shared[T](value) requires a type in brackets" : "shared[T](значение): тип в [ ]"))
             return ti_type(TcTypeKind.Shared, builtins.int_id)
         }
         if count != 1 {
-            tc_error(expression, "shared[T](значение): одно значение — то, что будут читать")
+            tc_error(expression, (kc_english() ? "shared[T](value) expects one value to read" : "shared[T](значение): одно значение — то, что будут читать"))
             return type_id
         }
         argument := kc_tc_item(0, expression, 0)
@@ -232,11 +232,11 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         _ = kc_mc_state(0, 1, true)
         type_id := kc_tc_expr(expression, 6) != 0 ? kc_typecheck_resolve_type(kc_tc_expr(expression, 6)) : 0
         if type_id == 0 || tc_kind(type_id) != (mutex ? TcTypeKind.Mutex : TcTypeKind.Atomic) {
-            tc_error(expression, "{name}[T](значение): тип в [ ]")
+            tc_error(expression, (kc_english() ? "{name}[T](value) requires a type in brackets" : "{name}[T](значение): тип в [ ]"))
             return ti_type(mutex ? TcTypeKind.Mutex : TcTypeKind.Atomic, builtins.int_id)
         }
         if count > 1 {
-            tc_error(kc_tc_item(0, expression, 1), "{name}[T](значение): одно значение")
+            tc_error(kc_tc_item(0, expression, 1), (kc_english() ? "{name}[T](value) expects one value" : "{name}[T](значение): одно значение"))
         }
         if count >= 1 {
             argument := kc_tc_item(0, expression, 0)
@@ -251,13 +251,13 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         tc_set_call_kind(expression, CallKind.TaskAfter)
         tc_set_context(9, 1)
         if count != 1 {
-            tc_error(expression, "after(секунды): через сколько секунд")
+            tc_error(expression, (kc_english() ? "after(seconds) requires a delay in seconds" : "after(секунды): через сколько секунд"))
         } else {
             argument := kc_tc_item(0, expression, 0)
             type_id := kc_typecheck_expr(argument, builtins.f64_id)
             tc_used(argument)
             if !tc_numeric(type_id) {
-                tc_error(argument, "after — секунды числом, а здесь {tc_name(type_id)}")
+                tc_error(argument, (kc_english() ? "after expects a numeric delay in seconds, got {tc_name(type_id)}" : "after — секунды числом, а здесь {tc_name(type_id)}"))
             }
         }
         return ti_type(TcTypeKind.Channel, builtins.bool_id)
@@ -266,7 +266,7 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         tc_set_call_kind(expression, CallKind.TaskStopping)
         tc_set_context(9, 1)
         if count > 0 {
-            tc_error(expression, "task.stopping() без аргументов")
+            tc_error(expression, (kc_english() ? "task.stopping() takes no arguments" : "task.stopping() без аргументов"))
         }
         return builtins.bool_id
     }
@@ -274,28 +274,28 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         tc_set_call_kind(expression, CallKind.ThreadCpus)
         _ = kc_mc_state(0, 1, true)
         if count > 0 {
-            tc_error(expression, "thread.cpus() без аргументов")
+            tc_error(expression, (kc_english() ? "thread.cpus() takes no arguments" : "thread.cpus() без аргументов"))
         }
         return builtins.int_id
     }
     if module == "temp" && name == "cstr" {
         tc_set_call_kind(expression, CallKind.TempCstr)
         if count != 1 {
-            tc_error(expression, "temp.cstr(s): одна строка")
+            tc_error(expression, (kc_english() ? "temp.cstr(s) takes one string" : "temp.cstr(s): одна строка"))
             return ti_type(TcTypeKind.Pointer, builtins.u8_id)
         }
         argument := kc_tc_item(0, expression, 0)
         type_id := kc_typecheck_expr(argument, builtins.text_view)
         tc_used(argument)
         if !tc_string(type_id) {
-            tc_error(argument, "temp.cstr — для строки, а здесь {tc_name(type_id)}")
+            tc_error(argument, (kc_english() ? "temp.cstr requires a string, got {tc_name(type_id)}" : "temp.cstr — для строки, а здесь {tc_name(type_id)}"))
         }
         return ti_type(TcTypeKind.Pointer, builtins.u8_id)
     }
     if module == "temp" && (name == "used" || name == "reset") {
         tc_set_call_kind(expression, name == "used" ? CallKind.TempUsed : CallKind.TempReset)
         if count > 0 {
-            tc_error(expression, "temp.{name}() без аргументов")
+            tc_error(expression, (kc_english() ? "temp.{name}() takes no arguments" : "temp.{name}() без аргументов"))
         }
         if name == "reset" {
             _ = kc_note_path_mutation(kc_bf_root_path(loan_temp), kc_tc_expr(expression, 54))
@@ -306,7 +306,7 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
     if module == "temp" && name == "reserve" {
         tc_set_call_kind(expression, CallKind.TempReserve)
         if count != 1 {
-            tc_error(expression, "temp.reserve(n): запас памяти в байтах")
+            tc_error(expression, (kc_english() ? "temp.reserve(n) requires a size in bytes" : "temp.reserve(n): запас памяти в байтах"))
         } else {
             argument := kc_tc_item(0, expression, 0)
             _ = kc_typecheck_expr(argument, builtins.int_id)
@@ -315,7 +315,7 @@ fun tc_check_module_call(expression: int, module, name: &string, wanted: int) ->
         }
         return builtins.void_id
     }
-    tc_error(expression, "нет {module}.{name}")
+    tc_error(expression, (kc_english() ? "unknown member {module}.{name}" : "нет {module}.{name}"))
     for index in 0..count {
         _ = kc_typecheck_expr(kc_tc_item(0, expression, index), 0)
     }
@@ -333,6 +333,6 @@ fun kc_typecheck_map_key(argument, map_type: int) {
     actual := kc_typecheck_expr(argument, expected)
     tc_used(argument)
     if !(actual == key || tc_numeric_widen(actual, expected) || (expected == builtins.text_view && tc_string(actual))) {
-        tc_error(argument, "ключ {tc_name(map_type)} — {tc_name(key)}, а здесь {tc_name(actual)}")
+        tc_error(argument, (kc_english() ? "{tc_name(map_type)} needs a key of type {tc_name(key)}, got {tc_name(actual)}" : "ключ {tc_name(map_type)} — {tc_name(key)}, а здесь {tc_name(actual)}"))
     }
 }

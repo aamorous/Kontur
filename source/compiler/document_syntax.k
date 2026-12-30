@@ -65,19 +65,19 @@ when build.os != "web" {
                 fence.mode = attr.clone()
             } else if attr == "native" || attr == "web" {
                 if fence.availability.len != 0 && fence.availability != attr {
-                    cli_fatal("{fence.source}:{fence.line}: несовместимые web/native")
+                    cli_fatal((kc_english() ? "{fence.source}:{fence.line}: incompatible web/native modes" : "{fence.source}:{fence.line}: несовместимые web/native"))
                 }
                 fence.availability = attr.clone()
             } else if sh_starts(attr, "id=") && attr.len > 3 {
                 if fence.id.len != 0 {
-                    cli_fatal("{fence.source}:{fence.line}: повторный id примера")
+                    cli_fatal((kc_english() ? "{fence.source}:{fence.line}: duplicate example id" : "{fence.source}:{fence.line}: повторный id примера"))
                 }
                 if !doc_id(attr[3..]) {
-                    cli_fatal("{fence.source}:{fence.line}: id примера — буквы, цифры, _ и -")
+                    cli_fatal((kc_english() ? "{fence.source}:{fence.line}: example ids may contain letters, digits, _ and -" : "{fence.source}:{fence.line}: id примера — буквы, цифры, _ и -"))
                 }
                 fence.id = attr[3..].clone()
             } else {
-                cli_fatal("{fence.source}:{fence.line}: неизвестная метка примера {attr}")
+                cli_fatal((kc_english() ? "{fence.source}:{fence.line}: unknown example label {attr}" : "{fence.source}:{fence.line}: неизвестная метка примера {attr}"))
             }
             mode = false
             first = end
@@ -103,7 +103,7 @@ when build.os != "web" {
             }
             fence.code.push(lines[i])
         }
-        cli_fatal("{fence.source}:{fence.line}: не закрыт блок кода")
+        cli_fatal((kc_english() ? "{fence.source}:{fence.line}: unterminated code block" : "{fence.source}:{fence.line}: не закрыт блок кода"))
         return {}
     }
 
@@ -113,12 +113,12 @@ when build.os != "web" {
         text := asset_text(development_path(root, "docs/methods/examples.json"))
         examples := jv_parse(&text)
         if !kc_jv_object(examples) {
-            cli_fatal("docs/methods/examples.json: нужен объект примеров")
+            cli_fatal((kc_english() ? "docs/methods/examples.json: expected an object of examples" : "docs/methods/examples.json: нужен объект примеров"))
         }
         for i in 0..kc_jv_key(examples, -1) {
             if kc_jv_kind(kc_jv_at(examples, i)) != 's' {
                 name := tr_text(kc_jv_key(examples, i))
-                cli_fatal("docs/methods/examples.json: {name} — не строка программы")
+                cli_fatal((kc_english() ? "docs/methods/examples.json: {name} must be a program string" : "docs/methods/examples.json: {name} — не строка программы"))
             }
         }
         return examples

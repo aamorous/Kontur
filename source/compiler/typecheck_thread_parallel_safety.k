@@ -32,7 +32,7 @@ fun tc_parallel_outside(symbol: int) -> bool {
 
 fun kc_typecheck_parallel_use(symbol, origin: int) {
     if TcSymbolKind(kc_tc_symbol(symbol, 0)) == TcSymbolKind.Global && kc_tc_symbol(symbol, 6) != 0 {
-        tc_error(origin, "{tc_text(4, symbol)} — изменяемая глобальная: в parallel for её делили бы ядра; передайте значение в переменной")
+        tc_error(origin, (kc_english() ? "{tc_text(4, symbol)} is a mutable global. Pass a local value to avoid sharing it across parallel iterations" : "{tc_text(4, symbol)} — изменяемая глобальная: в parallel for её делили бы ядра; передайте значение в переменной"))
         return
     }
     parallel_handle := kc_sf_current_parallel()
@@ -76,7 +76,7 @@ fun kc_typecheck_parallel_mutation(expression, path, origin: int) {
     }
     index_name := index != 0 ? tc_text(4, index) : "i"
     list_name := list_like ? tc_text(4, root) : "xs"
-    sp_error(origin, "{borrow_path_text(path)} меняется в parallel for, а круги идут на разных ядрах сразу: менять можно только своё — {list_name}[{index_name}] ({index_name} — переменная цикла), x цикла for x in *xs или sum += (у каждого ядра своя часть суммы)")
+    sp_error(origin, (kc_english() ? "cannot modify {borrow_path_text(path)} across parallel iterations. Write only to {list_name}[{index_name}] (loop variable {index_name}), the current x in for x in *xs, or a private reduction such as sum +=" : "{borrow_path_text(path)} меняется в parallel for, а круги идут на разных ядрах сразу: менять можно только своё — {list_name}[{index_name}] ({index_name} — переменная цикла), x цикла for x in *xs или sum += (у каждого ядра своя часть суммы)"))
 }
 
 fun kc_typecheck_parallel_reduction(symbol, kind, origin: int) {
@@ -84,7 +84,7 @@ fun kc_typecheck_parallel_reduction(symbol, kind, origin: int) {
     kinds := kc_sf_parallel(parallel_handle, 6)
     previous := kc_sf_map(kinds, symbol, 0, 0)
     if previous != 0 && previous != kind {
-        sp_error(origin, "{tc_text(4, symbol)}: разные сборки (+=, min, max) в одном parallel for")
+        sp_error(origin, (kc_english() ? "{tc_text(4, symbol)} combines different reductions (+=, min, max) in the same parallel for" : "{tc_text(4, symbol)}: разные сборки (+=, min, max) в одном parallel for"))
     }
     _ = kc_sf_map(kc_sf_parallel(parallel_handle, 5), symbol, symbol, 2)
     _ = kc_sf_map(kinds, symbol, kind, 2)
@@ -167,7 +167,7 @@ fun tc_parallel_scan_expression(parallel_handle, expression, parent: int) {
     symbol := kc_tc_expr(expression, 8)
     if tc_expr_kind(expression) == ExprKind.Ident && symbol != 0 {
         if kc_sf_map(kc_sf_parallel(parallel_handle, 5), symbol, 0, 1) != 0 {
-            tc_error(expression, "{tc_text(4, symbol)} складывается по частям (+=): внутри parallel for у каждого ядра своя часть — читать её нельзя; полная сумма — после цикла")
+            tc_error(expression, (kc_english() ? "{tc_text(4, symbol)} is a partial sum inside parallel for. Each worker has a separate part. Read the total after the loop" : "{tc_text(4, symbol)} складывается по частям (+=): внутри parallel for у каждого ядра своя часть — читать её нельзя; полная сумма — после цикла"))
         } else if kc_sf_map(kc_sf_parallel(parallel_handle, 4), symbol, 0, 1) != 0 {
             index := kc_sf_parallel(parallel_handle, 2)
             right := kc_tc_expr(parent, 4)
@@ -176,9 +176,9 @@ fun tc_parallel_scan_expression(parallel_handle, expression, parent: int) {
             by_reference := kc_sf_parallel(parallel_handle, 7) != 0
             if !own_index && !length && !by_reference {
                 index_name := index != 0 ? tc_text(4, index) : "i"
-                tc_error(expression, "{tc_text(4, symbol)} меняется по [{index_name}] — и читать его в parallel for можно только по [{index_name}]: другие элементы в это время меняют другие ядра")
+                tc_error(expression, (kc_english() ? "{tc_text(4, symbol)} is modified at [{index_name}]. Only read it at [{index_name}] during this parallel loop because other workers may modify other elements" : "{tc_text(4, symbol)} меняется по [{index_name}] — и читать его в parallel for можно только по [{index_name}]: другие элементы в это время меняют другие ядра"))
             } else if by_reference && !own_index && !length {
-                tc_error(expression, "{tc_text(4, symbol)} меняется через x цикла — внутри parallel for его не трогают иначе: другие элементы в это время меняют другие ядра")
+                tc_error(expression, (kc_english() ? "{tc_text(4, symbol)} is modified via the loop variable. Access it only through that variable inside parallel for" : "{tc_text(4, symbol)} меняется через x цикла — внутри parallel for его не трогают иначе: другие элементы в это время меняют другие ядра"))
             }
         }
     }
@@ -233,24 +233,24 @@ fun tc_transfer_problem(type_id: int, visited: *list[int]) -> string {
     _ = kc_sf_seen(type_id, true, true)
     visited.push(type_id)
     if kc_tc_type(type_id, 30) != 0 || kc_tc_type(type_id, 27) != 0 {
-        return "C-тип {tc_name(type_id)}: его представление или освобождение задаёт внешняя библиотека"
+        return (kc_english() ? "C type {tc_name(type_id)} has a representation or lifetime controlled by an external library" : "C-тип {tc_name(type_id)}: его представление или освобождение задаёт внешняя библиотека").clone()
     }
     destructor := kc_tc_type(type_id, 26)
     if destructor != 0 {
         path: list[CallStep]
         found := tc_find_global_use(destructor, *path)
         if found != 0 {
-            return "деструктор {tc_text(6, destructor)} обращается к изменяемой глобальной переменной {tc_text(4, kc_tc_proc(found, 8))}"
+            return (kc_english() ? "destructor {tc_text(6, destructor)} accesses mutable global {tc_text(4, kc_tc_proc(found, 8))}" : "деструктор {tc_text(6, destructor)} обращается к изменяемой глобальной переменной {tc_text(4, kc_tc_proc(found, 8))}").clone()
         }
     }
     kind := tc_kind(type_id)
     switch kind {
     case TcTypeKind.Pointer:
-        return "сырой указатель {tc_name(type_id)}"
+        return (kc_english() ? "raw pointer {tc_name(type_id)}" : "сырой указатель {tc_name(type_id)}").clone()
     case TcTypeKind.View, TcTypeKind.Str:
-        return "заимствованный вид {tc_name(type_id)}"
+        return (kc_english() ? "borrowed view {tc_name(type_id)}" : "заимствованный вид {tc_name(type_id)}").clone()
     case TcTypeKind.Procedure:
-        return kc_tc_type(type_id, 10) != 0 ? "C-тип указателя на функцию" : ""
+        return kc_tc_type(type_id, 10) != 0 ? (kc_english() ? "C function pointer" : "C-тип указателя на функцию") : ""
     case TcTypeKind.Struct, TcTypeKind.Tuple:
         owner := kc_tc_type(type_id, 24)
         if owner != 0 && kc_call_package(owner, 0, 0) != 0 && tc_text(10, owner) == "os" && kc_tc_type(type_id, 25) != 0 && tc_text(16, type_id) == "File" {
@@ -279,18 +279,18 @@ fun tc_transfer_problem(type_id: int, visited: *list[int]) -> string {
     case TcTypeKind.Map, TcTypeKind.Result:
         reason := tc_transfer_problem(kc_tc_type(type_id, 2), *visited)
         if reason.len != 0 {
-            label := kind == TcTypeKind.Map ? "ключ" : "fail"
+            label := kind == TcTypeKind.Map ? (kc_english() ? "key" : "ключ") : "fail"
             return "{tc_name(type_id)} ({label}) → {reason}"
         }
         reason = tc_transfer_problem(kc_tc_type(type_id, 1), *visited)
-        label := kind == TcTypeKind.Map ? "значение" : "ok"
+        label := kind == TcTypeKind.Map ? (kc_english() ? "value" : "значение") : "ok"
         if reason.len != 0 {
             return "{tc_name(type_id)} ({label}) → {reason}"
         }
         return ""
     case TcTypeKind.List:
         if kc_tc_type(type_id, 17) != 0 {
-            return "заимствованный срез {tc_name(type_id)}"
+            return (kc_english() ? "borrowed slice {tc_name(type_id)}" : "заимствованный срез {tc_name(type_id)}").clone()
         }
         reason := tc_transfer_problem(kc_tc_type(type_id, 1), *visited)
         if reason.len != 0 {
@@ -306,7 +306,7 @@ fun tc_transfer_problem(type_id: int, visited: *list[int]) -> string {
     case TcTypeKind.Void, TcTypeKind.Bool, TcTypeKind.Int, TcTypeKind.Float, TcTypeKind.String, TcTypeKind.Enum, TcTypeKind.Error, TcTypeKind.Set, TcTypeKind.Arena, TcTypeKind.Handle:
         return ""
     default:
-        return "неизвестный тип при передаче между потоками"
+        return (kc_english() ? "unknown type in cross-thread transfer" : "неизвестный тип при передаче между потоками").clone()
     }
 }
 
@@ -319,7 +319,7 @@ fun kc_typecheck_transfer_uses() {
         if reason.len != 0 {
             kind := tc_kind(type_id)
             borrowed := kind == TcTypeKind.Pointer || kind == TcTypeKind.Str || kind == TcTypeKind.View || (kind == TcTypeKind.List && kc_tc_type(type_id, 17) != 0)
-            explanation := borrowed ? "смотрит на чужую память" : "нельзя передать между потоками"
+            explanation := borrowed ? (kc_english() ? "borrows memory from another owner" : "смотрит на чужую память") : (kc_english() ? "cannot be transferred between threads" : "нельзя передать между потоками")
             sp_error(kc_sf_transfer_at(index), "{tr_text(kc_sf_transfer(index, 1))}{tc_name(type_id)} {explanation} ({reason})")
             for visited.len > start {
                 t := visited.pop() or break
@@ -349,14 +349,14 @@ fun tc_worker_globals(use: int, parallel_loop: bool) {
             }
             chain.push(tc_text(6, path[i].procedure))
         }
-        via = " (через {chain})"
+        via = (kc_english() ? " (via {chain})" : " (через {chain})").clone()
     }
     name := tc_text(4, kc_tc_proc(found, 8))
     line := kc_sf_procedure(found, 2, 0)
     if parallel_loop {
-        sp_error(kc_sp_position(4, use), "{tc_text(6, procedure)} в parallel for, а{via} берёт изменяемую глобальную {name} (строка {line}): её делили бы ядра; передайте значение аргументом")
+        sp_error(kc_sp_position(4, use), (kc_english() ? "{tc_text(6, procedure)} in parallel for accesses{via} mutable global {name} (line {line}). Pass the value as an argument to avoid sharing it across workers" : "{tc_text(6, procedure)} в parallel for, а{via} берёт изменяемую глобальную {name} (строка {line}): её делили бы ядра; передайте значение аргументом"))
     } else {
-        into := kc_sf_thread(use, 1) != 0 ? "в задачу" : "в поток"
-        sp_error(kc_sp_position(4, use), "{tc_text(6, procedure)} идёт {into}, а{via} берёт глобальную переменную {name} (строка {line}): два потока — гонка данных; передайте значение аргументом и верните результат")
+        into := kc_sf_thread(use, 1) != 0 ? (kc_english() ? "to a task" : "в задачу") : (kc_english() ? "to a thread" : "в поток")
+        sp_error(kc_sp_position(4, use), (kc_english() ? "passing {tc_text(6, procedure)} {into} accesses{via} global variable {name} (line {line}). To avoid a data race, pass the value as an argument and return the result" : "{tc_text(6, procedure)} идёт {into}, а{via} берёт глобальную переменную {name} (строка {line}): два потока — гонка данных; передайте значение аргументом и верните результат"))
     }
 }

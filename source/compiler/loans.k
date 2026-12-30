@@ -513,10 +513,10 @@ fun borrow_end_note(symbol: int) {
         target.push(text)
     }
     if target.len == 0 {
-        target = "литерал"
+        target = (kc_english() ? "literal" : "литерал").clone()
     }
     name := tc_text(4, symbol)
-    explanation := seen.len != 0 ? "вид, без копии: {name} смотрит в {target} — пока {name} нужен, {target} не меняется; своя копия — .clone()" : "вид на литерал: {name} без копии"
+    explanation := seen.len != 0 ? (kc_english() ? "borrow without a copy: {name} refers to {target}. Keep {name} in scope only while {target} stays unchanged. Use .clone() for a copy" : "вид, без копии: {name} смотрит в {target} — пока {name} нужен, {target} не меняется; своя копия — .clone()") : (kc_english() ? "{name} borrows a literal without a copy" : "вид на литерал: {name} без копии")
     kc_bo_note(symbol, tc_native_text("→ {target}"), tc_native_text(explanation))
 }
 
@@ -652,12 +652,12 @@ fun kc_borrow_end() {
                         via: string
                         native_via := loan_tables[loan_frame].mutations[mi].via
                         if native_via != 0 {
-                            via = " — {tr_text(native_via)}(...) её отпускает (в ней temp.reset())"
+                            via = (kc_english() ? " — {tr_text(native_via)}(...) releases it with temp.reset()" : " — {tr_text(native_via)}(...) её отпускает (в ней temp.reset())").clone()
                         }
                         name := tc_text(4, symbol)
                         declared := kc_vs_read(4, kc_tc_symbol(symbol, 35), 1)
                         used := kc_vs_read(4, loan_tables[loan_frame].uses[ui].position, 1)
-                        text := "{borrow_path_text(m_path)} меняется{via}, а {name} (строка {declared}) смотрит на неё и используется дальше (строка {used}); возьмите копию: {borrow_copy_hint(*ast, symbol)}, или закончите с {name} раньше"
+                        text := (kc_english() ? "{borrow_path_text(m_path)} changes{via}, but {name} (line {declared}) borrows it and is used again on line {used}. Copy it with {borrow_copy_hint(*ast, symbol)} or finish using {name} first" : "{borrow_path_text(m_path)} меняется{via}, а {name} (строка {declared}) смотрит на неё и используется дальше (строка {used}); возьмите копию: {borrow_copy_hint(*ast, symbol)}, или закончите с {name} раньше")
                         vm_error(position, &text)
                         break
                     }

@@ -25,14 +25,14 @@ when build.os != "web" {
             first := bench_integer(entry[..dash == -1 ? entry.len : dash])
             last := dash == -1 ? first : bench_integer(entry[dash + 1..])
             if first < 0 || last < first || last > 1048575 {
-                return fail "неверная маска доступных процессоров {mask}"
+                return fail (kc_english() ? "invalid CPU affinity mask {mask}" : "неверная маска доступных процессоров {mask}").clone()
             }
             for core in first..=last {
                 cpus.push("{core}")
             }
         }
         if cpus.len < 4 {
-            return fail "нужно 4 доступных ядра или больше, чтобы разделить сервер и нагрузку"
+            return fail (kc_english() ? "at least four CPUs are required to separate the server and load generator" : "нужно 4 доступных ядра или больше, чтобы разделить сервер и нагрузку").clone()
         }
         return ok cpus
     }
@@ -97,7 +97,7 @@ when build.os != "web" {
             }
             kc_process_pause()
         }
-        return fail "сервер не запустился: {bench_read(b.out)}{bench_read(b.errors)}"
+        return fail (kc_english() ? "server failed to start: {bench_read(b.out)}{bench_read(b.errors)}" : "сервер не запустился: {bench_read(b.out)}{bench_read(b.errors)}").clone()
     }
 
     fun bench_request(b: &Bench, cpu: &BenchCpu, duration, name, extra: &string, native: bool) -> void or string {
@@ -106,7 +106,7 @@ when build.os != "web" {
         // never probe or benchmark a different listener on a fixed port.
         pid := bench_start(b, {"taskset", "-c", cpu.set.clone(), "stdbuf", "-oL", "{b.work}/{exe}", "0"})
         if pid <= 0 {
-            return fail "не удалось запустить {exe}"
+            return fail (kc_english() ? "cannot start {exe}" : "не удалось запустить {exe}").clone()
         }
         defer bench_server_stop(pid)
         port := bench_ready(b, pid)?
@@ -122,44 +122,44 @@ when build.os != "web" {
         last := bench_ticks(pid)
         hz := kc_process_hz()
         if run.code != 0 {
-            return fail "нагрузка завершилась с ошибкой: {run.errors}"
+            return fail (kc_english() ? "load generator failed: {run.errors}" : "нагрузка завершилась с ошибкой: {run.errors}").clone()
         }
         if before < 0 || last < before || hz <= 0 || elapsed <= 0.0 {
-            return fail "нет статистики процесса {exe}: {bench_read(b.errors)}"
+            return fail (kc_english() ? "no process statistics for {exe}: {bench_read(b.errors)}" : "нет статистики процесса {exe}: {bench_read(b.errors)}").clone()
         }
         values := lex_words(&run.output)
         if values.len != 4 {
-            return fail "неверный ответ нагрузки: {run.output}"
+            return fail (kc_english() ? "invalid load generator reply: {run.output}" : "неверный ответ нагрузки: {run.output}").clone()
         }
         for v in &values {
             if bench_integer(v) < 0 {
-                return fail "неверный ответ нагрузки: {run.output}"
+                return fail (kc_english() ? "invalid load generator reply: {run.output}" : "неверный ответ нагрузки: {run.output}").clone()
             }
         }
         if values[0] == "0" && values[3] != "0" {
-            return fail "{exe}: нет успешных запросов: {run.errors}"
+            return fail (kc_english() ? "{exe}: no successful requests: {run.errors}" : "{exe}: нет успешных запросов: {run.errors}").clone()
         }
         status := bench_read(tc_native_text("/proc/{pid}/status"))
         rss := bench_integer(bench_field(&status, "VmRSS"))
         hwm := bench_integer(bench_field(&status, "VmHWM"))
         threads := bench_integer(bench_field(&status, "Threads"))
         if rss < 0 || hwm < 0 || threads <= 0 {
-            return fail "нет статистики памяти процесса {exe}"
+            return fail (kc_english() ? "no memory statistics for {exe}" : "нет статистики памяти процесса {exe}").clone()
         }
         used := f64(last - before) / (f64(hz) * elapsed)
         label := native ? "Kontur" : "Go"
         title := native ? name.clone() : ""
-        cli_write("| {title} | {label} | {values[0]} | {values[1]} мкс | {values[2]} мкс | {values[3]} | {used:.2} | {rss / 1024} МиБ | {hwm / 1024} МиБ | {threads} |\n")
+        cli_write((kc_english() ? "| {title} | {label} | {values[0]} | {values[1]} µs | {values[2]} µs | {values[3]} | {used:.2} | {rss / 1024} MiB | {hwm / 1024} MiB | {threads} |\n" : "| {title} | {label} | {values[0]} | {values[1]} мкс | {values[2]} мкс | {values[3]} | {used:.2} | {rss / 1024} МиБ | {hwm / 1024} МиБ | {threads} |\n"))
         kc_cli_flush()
         return ok
     }
 
     fun bench_http(b: &Bench, duration: &string) -> void or string {
         if tr_text(kc_cli_host(true)) != "linux" {
-            return fail "HTTP-тест использует Linux и /proc"
+            return fail (kc_english() ? "the HTTP benchmark requires Linux and /proc" : "HTTP-тест использует Linux и /proc").clone()
         }
         if bench_number(duration)? <= 0.0 {
-            return fail "длительность должна быть положительной"
+            return fail (kc_english() ? "duration must be positive" : "длительность должна быть положительной").clone()
         }
         cpus := bench_cpus()?
         one := bench_placement(&cpus, 1)
@@ -168,10 +168,10 @@ when build.os != "web" {
         bench_command({"go", "build", "-o", "{b.work}/load", "{here}/load.go"})?
         bench_command({"go", "build", "-o", "{b.work}/server_go", "{here}/server.go"})?
         bench_command({b.compiler.clone(), "build", "{here}/server.k", "-o", "{b.work}/server_k"})?
-        cli_write("{duration} с на случай, сервер на {one.set} или {two.set}, нагрузка на остальных доступных ядрах\n\n")
-        cli_write("| случай | | запросов/с | p50 | p99 | ошибок | ядер | память | пик | потоков |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n")
-        names: list[string] = {"50 соединений, у сервера 1 ядро", "50 соединений", "1000 соединений",
-            "новое соединение на запрос (50)", "10 000 молчат + 50 работают"}
+        cli_write((kc_english() ? "{duration} s per case, server on {one.set} or {two.set}, load generator on the remaining CPUs\n\n" : "{duration} с на случай, сервер на {one.set} или {two.set}, нагрузка на остальных доступных ядрах\n\n"))
+        cli_write((kc_english() ? "| Case | | Requests/s | p50 | p99 | Errors | Cores | Memory | Peak | Threads |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n" : "| случай | | запросов/с | p50 | p99 | ошибок | ядер | память | пик | потоков |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n"))
+        names: list[string] = { (kc_english() ? "50 connections, one server core" : "50 соединений, у сервера 1 ядро"), (kc_english() ? "50 connections" : "50 соединений"), (kc_english() ? "1000 connections" : "1000 соединений"),
+            (kc_english() ? "one new connection per request (50)" : "новое соединение на запрос (50)"), (kc_english() ? "10,000 idle + 50 active" : "10 000 молчат + 50 работают")}
         args: list[string] = {"-c 50", "-c 50", "-c 1000", "-c 50 -close", "-c 50 -idle 10000"}
         for i in 0..names.len {
             for native in & {true, false} {

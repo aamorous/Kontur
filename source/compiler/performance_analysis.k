@@ -45,7 +45,7 @@ when build.os != "web" {
             return
         }
         analysis.barriers[loop] = true
-        analysis_note(position, "vector", "независимость итераций не доказана: {why}")
+        analysis_note(position, "vector", (kc_english() ? "cannot prove iteration independence: {why}" : "независимость итераций не доказана: {why}"))
     }
 
     fun analyze_expression(e, parent, loop: int) {
@@ -62,7 +62,7 @@ when build.os != "web" {
             } else {
                 analysis.checked += 1
                 if loop != 0 {
-                    analysis_note(pos, "bounds", "границы индекса списка не доказаны до MIR, проверьте диапазон обхода")
+                    analysis_note(pos, "bounds", (kc_english() ? "list bounds not proven before MIR. Check the iteration range" : "границы индекса списка не доказаны до MIR, проверьте диапазон обхода"))
                 }
             }
         }
@@ -71,9 +71,9 @@ when build.os != "web" {
             if call == CallKind.Clone && kb_type(e) == builtins.string_id {
                 if parent != 0 && tc_expr_kind(parent) == ExprKind.Field && kc_tc_expr(parent, 26) == -1 &&
                 tc_text(0, parent) == "len" && kb_left(parent) == e {
-                    analysis_note(pos, "copy", "для чтения длины строки можно убрать clone()")
+                    analysis_note(pos, "copy", (kc_english() ? "clone() is unnecessary when reading a string length" : "для чтения длины строки можно убрать clone()"))
                 } else if loop != 0 {
-                    analysis_note(pos, "copy", "clone() строки в цикле, проверьте, нужен ли отдельный владелец")
+                    analysis_note(pos, "copy", (kc_english() ? "string clone() in a loop. Check whether a separate owner is necessary" : "clone() строки в цикле, проверьте, нужен ли отдельный владелец"))
                 }
             } else if loop != 0 {
                 part switch call {
@@ -82,18 +82,18 @@ when build.os != "web" {
                     dst := field != 0 && tc_expr_kind(field) == ExprKind.Field ? kb_left(field) : 0
                     owner := dst != 0 && tc_expr_kind(dst) == ExprKind.Ident ? kb_symbol(dst) : 0
                     if owner != 0 && cg_storage(owner) != 0 && cg_storage_field(cg_storage(owner), CgStorage.Fill) == loop {
-                        analysis_note(pos, "capacity", "размер заполнения {tc_text(4, owner)} известен из диапазона цикла")
+                        analysis_note(pos, "capacity", (kc_english() ? "the loop range determines the fill size of {tc_text(4, owner)}" : "размер заполнения {tc_text(4, owner)} известен из диапазона цикла"))
                     } else if owner != 0 && kb_counted_fill(loop, owner) {
-                        analysis_note(pos, "capacity", "число добавлений в {tc_text(4, owner)} можно вывести из диапазона цикла")
+                        analysis_note(pos, "capacity", (kc_english() ? "the loop range determines how many items are appended to {tc_text(4, owner)}" : "число добавлений в {tc_text(4, owner)} можно вывести из диапазона цикла"))
                     } else {
-                        analysis_note(pos, "growth", "push в цикле может расширять список при исчерпании ёмкости")
+                        analysis_note(pos, "growth", (kc_english() ? "push in a loop may grow the list when it runs out of capacity" : "push в цикле может расширять список при исчерпании ёмкости"))
                     }
                 case CallKind.ListInsert, CallKind.StringPush:
-                    analysis_note(pos, "growth", "изменение длины в цикле может потребовать расширения буфера")
+                    analysis_note(pos, "growth", (kc_english() ? "changing length in a loop may grow the buffer" : "изменение длины в цикле может потребовать расширения буфера"))
                 case CallKind.BoxNew, CallKind.New, CallKind.ListCopy, CallKind.JsonEncode, CallKind.JsonPretty:
-                    analysis_note(pos, "allocation", "создание владеющего значения внутри цикла")
+                    analysis_note(pos, "allocation", (kc_english() ? "creating an owned value in a loop" : "создание владеющего значения внутри цикла"))
                 case CallKind.ProcValue, CallKind.ChanRecv, CallKind.ChanSend, CallKind.AtomicOp, CallKind.Print, CallKind.Debug:
-                    analysis_barrier(loop, pos, "косвенный вызов, ввод-вывод или синхронизация")
+                    analysis_barrier(loop, pos, (kc_english() ? "indirect call, I/O or synchronization" : "косвенный вызов, ввод-вывод или синхронизация"))
                 }
             }
         }
@@ -120,7 +120,7 @@ when build.os != "web" {
             loop = s
         }
         if kind == StmtKind.Break || kind == StmtKind.Continue || kind == StmtKind.Return {
-            analysis_barrier(loop, kc_sc_position(1, s), "досрочный выход из итерации")
+            analysis_barrier(loop, kc_sc_position(1, s), (kc_english() ? "early exit from an iteration" : "досрочный выход из итерации"))
         }
         analyze_expression(kb_s(s, 7), 0, enclosing)
         analyze_expression(kb_s(s, 1), 0, loop)

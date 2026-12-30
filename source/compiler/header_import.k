@@ -71,7 +71,7 @@ fun header_import(loader, owner, declaration, header: int, local, cpp: bool) {
     binding := kc_virtual_package(alias, package_prefix(loader, &name, false), true)
     result := header_source(binding, header, local, cpp)
     if result.source == 0 {
-        sp_error(kc_sp_position(0, declaration), "заголовок {path} не прочитать: {tr_text(result.problem)} (где он — @c(\"include\", \"папка\") или --c-include папка)")
+        sp_error(kc_sp_position(0, declaration), (kc_english() ? "cannot read header {path}: {tr_text(result.problem)}. Use @c(\"include\", \"dir\") or --c-include dir" : "заголовок {path} не прочитать: {tr_text(result.problem)} (где он — @c(\"include\", \"папка\") или --c-include папка)"))
         return
     }
     native_input(binding, cpp ? NativeInput.CppHeader : NativeInput.Header, header)
@@ -79,7 +79,7 @@ fun header_import(loader, owner, declaration, header: int, local, cpp: bool) {
     if local {
         display = path_leaf(&path).clone()
     }
-    label := tc_native_text("{display} (как пакет {name})")
+    label := tc_native_text((kc_english() ? "{display} (as package {name})" : "{display} (как пакет {name})"))
     file := kc_source_append(binding, label, result.source, 0)
     if !cpp {
         header_callbacks(binding, file)
@@ -103,7 +103,7 @@ export fun kc_bind_header(input, alias: int) -> int {
     prefix := tc_native_text("{ci_component(tr_text(alias))}__")
     result := header_source(kc_virtual_package(alias, prefix, true), header, local, cpp)
     if result.source == 0 {
-        kc_cli_fatal(tc_native_text("не прочитать {path}: {tr_text(result.problem)}"))
+        kc_cli_fatal(tc_native_text((kc_english() ? "cannot read {path}: {tr_text(result.problem)}" : "не прочитать {path}: {tr_text(result.problem)}")))
     }
     return result.source
 }

@@ -27,7 +27,7 @@ fun cg_c_array_value(arg, t, field: int, value: &string) -> string {
         return value[from + 1..end - 1].clone()
     }
     if value[from..end] != "{{0}}" {
-        tc_error(arg, "массив в поле структуры C — списком значений {{1, 2, 3}} (или задайте его потом: x.{tc_text(15, t, field)} = ...)")
+        tc_error(arg, (kc_english() ? "initialize the C array field with {{1, 2, 3}} or set it later with x.{tc_text(15, t, field)} = ..." : "массив в поле структуры C — списком значений {{1, 2, 3}} (или задайте его потом: x.{tc_text(15, t, field)} = ...)"))
     }
     return value[from..end].clone()
 }

@@ -84,7 +84,7 @@ fun gd_key(name, source_index: int, local: bool) -> int {
 }
 
 fun gd_visibility_error(position, name: int) {
-    sp_error(position, "{tc_text(11, name)}: объявления в одном файле не могут иметь разную видимость")
+    sp_error(position, (kc_english() ? "{tc_text(11, name)}: declarations in the same file must have the same visibility" : "{tc_text(11, name)}: объявления в одном файле не могут иметь разную видимость"))
 }
 
 fun gd_insert(symbol, name: int) -> bool {
@@ -94,7 +94,7 @@ fun gd_insert(symbol, name: int) -> bool {
     key := gd_key(name, source_index, local)
     old := kc_sp_scope_get(scope, key)
     if old != 0 {
-        sp_error(kc_ob_read(3, symbol, 5), "имя {tc_text(11, name)} уже объявлено (строка {kc_ob_read(3, old, 0)})")
+        sp_error(kc_ob_read(3, symbol, 5), (kc_english() ? "{tc_text(11, name)} was already declared on line {kc_ob_read(3, old, 0)}" : "имя {tc_text(11, name)} уже объявлено (строка {kc_ob_read(3, old, 0)})"))
         return false
     }
     if source_index >= 0 && source_index < tc_context(21) {
@@ -135,11 +135,11 @@ fun gd_function(d: GlobalDeclaration) {
         _ = gd_insert(symbol, d.name)
     }
     if TcSymbolKind(kc_tc_symbol(symbol, 0)) != TcSymbolKind.Procedure {
-        sp_error(d.position, "имя {tc_text(11, d.name)} уже занято (строка {kc_ob_read(3, symbol, 0)})")
+        sp_error(d.position, (kc_english() ? "name {tc_text(11, d.name)} is already in use on line {kc_ob_read(3, symbol, 0)}" : "имя {tc_text(11, d.name)} уже занято (строка {kc_ob_read(3, symbol, 0)})"))
         return
     }
     if d.local && (kc_tc_proc(procedure, 5) != 0 || kc_ts_proc(procedure, 5, 0) != 0) {
-        sp_error(d.position, "file несовместим с extern/export: у C общее имя связывания")
+        sp_error(d.position, (kc_english() ? "file cannot be combined with extern or export because C uses a shared linkage name" : "file несовместим с extern/export: у C общее имя связывания"))
     }
     if !d.local && kc_tc_name(6, d.name, 0, source_index) != 0 {
         gd_visibility_error(d.position, d.name)
@@ -160,16 +160,16 @@ fun gd_structure(d: GlobalDeclaration, symbol, type_id: int, binding: bool) {
         if attribute == "packed" {
             packed = true
         } else if attribute == "view" {
-            sp_error(d.position, "-> &T задаёт заимствованный результат функции, а структура хранит своё. Итератору — только где он сейчас (at: int), а строку — параметром: fun next(it: *{tc_text(11, d.name)}, s: &string) -> string?, for x in next(*it, &text)")
+            sp_error(d.position, (kc_english() ? "-> &T describes a borrowed return value. A struct owns its fields. Store only the iterator position (at: int) and pass the string separately: fun next(it: *{tc_text(11, d.name)}, s: &string) -> string?, for x in next(*it, &text)" : "-> &T задаёт заимствованный результат функции, а структура хранит своё. Итератору — только где он сейчас (at: int), а строку — параметром: fun next(it: *{tc_text(11, d.name)}, s: &string) -> string?, for x in next(*it, &text)"))
         } else if tc_instance_starts(&attribute, "align:") {
             size := tc_int_text(attribute[6..])
             if size > 0 && size <= 4096 && (size & (size - 1)) == 0 {
                 alignment = size
             } else {
-                sp_error(d.position, "@align(N): N — степень двойки до 4096 (1, 2, 4 ... 16 ...), а здесь {attribute[6..]}")
+                sp_error(d.position, (kc_english() ? "@align(N) expects a power of two up to 4096, got {attribute[6..]}" : "@align(N): N — степень двойки до 4096 (1, 2, 4 ... 16 ...), а здесь {attribute[6..]}"))
             }
         } else {
-            sp_error(d.position, "у структуры атрибуты — @packed и @align(N), а здесь @{attribute}")
+            sp_error(d.position, (kc_english() ? "expected @packed or @align(N) on a struct, found @{attribute}" : "у структуры атрибуты — @packed и @align(N), а здесь @{attribute}"))
         }
     }
     generic := kc_gd_meta(d.node, 2, 0) > 0
@@ -195,7 +195,7 @@ fun gd_alias(d: GlobalDeclaration, symbol: int, binding: bool) {
         } else {
             inherit := tc_algebra(base) || tc_kind(base) == TcTypeKind.Handle || tc_kind(base) == TcTypeKind.Pointer
             if !inherit && !tc_numeric(base) && base != builtins.bool_id {
-                sp_error(d.position, "distinct — для чисел, bool, векторов и матриц, handle[T], *T: distinct {tc_text(11, d.name)}: f64, а здесь {tc_name(base)}")
+                sp_error(d.position, (kc_english() ? "distinct supports numbers, bool, vectors, matrices, handle[T] and pointers. Example: distinct {tc_text(11, d.name)}: f64. Got {tc_name(base)}" : "distinct — для чисел, bool, векторов и матриц, handle[T], *T: distinct {tc_text(11, d.name)}: f64, а здесь {tc_name(base)}"))
                 base = builtins.int_id
             }
             _ = gd_type(d, symbol, tc_kind(base), base, inherit)
@@ -222,7 +222,7 @@ fun gd_enumeration(d: GlobalDeclaration, symbol, type_id: int) {
     count := kc_gd_meta(d.node, 5, 0)
     name := tc_text(11, d.name)
     if count == 0 {
-        sp_error(d.position, "в enum {name} нет значений")
+        sp_error(d.position, (kc_english() ? "enum {name} has no variants" : "в enum {name} нет значений"))
     }
     width, signed := 32, true
     base := 0
@@ -230,7 +230,7 @@ fun gd_enumeration(d: GlobalDeclaration, symbol, type_id: int) {
     if tc_text(11, raw).len != 0 {
         storage := kc_ti_lookup(raw)
         if !tc_integer(storage) || storage == builtins.rune_id {
-            sp_error(d.position, "у enum тип — целое: {name} enum u32 {{ ... }}, а здесь {tc_text(11, raw)}")
+            sp_error(d.position, (kc_english() ? "the underlying enum type must be an integer, as in enum {name} u32 {{ ... }}. Got {tc_text(11, raw)}" : "у enum тип — целое: {name} enum u32 {{ ... }}, а здесь {tc_text(11, raw)}"))
         } else {
             base = storage
             width = kc_tc_type(base, 14)
@@ -246,13 +246,13 @@ fun gd_enumeration(d: GlobalDeclaration, symbol, type_id: int) {
         negative := kc_gd_meta(d.node, 9, index) != 0
         duplicates := names.get(variant) or 0
         for previous in 0..duplicates {
-            sp_error(d.position, "в {name} дважды {variant}")
+            sp_error(d.position, (kc_english() ? "duplicate variant {variant} in {name}" : "в {name} дважды {variant}"))
         }
         if first := values.get(value) {
             for previous in first..index {
                 if kc_gd_meta(d.node, 8, previous) == value {
                     other := tc_text(11, kc_gd_meta(d.node, 7, previous))
-                    sp_error(d.position, "в {name} у {other} и {variant} одно число {value}")
+                    sp_error(d.position, (kc_english() ? "in {name}, variants {other} and {variant} share value {value}" : "в {name} у {other} и {variant} одно число {value}"))
                 }
             }
         } else {
@@ -262,7 +262,7 @@ fun gd_enumeration(d: GlobalDeclaration, symbol, type_id: int) {
             label := base != 0 ? tc_name(base) : "i32"
             sign := negative ? "-" : ""
             magnitude := negative ? u64(0) -% (value as u64) : value as u64
-            sp_error(d.position, "{variant} = {sign}{magnitude} не помещается в {label}")
+            sp_error(d.position, (kc_english() ? "{variant} = {sign}{magnitude} does not fit in {label}" : "{variant} = {sign}{magnitude} не помещается в {label}"))
         }
         names[variant] = duplicates + 1
     }

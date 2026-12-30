@@ -7,7 +7,7 @@ fun tc_binary_call(expression, owner: int, name: &string) -> int {
     binary_owner = owner
     count := kc_tc_expr(expression, 12)
     if (!decode && count != 1) || (decode && count != 2 && count != 3) {
-        tc_error(expression, decode ? "binary.{name}(байты, *куда, max_alloc: лимит)" : "binary.{name}(значение): одно значение")
+        tc_error(expression, decode ? (kc_english() ? "binary.{name}(bytes, *destination, max_alloc: limit)" : "binary.{name}(байты, *куда, max_alloc: лимит)") : (kc_english() ? "binary.{name}(value) expects one value" : "binary.{name}(значение): одно значение"))
         for index in 0..count {
             _ = kc_typecheck_expr(kc_tc_item(0, expression, index), 0)
         }
@@ -16,7 +16,7 @@ fun tc_binary_call(expression, owner: int, name: &string) -> int {
     for index in 0..kc_tc_expr(expression, 35) {
         argument_name := tc_text(18, expression, index)
         if argument_name.len != 0 && (index != 2 || argument_name != "max_alloc") {
-            tc_error(kc_tc_item(0, expression, index), "std:binary: именованный аргумент поддерживается у третьего параметра max_alloc")
+            tc_error(kc_tc_item(0, expression, index), (kc_english() ? "std:binary supports named arguments only for the third parameter, max_alloc" : "std:binary: именованный аргумент поддерживается у третьего параметра max_alloc"))
         }
     }
     current := tc_context(12)
@@ -30,17 +30,17 @@ fun tc_binary_call(expression, owner: int, name: &string) -> int {
     tc_used(first)
     if !decode {
         if tc_soa_whole(first) {
-            tc_error(first, "binary.encode: сначала сохраните элемент soa list в обычную переменную")
+            tc_error(first, (kc_english() ? "binary.encode: store the soa list element in a regular variable first" : "binary.encode: сначала сохраните элемент soa list в обычную переменную"))
         }
         _ = tc_binary_type(type_id, first, *check)
         return result
     }
     if !tc_string(type_id) {
-        tc_error(first, "binary.decode: сначала байты в string, а здесь {tc_name(type_id)}")
+        tc_error(first, (kc_english() ? "binary.decode: expected bytes in a string first, got {tc_name(type_id)}" : "binary.decode: сначала байты в string, а здесь {tc_name(type_id)}"))
     }
     destination := kc_tc_item(0, expression, 1)
     if tc_expr_kind(destination) != ExprKind.Unary || LexKind(kc_tc_expr(destination, 1)) != LexKind.Amp {
-        tc_error(destination, "binary.decode меняет значение: binary.decode(байты, *куда)")
+        tc_error(destination, (kc_english() ? "binary.decode modifies the destination. Use binary.decode(bytes, *destination)" : "binary.decode меняет значение: binary.decode(байты, *куда)"))
         _ = kc_typecheck_expr(destination, 0)
         return result
     }
@@ -50,11 +50,11 @@ fun tc_binary_call(expression, owner: int, name: &string) -> int {
     type_id = kc_typecheck_expr(place, 0)
     kc_tc_expr_set(destination, 2, type_id)
     if tc_soa_whole(place) {
-        tc_error(destination, "binary.decode: элемент soa list нельзя заполнить через ссылку")
+        tc_error(destination, (kc_english() ? "binary.decode cannot write a soa list element through a reference" : "binary.decode: элемент soa list нельзя заполнить через ссылку"))
     }
     symbol := kc_tc_expr(place, 8)
     if vc_arena_field(place) >= 0 || (tc_expr_kind(place) == ExprKind.Ident && symbol != 0 && kc_da_read(2, symbol, 0) != 0) {
-        tc_error(destination, "binary.decode: назначение должно владеть своей памятью")
+        tc_error(destination, (kc_english() ? "binary.decode requires a destination that owns its memory" : "binary.decode: назначение должно владеть своей памятью"))
     }
     _ = tc_binary_type(type_id, destination, *check)
     destination_loan := limit_effect ? kc_borrow_address_argument(place) : 0

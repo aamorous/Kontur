@@ -28,7 +28,7 @@ fun tc_wait_at(position: int, operation: &string) {
         _ = kc_md_wait_operation(procedure, tc_native_text(operation), true)
     }
     if sc_context(23) != 0 {
-        sp_error(position, "{operation} может ждать внутри lock. Выйдите из lock перед ожиданием")
+        sp_error(position, (kc_english() ? "{operation} may wait inside lock. Release the lock before waiting" : "{operation} может ждать внутри lock. Выйдите из lock перед ожиданием"))
     }
 }
 
@@ -130,7 +130,7 @@ fun tc_method_ufcs(expression, callee, receiver, receiver_type: int, name: &stri
                 selected = tc_pick_candidates(tc_symbol_candidates(lowered), receiver_type)
             }
             if selected.generic == 0 {
-                tc_error(expression, "std:db: нет обработчика составного условия")
+                tc_error(expression, (kc_english() ? "std:db: missing compound condition handler" : "std:db: нет обработчика составного условия"))
                 return builtins.int_id
             }
         }
@@ -138,7 +138,7 @@ fun tc_method_ufcs(expression, callee, receiver, receiver_type: int, name: &stri
         return kc_typecheck_generic_call(expression, selected.generic, receiver, false)
     }
     if symbol == 0 && tc_string(receiver_type) && name == "push_byte" {
-        tc_error(callee, "байт добавляют через {tc_expr_name(receiver)}.push(u8(значение)); push_byte у строки нет")
+        tc_error(callee, (kc_english() ? "append a byte with {tc_expr_name(receiver)}.push(u8(value)). Strings have no push_byte" : "байт добавляют через {tc_expr_name(receiver)}.push(u8(значение)); push_byte у строки нет"))
         tc_call_check_arguments(expression)
         return builtins.void_id
     }
@@ -154,31 +154,31 @@ fun tc_method_ufcs(expression, callee, receiver, receiver_type: int, name: &stri
             }
         }
         if candidate != 0 && TcSymbolKind(kc_tc_symbol(candidate, 0)) == TcSymbolKind.Procedure {
-            tc_error(callee, "{name} — из std:strings: import \"std:strings\", тогда s.{name}(...)")
+            tc_error(callee, (kc_english() ? "{name} belongs to std:strings. Add import \"std:strings\" and call s.{name}(...)" : "{name} — из std:strings: import \"std:strings\", тогда s.{name}(...)"))
         } else {
-            tc_error(callee, "у строки нет {name}; её процедуры — в std:strings (import \"std:strings\", тогда s.lines(), s.split(\",\"), s.trim() ...)")
+            tc_error(callee, (kc_english() ? "strings have no {name}. Import \"std:strings\" for s.lines(), s.split(\",\"), s.trim(), etc." : "у строки нет {name}; её процедуры — в std:strings (import \"std:strings\", тогда s.lines(), s.split(\",\"), s.trim() ...)"))
         }
         tc_call_check_arguments(expression)
         return builtins.int_id
     }
     if symbol == 0 && receiver_type == builtins.text_view && (name == "push" || name == "clear" || name == "reserve") {
-        tc_error(callee, "эта строка только читается (параметр &string, кусок s[a..b]) — .{name} нельзя; своя копия: m: string = ..., параметр, который меняют: *string")
+        tc_error(callee, (kc_english() ? "cannot call .{name} on a read-only string (&string or s[a..b]). Make an owned copy or accept a *string parameter" : "эта строка только читается (параметр &string, кусок s[a..b]) — .{name} нельзя; своя копия: m: string = ..., параметр, который меняют: *string"))
         tc_call_check_arguments(expression)
         return builtins.void_id
     }
     if symbol == 0 {
-        tc_error(callee, "у {tc_name(receiver_type)} нет операции .{name}(); нужна функция {name} с подходящим первым параметром")
+        tc_error(callee, (kc_english() ? "{tc_name(receiver_type)} has no .{name}() operation. Define a function {name} with a compatible first parameter" : "у {tc_name(receiver_type)} нет операции .{name}(); нужна функция {name} с подходящим первым параметром"))
         tc_call_check_arguments(expression)
         return builtins.int_id
     }
     if selected.concrete == 0 {
-        first: string = "нет"
+        first: string = (kc_english() ? "unavailable" : "нет")
         candidate := kc_tc_item(2, symbol, 0)
         if kc_tc_proc(candidate, 6) > 0 {
             type_id := kc_tc_parameter(candidate, 0, 0)
             first = type_id != 0 ? tc_name(type_id) : tc_text(9, kc_ts_proc(candidate, 2, 0))
         }
-        tc_error(callee, "{name} нельзя вызвать у {tc_name(receiver_type)}: первый параметр {name} — {first}")
+        tc_error(callee, (kc_english() ? "cannot call {name} on {tc_name(receiver_type)}. The first parameter of {name} is {first}" : "{name} нельзя вызвать у {tc_name(receiver_type)}: первый параметр {name} — {first}"))
         tc_call_check_arguments(expression)
         return builtins.int_id
     }
@@ -198,13 +198,13 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
     receiver_type := kc_typecheck_expr(receiver, 0)
     fused := kc_mh_expression(receiver, 2, 0, false) != 0
     if fused {
-        if !tc_need_args(receiver, 1, ".retain(test): одна функция") || !tc_need_args(expression, 1, ".each(action): одна функция") {
+        if !tc_need_args(receiver, 1, (kc_english() ? ".retain(test) takes one function" : ".retain(test): одна функция")) || !tc_need_args(expression, 1, (kc_english() ? ".each(action) takes one function" : ".each(action): одна функция")) {
             return builtins.void_id
         }
         test_name := tc_text(18, receiver, 0)
         action_name := tc_text(18, expression, 0)
         if (test_name.len != 0 && test_name != "test") || (action_name.len != 0 && action_name != "action") {
-            tc_error(expression, "ожидается .retain(test: ...).each(action: ...)")
+            tc_error(expression, (kc_english() ? "expected .retain(test: ...).each(action: ...)" : "ожидается .retain(test: ...).each(action: ...)"))
             return builtins.void_id
         }
         action := kc_tc_item(0, expression, 0)
@@ -243,7 +243,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             _ = kc_mh_expression(expression, 2, 1, true)
             return receiver_type
         }
-        if !fused && !tc_need_args(expression, 1, ".{name}(callback): одна функция") {
+        if !fused && !tc_need_args(expression, 1, (kc_english() ? ".{name}(callback) takes one function" : ".{name}(callback): одна функция")) {
             return builtins.int_id
         }
         if fused || name == "retain" {
@@ -251,7 +251,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         }
         builtin := kc_tc_name(0, tc_native_text(fused ? "retain_each" : name), kc_tc_package_scope(tc_list_templates()), 0)
         if builtin == 0 || TcSymbolKind(kc_tc_symbol(builtin, 0)) != TcSymbolKind.Procedure || kc_tc_symbol(builtin, 7) == 0 {
-            tc_error(expression, "не найден шаблон list.{name}")
+            tc_error(expression, (kc_english() ? "missing template for list.{name}" : "не найден шаблон list.{name}"))
             return builtins.int_id
         }
         return kc_typecheck_generic_call(expression, kc_tc_item(2, builtin, 0), receiver, false)
@@ -260,18 +260,18 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
     union_case := union_node != 0 && (tc_builtin_type_literal(kc_tc_item(0, expression, 0)) || tc_type_named(union_node) != 0)
     if kind == TcTypeKind.Union && (name == "get" || union_case) {
         extracting := name == "take"
-        if !tc_need_args(expression, extracting ? 2 : 1, extracting ? "union.take(T, replacement): вариант и новая замена union; пустого union больше нет" : "union.get(T): один тип варианта") {
+        if !tc_need_args(expression, extracting ? 2 : 1, extracting ? (kc_english() ? "union.take(T, replacement) needs a variant type and a replacement union. A union cannot be empty" : "union.take(T, replacement): вариант и новая замена union; пустого union больше нет") : (kc_english() ? "union.get(T) takes one variant type" : "union.get(T): один тип варианта")) {
             return ti_type(TcTypeKind.Option, builtins.int_id)
         }
         node := tc_type_of_expr(kc_tc_item(0, expression, 0))
         if node == 0 {
-            tc_error(expression, "нужен тип варианта union")
+            tc_error(expression, (kc_english() ? "expected a union variant type" : "нужен тип варианта union"))
             return ti_type(TcTypeKind.Option, builtins.int_id)
         }
         variant := kc_typecheck_resolve_type(node)
         index := tc_union_case(receiver_type, variant)
         if index < 0 {
-            tc_error(expression, "{tc_name(variant)} не является вариантом {tc_name(receiver_type)}")
+            tc_error(expression, (kc_english() ? "{tc_name(variant)} is not a variant of {tc_name(receiver_type)}" : "{tc_name(variant)} не является вариантом {tc_name(receiver_type)}"))
             return ti_type(TcTypeKind.Option, builtins.int_id)
         }
         kc_tc_expr_set(expression, 26, index)
@@ -284,7 +284,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             kc_use_value_into(replacement, receiver_type)
             target := kc_bf_root_path(0)
             if kc_place_path(receiver, target) && tc_moves_from_place(replacement, target) {
-                tc_error(replacement, "union.take(T, replacement): замена не может перемещать забираемый union")
+                tc_error(replacement, (kc_english() ? "union.take(T, replacement): the replacement cannot move the original union" : "union.take(T, replacement): замена не может перемещать забираемый union"))
             }
             kc_typecheck_mutable_receiver(receiver)
             return ti_type(TcTypeKind.Option, variant)
@@ -302,7 +302,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         tc_set_call_kind(expression, CallKind.ChanSend)
         tc_method_wait(expression, ".send()")
         tc_used(receiver)
-        if tc_need_args(expression, 1, ".send(x): одно значение") {
+        if tc_need_args(expression, 1, (kc_english() ? ".send(x) takes one value" : ".send(x): одно значение")) {
             argument := kc_tc_item(0, expression, 0)
             _ = kc_typecheck_expr(argument, element)
             tc_expect_assignable(argument, element)
@@ -313,18 +313,18 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
     if name == "has" && kind == TcTypeKind.Set {
         tc_set_call_kind(expression, CallKind.SetHas)
         tc_used(receiver)
-        if tc_need_args(expression, 1, ".has(x): значение перечисления") {
+        if tc_need_args(expression, 1, (kc_english() ? ".has(x) takes an enum value" : ".has(x): значение перечисления")) {
             argument := kc_tc_item(0, expression, 0)
             actual := kc_typecheck_expr(argument, element)
             tc_used(argument)
             if actual != element {
-                tc_error(argument, "в {tc_name(receiver_type)} — значения {tc_name(element)}, а здесь {tc_name(actual)}")
+                tc_error(argument, (kc_english() ? "{tc_name(receiver_type)} holds {tc_name(element)} values, got {tc_name(actual)}" : "в {tc_name(receiver_type)} — значения {tc_name(element)}, а здесь {tc_name(actual)}"))
             }
         }
         return builtins.bool_id
     }
     if (name == "has" || name == "get" || name == "remove") && kind == TcTypeKind.Map {
-        if tc_need_args(expression, 1, ".{name}(ключ)") {
+        if tc_need_args(expression, 1, (kc_english() ? ".{name}(key)" : ".{name}(ключ)")) {
             kc_typecheck_map_key(kc_tc_item(0, expression, 0), receiver_type)
         }
         if name == "has" {
@@ -356,14 +356,14 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             tc_set_call_kind(expression, CallKind.ChanClose)
         }
         tc_used(receiver)
-        _ = tc_need_args(expression, 0, ".{name}() без аргументов")
+        _ = tc_need_args(expression, 0, (kc_english() ? ".{name}() takes no arguments" : ".{name}() без аргументов"))
         return name == "close" ? builtins.void_id : ti_type(TcTypeKind.Option, element)
     }
     if kind == TcTypeKind.Mutex && name == "held_by_me" {
         tc_set_call_kind(expression, CallKind.MutexHeld)
         _ = kc_mc_state(0, 1, true)
         tc_used(receiver)
-        _ = tc_need_args(expression, 0, ".held_by_me() без аргументов")
+        _ = tc_need_args(expression, 0, (kc_english() ? ".held_by_me() takes no arguments" : ".held_by_me() без аргументов"))
         return builtins.bool_id
     }
     if kind == TcTypeKind.Atomic && (name == "load" || name == "store" || name == "add" || name == "swap" || name == "compare_swap") {
@@ -372,9 +372,9 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         tc_used(receiver)
         count := name == "load" ? 0 : (name == "compare_swap" ? 2 : 1)
         if name == "add" && element == builtins.bool_id {
-            tc_error(expression, "atomic[bool] не складывают: store, swap, compare_swap")
+            tc_error(expression, (kc_english() ? "atomic[bool] does not support addition. Use store, swap or compare_swap" : "atomic[bool] не складывают: store, swap, compare_swap"))
         }
-        description := count == 0 ? "без аргументов" : (count == 1 ? "одно значение" : "(было, станет)")
+        description := count == 0 ? (kc_english() ? "no arguments" : "без аргументов") : (count == 1 ? (kc_english() ? "one value" : "одно значение") : (kc_english() ? "(expected, replacement)" : "(было, станет)"))
         if tc_need_args(expression, count, ".{name}: {description}") {
             for index in 0..kc_tc_expr(expression, 12) {
                 argument := kc_tc_item(0, expression, index)
@@ -389,20 +389,20 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         tc_set_call_kind(expression, kind == TcTypeKind.Future ? CallKind.FutureWait : CallKind.ThreadWait)
         tc_method_wait(expression, ".wait()")
         kc_typecheck_mutable_receiver(receiver)
-        _ = tc_need_args(expression, 0, ".wait() без аргументов")
+        _ = tc_need_args(expression, 0, (kc_english() ? ".wait() takes no arguments" : ".wait() без аргументов"))
         return element
     }
     if kind == TcTypeKind.Future && name == "ready" {
         tc_set_call_kind(expression, CallKind.FutureReady)
         tc_used(receiver)
-        _ = tc_need_args(expression, 0, ".ready() без аргументов")
+        _ = tc_need_args(expression, 0, (kc_english() ? ".ready() takes no arguments" : ".ready() без аргументов"))
         return builtins.bool_id
     }
     if kind == TcTypeKind.Pool && (name == "add" || name == "has" || name == "remove" || name == "get" || name == "clear") {
         if name == "add" {
             tc_set_call_kind(expression, CallKind.PoolAdd)
             kc_typecheck_mutable_receiver(receiver)
-            if tc_need_args(expression, 1, ".add(x): один элемент") {
+            if tc_need_args(expression, 1, (kc_english() ? ".add(x) takes one item" : ".add(x): один элемент")) {
                 argument := kc_tc_item(0, expression, 0)
                 _ = kc_typecheck_expr(argument, element)
                 tc_expect_assignable(argument, element)
@@ -414,10 +414,10 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             tc_set_call_kind(expression, CallKind.PoolClear)
             kc_typecheck_mutable_receiver(receiver)
             kc_record_cleanup(element, kc_tc_expr(expression, 54))
-            _ = tc_need_args(expression, 0, ".clear() без аргументов")
+            _ = tc_need_args(expression, 0, (kc_english() ? ".clear() takes no arguments" : ".clear() без аргументов"))
             return builtins.void_id
         }
-        if tc_need_args(expression, 1, ".{name}(h): ручка (handle)") {
+        if tc_need_args(expression, 1, (kc_english() ? ".{name}(h) takes a handle" : ".{name}(h): ручка (handle)")) {
             kc_typecheck_handle_argument(kc_tc_item(0, expression, 0), receiver_type)
         }
         if name == "has" {
@@ -444,17 +444,17 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         return ti_type(TcTypeKind.Option, element)
     }
     if kind == TcTypeKind.List && kc_tc_type(receiver_type, 17) != 0 && (name == "push" || name == "insert" || name == "swap" || name == "pop" || name == "remove" || name == "swap_remove" || name == "clear" || name == "take") {
-        tc_error(expression, "{tc_expr_name(receiver)} — вид на часть чужого списка, его только читают; свой — {tc_expr_name(receiver)}.clone()")
+        tc_error(expression, (kc_english() ? "{tc_expr_name(receiver)} is a read-only slice. Use {tc_expr_name(receiver)}.clone() for an owned list" : "{tc_expr_name(receiver)} — вид на часть чужого списка, его только читают; свой — {tc_expr_name(receiver)}.clone()"))
         return builtins.void_id
     }
     if kc_tc_type(receiver_type, 29) != 0 {
         if name == "reset" {
             tc_set_call_kind(expression, CallKind.ArenaReset)
             kc_typecheck_mutable_receiver(receiver)
-            _ = tc_need_args(expression, 0, ".reset() без аргументов")
+            _ = tc_need_args(expression, 0, (kc_english() ? ".reset() takes no arguments" : ".reset() без аргументов"))
             arena_symbol := tc_expr_kind(receiver) == ExprKind.Ident ? kc_tc_expr(receiver, 8) : 0
             if arena_symbol != 0 && kc_md_symbol(arena_symbol, 0, 0) != 0 {
-                tc_error(receiver, "сбрасывает арену её хозяин: {tc_text(4, arena_symbol)} — *-параметр, а в ней могут быть списки того, кто её дал")
+                tc_error(receiver, (kc_english() ? "only the owner can reset an arena. {tc_text(4, arena_symbol)} is borrowed via * and may contain the caller's lists" : "сбрасывает арену её хозяин: {tc_text(4, arena_symbol)} — *-параметр, а в ней могут быть списки того, кто её дал"))
             } else if arena_symbol != 0 {
                 for index in 0..kc_md_symbol(arena_symbol, 1, 0) {
                     bound := kc_md_symbol(arena_symbol, 2, index)
@@ -467,7 +467,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
                     for scope != 0 {
                         if kc_tc_name(0, native_name, scope, 0) == bound {
                             if tc_method_lookup(native_name) != bound {
-                                tc_error(expression, "{tc_text(4, arena_symbol)}.reset() опустошает и {tc_text(4, bound)}, а его имя здесь занято другой переменной — переименуйте её")
+                                tc_error(expression, (kc_english() ? "{tc_text(4, arena_symbol)}.reset() also clears {tc_text(4, bound)}, whose name is shadowed here. Rename the local variable" : "{tc_text(4, arena_symbol)}.reset() опустошает и {tc_text(4, bound)}, а его имя здесь занято другой переменной — переименуйте её"))
                             }
                             kc_md_arena_list(expression, bound)
                             kc_record_cleanup(bound_type, kc_tc_expr(expression, 54))
@@ -482,7 +482,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
                     }
                 }
             } else if tc_expr_kind(receiver) != ExprKind.Field {
-                tc_error(receiver, ".reset() — у арены в переменной или в поле")
+                tc_error(receiver, (kc_english() ? ".reset() requires an arena in a variable or field" : ".reset() — у арены в переменной или в поле"))
             } else {
                 base := kc_tc_expr(receiver, 3)
                 owner := kc_tc_expr(base, 2)
@@ -505,7 +505,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             tag := name == "used" ? CallKind.ArenaUsed : (name == "reserved" ? CallKind.ArenaReserved : (name == "peak" ? CallKind.ArenaPeak : CallKind.ArenaGrowths))
             tc_set_call_kind(expression, tag)
             tc_used(receiver)
-            _ = tc_need_args(expression, 0, "метрика арены без аргументов")
+            _ = tc_need_args(expression, 0, (kc_english() ? "arena metrics take no arguments" : "метрика арены без аргументов"))
             return builtins.int_id
         }
         if name == "reserve" || name == "reserve_virtual" || name == "trim" {
@@ -518,7 +518,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             }
             if name == "trim" {
                 _ = tc_need_args(expression, 0, ".trim()")
-            } else if tc_need_args(expression, 1, "резерв арены: число байт") {
+            } else if tc_need_args(expression, 1, (kc_english() ? "arena reserve expects a byte count" : "резерв арены: число байт")) {
                 argument := kc_tc_item(0, expression, 0)
                 _ = kc_typecheck_expr(argument, builtins.int_id)
                 tc_expect_assignable(argument, builtins.int_id)
@@ -526,7 +526,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             }
             return name == "reserve_virtual" ? builtins.bool_id : builtins.void_id
         }
-        tc_error(expression, name == "clone" || name == "take" ? "арену не скопировать и не забрать: она освобождается там, где объявлена (или .reset())" : "у арены — .reset(), .reserve(bytes), .used(), .reserved(), .peak(), .growths()")
+        tc_error(expression, name == "clone" || name == "take" ? (kc_english() ? "an arena cannot be copied or moved. It is released in its declaring scope or with .reset()" : "арену не скопировать и не забрать: она освобождается там, где объявлена (или .reset())") : (kc_english() ? "arena methods: .reset(), .reserve(bytes), .used(), .reserved(), .peak(), .growths()" : "у арены — .reset(), .reserve(bytes), .used(), .reserved(), .peak(), .growths()"))
         return builtins.void_id
     }
     if name == "clone" {
@@ -535,25 +535,25 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             leaf = kc_tc_type(leaf, 1)
         }
         if tc_kind(leaf) == TcTypeKind.View && kc_tc_type(kc_tc_type(leaf, 1), 29) != 0 {
-            tc_error(expression, "арену не скопировать через вид; передайте владельца или заимствуйте его")
+            tc_error(expression, (kc_english() ? "cannot copy an arena through a borrow. Pass or borrow the owner" : "арену не скопировать через вид; передайте владельца или заимствуйте его"))
             return receiver_type
         }
         seen: list[int]
         if tc_holds_thread(receiver_type, &seen) {
-            tc_error(expression, "{tc_name(receiver_type)} не скопировать: в нём поток (thread), а его ждут один раз")
+            tc_error(expression, (kc_english() ? "cannot copy {tc_name(receiver_type)} because it contains a thread that can only be joined once" : "{tc_name(receiver_type)} не скопировать: в нём поток (thread), а его ждут один раз"))
             return receiver_type
         }
         resource := tc_holds_resource(receiver_type, &seen)
         if resource != 0 && kc_tc_type(resource, 26) != 0 {
-            tc_error(expression, "{tc_name(receiver_type)} не скопировать: у {tc_name(resource)} свой @drop ({tc_text(6, kc_tc_type(resource, 26))}) — отпускают один раз; передайте сам (он перейдёт) или по &")
+            tc_error(expression, (kc_english() ? "cannot copy {tc_name(receiver_type)} because {tc_name(resource)} has a custom @drop ({tc_text(6, kc_tc_type(resource, 26))}) and must be released once. Move or borrow it with &" : "{tc_name(receiver_type)} не скопировать: у {tc_name(resource)} свой @drop ({tc_text(6, kc_tc_type(resource, 26))}) — отпускают один раз; передайте сам (он перейдёт) или по &"))
             return receiver_type
         }
         if resource != 0 {
-            tc_error(expression, "{tc_name(receiver_type)} не скопировать: {tc_name(resource)} — ресурс C (@resource), его отпускают один раз; передайте сам (он перейдёт) или по &")
+            tc_error(expression, (kc_english() ? "cannot copy {tc_name(receiver_type)} because {tc_name(resource)} is a C @resource and must be released once. Move or borrow it with &" : "{tc_name(receiver_type)} не скопировать: {tc_name(resource)} — ресурс C (@resource), его отпускают один раз; передайте сам (он перейдёт) или по &"))
             return receiver_type
         }
         if kind != TcTypeKind.Void && kind != TcTypeKind.Pointer {
-            _ = tc_need_args(expression, 0, ".clone() без аргументов")
+            _ = tc_need_args(expression, 0, (kc_english() ? ".clone() takes no arguments" : ".clone() без аргументов"))
             tc_set_call_kind(expression, CallKind.Clone)
             tc_used(receiver)
             return tc_clone_result_type(receiver_type)
@@ -564,13 +564,13 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             argument := kc_tc_item(0, expression, 0)
             _ = kc_typecheck_expr(argument, receiver_type)
             if !tc_assignable(argument, receiver_type) {
-                tc_error(expression, kind == TcTypeKind.Map ? "take(replacement) забирает всю map и оставляет другую map; вынуть значение и удалить ключ — m.remove(k), результат V?" : "take(replacement) забирает весь pool и оставляет другой pool; вынуть элемент по ручке — p.remove(h), результат T?")
+                tc_error(expression, kind == TcTypeKind.Map ? (kc_english() ? "take(replacement) replaces the entire map. Use m.remove(k) to remove one key and return V?" : "take(replacement) забирает всю map и оставляет другую map; вынуть значение и удалить ключ — m.remove(k), результат V?") : (kc_english() ? "take(replacement) replaces the entire pool. Use p.remove(h) to remove one element and return T?" : "take(replacement) забирает весь pool и оставляет другой pool; вынуть элемент по ручке — p.remove(h), результат T?"))
                 return ti_type(TcTypeKind.Option, element)
             }
         }
         if kind != TcTypeKind.Void {
             count := kc_tc_expr(expression, 12)
-            _ = tc_need_args(expression, count != 0 ? 1 : 0, ".take() или .take(replacement): оставьте пустое значение или задайте замену явно")
+            _ = tc_need_args(expression, count != 0 ? 1 : 0, (kc_english() ? "use .take() to leave an empty value or .take(replacement) to specify one" : ".take() или .take(replacement): оставьте пустое значение или задайте замену явно"))
             tc_used(receiver)
             if count != 0 {
                 replacement := kc_tc_item(0, expression, 0)
@@ -579,19 +579,19 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
                 kc_use_value_into(replacement, receiver_type)
                 target := kc_bf_root_path(0)
                 if kc_place_path(receiver, target) && tc_moves_from_place(replacement, target) {
-                    tc_error(replacement, ".take(replacement): замена не может перемещать забираемое значение; создайте другое значение или его .clone()")
+                    tc_error(replacement, (kc_english() ? ".take(replacement) cannot move the original value into its replacement. Create a new value or use .clone()" : ".take(replacement): замена не может перемещать забираемое значение; создайте другое значение или его .clone()"))
                 }
             } else {
-                tc_require_empty(expression, receiver_type, ".take() оставляет пустое значение вместо забранного; для своей замены — .take(replacement)")
+                tc_require_empty(expression, receiver_type, (kc_english() ? ".take() leaves an empty value. Use .take(replacement) to specify a replacement" : ".take() оставляет пустое значение вместо забранного; для своей замены — .take(replacement)"))
             }
             tc_set_call_kind(expression, CallKind.Take)
             kc_typecheck_note_resize(receiver, "take")
             if !tc_place(receiver) {
-                tc_error(receiver, ".take() — у переменной, поля или элемента")
+                tc_error(receiver, (kc_english() ? ".take() requires a variable, field or element" : ".take() — у переменной, поля или элемента"))
             } else if tc_soa_whole(receiver) {
-                tc_error(receiver, "{tc_expr_name(receiver)} — элемент soa list: его копия — {tc_expr_name(receiver)}, убрать — .remove(i)")
+                tc_error(receiver, (kc_english() ? "{tc_expr_name(receiver)} is a soa list element. Copy it with {tc_expr_name(receiver)} or remove it with .remove(i)" : "{tc_expr_name(receiver)} — элемент soa list: его копия — {tc_expr_name(receiver)}, убрать — .remove(i)"))
             } else if !kc_place_mutable(receiver) {
-                tc_error(receiver, "{tc_expr_name(receiver)} нельзя менять: {move_why_immutable(receiver)}")
+                tc_error(receiver, (kc_english() ? "cannot modify {tc_expr_name(receiver)}: {move_why_immutable(receiver)}" : "{tc_expr_name(receiver)} нельзя менять: {move_why_immutable(receiver)}"))
             }
             kc_note_mutation(receiver, kc_tc_expr(receiver, 54))
             return receiver_type
@@ -600,16 +600,16 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
     if name == "reserve" && (kind == TcTypeKind.List || kind == TcTypeKind.Map) {
         tc_set_call_kind(expression, kind == TcTypeKind.List ? CallKind.ListReserve : CallKind.MapReserve)
         if kc_tc_type(receiver_type, 17) != 0 {
-            tc_error(receiver, "reserve — у своего списка, а не у вида на чужой")
+            tc_error(receiver, (kc_english() ? "reserve requires an owned list" : "reserve — у своего списка, а не у вида на чужой"))
         }
         kc_typecheck_mutable_receiver(receiver)
         kc_typecheck_note_resize(receiver, "reserve")
-        if tc_need_args(expression, 1, "reserve(n): вместимость в элементах") {
+        if tc_need_args(expression, 1, (kc_english() ? "reserve(n) takes a capacity in elements" : "reserve(n): вместимость в элементах")) {
             argument := kc_tc_item(0, expression, 0)
             actual := kc_typecheck_expr(argument, builtins.int_id)
             tc_used(argument)
             if !tc_integer(actual) {
-                tc_error(argument, "reserve(n): n — целое число")
+                tc_error(argument, (kc_english() ? "reserve(n) requires an integer n" : "reserve(n): n — целое число"))
             }
         }
         return builtins.void_id
@@ -618,12 +618,12 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         tc_set_call_kind(expression, CallKind.ListInsert)
         kc_typecheck_mutable_receiver(receiver)
         kc_typecheck_note_resize(receiver, "insert")
-        if tc_need_args(expression, 2, "insert(i, x): номер вставки и один элемент") {
+        if tc_need_args(expression, 2, (kc_english() ? "insert(i, x) takes an insertion index and an item" : "insert(i, x): номер вставки и один элемент")) {
             position := kc_tc_item(0, expression, 0)
             actual := kc_typecheck_expr(position, builtins.int_id)
             tc_used(position)
             if !tc_integer(actual) {
-                tc_error(position, "номер вставки — целое число, а здесь {tc_name(actual)}")
+                tc_error(position, (kc_english() ? "insertion index must be an integer, got {tc_name(actual)}" : "номер вставки — целое число, а здесь {tc_name(actual)}"))
             }
             value := kc_tc_item(0, expression, 1)
             _ = kc_typecheck_expr(value, element)
@@ -635,13 +635,13 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
     if name == "swap" && kind == TcTypeKind.List {
         tc_set_call_kind(expression, CallKind.ListSwap)
         kc_typecheck_mutable_receiver(receiver)
-        if tc_need_args(expression, 2, "swap(i, j): номера двух элементов") {
+        if tc_need_args(expression, 2, (kc_english() ? "swap(i, j) takes two indices" : "swap(i, j): номера двух элементов")) {
             for index in 0..2 {
                 argument := kc_tc_item(0, expression, index)
                 actual := kc_typecheck_expr(argument, builtins.int_id)
                 tc_used(argument)
                 if !tc_integer(actual) {
-                    tc_error(argument, "номер элемента — целое число, а здесь {tc_name(actual)}")
+                    tc_error(argument, (kc_english() ? "item index must be an integer, got {tc_name(actual)}" : "номер элемента — целое число, а здесь {tc_name(actual)}"))
                 }
             }
         }
@@ -652,7 +652,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
             tc_set_call_kind(expression, CallKind.ListPush)
             kc_typecheck_mutable_receiver(receiver)
             kc_typecheck_note_resize(receiver, "push")
-            if tc_need_args(expression, 1, "push(x): один элемент") {
+            if tc_need_args(expression, 1, (kc_english() ? "push(x) takes one item" : "push(x): один элемент")) {
                 argument := kc_tc_item(0, expression, 0)
                 _ = kc_typecheck_expr(argument, element)
                 tc_expect_assignable(argument, element)
@@ -663,12 +663,12 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         if receiver_type == builtins.string_id {
             tc_set_call_kind(expression, CallKind.StringPush)
             kc_typecheck_mutable_receiver(receiver)
-            if tc_need_args(expression, 1, "s.push(x): одна строка") {
+            if tc_need_args(expression, 1, (kc_english() ? "s.push(x) takes one string" : "s.push(x): одна строка")) {
                 argument := kc_tc_item(0, expression, 0)
                 actual := kc_typecheck_expr(argument, builtins.text_view)
                 tc_used(argument)
                 if !tc_string(actual) && !tc_integer(actual) {
-                    tc_error(argument, "push в string — строку или букву, а здесь {tc_name(actual)}")
+                    tc_error(argument, (kc_english() ? "string.push expects a string or character, got {tc_name(actual)}" : "push в string — строку или букву, а здесь {tc_name(actual)}"))
                 }
                 tc_method_exclusive(expression, "push", receiver, argument)
             }
@@ -680,33 +680,33 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         kc_typecheck_mutable_receiver(receiver)
         kc_typecheck_note_resize(receiver, &name)
         if name == "clear" {
-            _ = tc_need_args(expression, 0, "string.clear() без аргументов")
-        } else if tc_need_args(expression, 1, "string.reserve(n): ёмкость в байтах") {
+            _ = tc_need_args(expression, 0, (kc_english() ? "string.clear() takes no arguments" : "string.clear() без аргументов"))
+        } else if tc_need_args(expression, 1, (kc_english() ? "string.reserve(n) takes a capacity in bytes" : "string.reserve(n): ёмкость в байтах")) {
             argument := kc_tc_item(0, expression, 0)
             actual := kc_typecheck_expr(argument, builtins.int_id)
             tc_used(argument)
             if !tc_integer(actual) {
-                tc_error(argument, "ёмкость строки — целое число")
+                tc_error(argument, (kc_english() ? "string capacity must be an integer" : "ёмкость строки — целое число"))
             }
         }
         return builtins.void_id
     }
     if name == "get" && kind == TcTypeKind.List {
         tc_set_call_kind(expression, CallKind.ListGet)
-        if tc_need_args(expression, 1, ".get(i): номер элемента") {
+        if tc_need_args(expression, 1, (kc_english() ? ".get(i) takes an item index" : ".get(i): номер элемента")) {
             argument := kc_tc_item(0, expression, 0)
             actual := kc_typecheck_expr(argument, builtins.int_id)
             tc_used(argument)
             if !tc_integer(actual) {
-                tc_error(argument, "номер — целое число, а здесь {tc_name(actual)}")
+                tc_error(argument, (kc_english() ? "index must be an integer, got {tc_name(actual)}" : "номер — целое число, а здесь {tc_name(actual)}"))
             }
         }
         reference := kc_mh_expression(expression, 0, 0, false) != 0
         if reference && kc_tc_type(receiver_type, 18) != 0 {
-            tc_error(expression, "if v := *{tc_expr_name(receiver)}.get(i) — у soa list нет: элемент не одно место в памяти; {tc_expr_name(receiver)}[i].x = ... (меняет поле)")
+            tc_error(expression, (kc_english() ? "if v := *{tc_expr_name(receiver)}.get(i) requires contiguous storage. Modify a soa list field directly with {tc_expr_name(receiver)}[i].x = ..." : "if v := *{tc_expr_name(receiver)}.get(i) — у soa list нет: элемент не одно место в памяти; {tc_expr_name(receiver)}[i].x = ... (меняет поле)"))
         } else if reference {
             if kc_tc_type(receiver_type, 17) != 0 {
-                tc_error(expression, "{tc_expr_name(receiver)} — вид на часть чужого списка, его только читают: if v := {tc_expr_name(receiver)}.get(i)")
+                tc_error(expression, (kc_english() ? "{tc_expr_name(receiver)} is a read-only slice. Use if v := {tc_expr_name(receiver)}.get(i)" : "{tc_expr_name(receiver)} — вид на часть чужого списка, его только читают: if v := {tc_expr_name(receiver)}.get(i)"))
             } else {
                 kc_typecheck_mutable_receiver(receiver)
             }
@@ -719,19 +719,19 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         tc_set_call_kind(expression, CallKind.ListPop)
         kc_typecheck_mutable_receiver(receiver)
         kc_typecheck_note_resize(receiver, "pop")
-        _ = tc_need_args(expression, 0, ".pop() без аргументов")
+        _ = tc_need_args(expression, 0, (kc_english() ? ".pop() takes no arguments" : ".pop() без аргументов"))
         return ti_type(TcTypeKind.Option, element)
     }
     if (name == "remove" || name == "swap_remove") && kind == TcTypeKind.List {
         tc_set_call_kind(expression, name == "remove" ? CallKind.ListRemove : CallKind.ListSwapRemove)
         kc_typecheck_mutable_receiver(receiver)
         kc_typecheck_note_resize(receiver, &name)
-        if tc_need_args(expression, 1, ".{name}(i): номер элемента") {
+        if tc_need_args(expression, 1, (kc_english() ? ".{name}(i) takes an item index" : ".{name}(i): номер элемента")) {
             argument := kc_tc_item(0, expression, 0)
             actual := kc_typecheck_expr(argument, builtins.int_id)
             tc_used(argument)
             if !tc_integer(actual) {
-                tc_error(argument, "номер — целое число, а здесь {tc_name(actual)}")
+                tc_error(argument, (kc_english() ? "index must be an integer, got {tc_name(actual)}" : "номер — целое число, а здесь {tc_name(actual)}"))
             }
         }
         return element
@@ -739,28 +739,28 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
     if name == "copy_from" && kind == TcTypeKind.List {
         tc_set_call_kind(expression, CallKind.ListCopy)
         if kc_tc_type(receiver_type, 18) != 0 {
-            tc_error(expression, "copy_from у soa list нет: поля лежат в разных массивах")
+            tc_error(expression, (kc_english() ? "copy_from does not support soa lists because fields are stored in separate arrays" : "copy_from у soa list нет: поля лежат в разных массивах"))
         }
         if kc_tc_type(element, 12) != 0 {
-            tc_error(expression, "copy_from — для чисел, векторов и структур из них (память копируется как есть), а здесь {tc_name(element)}: for i in 0..n {{ dst[i] = src[i].clone() }}")
+            tc_error(expression, (kc_english() ? "copy_from copies raw memory for numbers, vectors and structs of those types. For {tc_name(element)} use for i in 0..n {{ dst[i] = src[i].clone() }}" : "copy_from — для чисел, векторов и структур из них (память копируется как есть), а здесь {tc_name(element)}: for i in 0..n {{ dst[i] = src[i].clone() }}"))
         }
         base := kc_tc_expr(receiver, 3)
         base_type := kc_tc_expr(base, 2)
         raw := tc_expr_kind(receiver) == ExprKind.Index && base_type != 0 && tc_kind(base_type) == TcTypeKind.Pointer
         if !raw {
             if kc_tc_type(receiver_type, 17) != 0 {
-                tc_error(receiver, "{tc_expr_name(receiver)} — вид на чужой список, его только читают: часть, через которую меняют, — &xs[a..b] в параметр")
+                tc_error(receiver, (kc_english() ? "{tc_expr_name(receiver)} is a read-only list view. To modify a range, pass &xs[a..b] directly" : "{tc_expr_name(receiver)} — вид на чужой список, его только читают: часть, через которую меняют, — &xs[a..b] в параметр"))
             } else {
                 kc_typecheck_mutable_receiver(receiver)
             }
             kc_note_mutation(receiver, kc_tc_expr(receiver, 54))
         }
-        if tc_need_args(expression, 1, ".copy_from(src): один список") {
+        if tc_need_args(expression, 1, (kc_english() ? ".copy_from(src) takes one list" : ".copy_from(src): один список")) {
             argument := kc_tc_item(0, expression, 0)
             actual := kc_typecheck_expr(argument, ti_type(TcTypeKind.List, element))
             tc_used(argument)
             if tc_kind(actual) != TcTypeKind.List || kc_tc_type(actual, 1) != element {
-                tc_error(argument, "copy_from — из list[{tc_name(element)}], а здесь {tc_name(actual)}")
+                tc_error(argument, (kc_english() ? "copy_from expects list[{tc_name(element)}], got {tc_name(actual)}" : "copy_from — из list[{tc_name(element)}], а здесь {tc_name(actual)}"))
             }
             tc_method_exclusive(expression, "copy_from", receiver, argument)
         }
@@ -773,7 +773,7 @@ fun tc_method_body(expression, wanted: int, receiver_loan: *int) -> int {
         if kind == TcTypeKind.List {
             kc_typecheck_note_resize(receiver, "clear")
         }
-        _ = tc_need_args(expression, 0, ".clear() без аргументов")
+        _ = tc_need_args(expression, 0, (kc_english() ? ".clear() takes no arguments" : ".clear() без аргументов"))
         return builtins.void_id
     }
     return tc_method_ufcs(expression, callee, receiver, receiver_type, &name, wanted)

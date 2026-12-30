@@ -1,6 +1,6 @@
 when build.os != "web" {
     struct TestExpectation {
-        output, err_output, panic, copies, seed: string
+        output, err_output, panic, copies, seed, locale: string
         has_out, has_err, has_copies: bool
         errors, excluded, variables, headers, programs: list[string]
     }
@@ -64,10 +64,10 @@ when build.os != "web" {
                 body += 1
             }
             line := sh_trim(raw[start..])
-            if stream != TestStream.Errors && (line == "// В stderr:" || line == "// в stderr:") {
+            if stream != TestStream.Errors && (line == "// В stderr:" || line == "// в stderr:" || line == "// stderr:") {
                 stream = TestStream.Errors
                 expect.has_err = true
-            } else if stream != TestStream.Output && (line == "// Вывод:" || line == "// вывод:") {
+            } else if stream != TestStream.Output && (line == "// Вывод:" || line == "// вывод:" || line == "// output:") {
                 stream = TestStream.Output
                 expect.has_out = true
             } else if stream == TestStream.Output {
@@ -86,22 +86,26 @@ when build.os != "web" {
                 }
                 value := &line[colon + 1..]
                 switch line[..colon] {
-                case "// ошибка":
+                case "// ошибка", "// error":
+                    expect.locale = line[..colon] == "// error" ? "en" : "ru"
                     expect.errors.push(sh_trim(value))
-                case "// паника":
+                case "// паника", "// panic":
                     expect.panic = sh_trim(value)
-                case "// зерно":
+                case "// зерно", "// seed":
                     expect.seed = sh_trim(value)
-                case "// копии":
+                case "// копии", "// copies":
                     expect.has_copies = true
                     expect.copies = sh_trim(value)
-                case "// нужна переменная":
+                    if expect.copies == "none" {
+                        expect.copies = "нет"
+                    }
+                case "// нужна переменная", "// requires env":
                     expect.variables.push(sh_trim(value))
-                case "// нужен заголовок":
+                case "// нужен заголовок", "// requires header":
                     expect.headers.push(sh_trim(value))
-                case "// нужна программа":
+                case "// нужна программа", "// requires program":
                     suite_csv(*expect.programs, value)
-                case "// не для":
+                case "// не для", "// skip":
                     suite_csv(*expect.excluded, value)
                 }
             }
@@ -112,11 +116,11 @@ when build.os != "web" {
     fun suite_copies(text: &string) -> string {
         result: string
         for line in library_split(text, u8('\n')) {
-            if line[0] == ' ' {
+            if line.len == 0 || line[0] == ' ' {
                 continue
             }
             for i in 0..line.len {
-                if line[i] != ':' || !sh_starts(line[i..], ": копия — ") {
+                if line[i] != ':' || (!sh_starts(line[i..], ": копия — ") && !sh_starts(line[i..], ": copy — ")) {
                     continue
                 }
                 start := i

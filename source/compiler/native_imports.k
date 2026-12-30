@@ -123,7 +123,7 @@ fun package_native(request, index: int) {
                 continue
             }
             if !path_file(local) {
-                sp_error(kc_package_import(request, index, i, 2), "нет файла {name} ({tr_text(local)})")
+                sp_error(kc_package_import(request, index, i, 2), (kc_english() ? "file {name} not found ({tr_text(local)})" : "нет файла {name} ({tr_text(local)})"))
                 continue
             }
         } else {
@@ -135,7 +135,7 @@ fun package_native(request, index: int) {
             if found {
                 native_input(owner, NativeInput.Link, kc_path_full(local))
             } else {
-                sp_error(kc_package_import(request, index, i, 2), "нет файла {tr_text(local)}")
+                sp_error(kc_package_import(request, index, i, 2), (kc_english() ? "file not found: {tr_text(local)}" : "нет файла {tr_text(local)}"))
             }
             continue
         }

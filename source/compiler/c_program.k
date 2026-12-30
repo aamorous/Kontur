@@ -170,7 +170,7 @@ fun cp_hot_header(output: int) {
         }
     }
     if header == 0 {
-        kc_cli_fatal(tc_native_text("--hot: нужен движок engine:system с автоматическим hot reload"))
+        kc_cli_fatal(tc_native_text((kc_english() ? "--hot requires engine:system with automatic hot reload" : "--hot: нужен движок engine:system с автоматическим hot reload")))
         return
     }
     cp_put(output, "#ifndef _GNU_SOURCE\n#define _GNU_SOURCE 1\n#endif\n#undef KONTUR_INTERNAL_HOT_SCHEMA_LITERAL\n#undef KONTUR_INTERNAL_HOT_BASE_LITERAL\n#define K_HOT_RUNTIME 1\n")

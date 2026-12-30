@@ -13,11 +13,11 @@ when build.os != "web" {
         result := cli_capture(host_args(words))
         if result.code != 0 {
             command := cg_join(words, " ")
-            cli_fatal("{title} не вышло ({command}):\n{result.output}{result.errors}")
+            cli_fatal((kc_english() ? "{title} failed ({command}):\n{result.output}{result.errors}" : "{title} не вышло ({command}):\n{result.output}{result.errors}"))
         }
         if save.len != 0 {
             if result.output.len == 0 || !cli_save(tc_native_text(save), &result.output) {
-                cli_fatal("{title}: не сохранить {save}")
+                cli_fatal((kc_english() ? "{title}: cannot save {save}" : "{title}: не сохранить {save}"))
             }
         }
     }
@@ -37,7 +37,7 @@ when build.os != "web" {
             }
             if kc_path_kind(package_child(path, ".git")) == 0 ||
             !host_probe({"git", "-C", source.clone(), "cat-file", "-e", "{revision}^{{commit}}"}) {
-                cli_fatal("kontur self web: XCC_DIR должен указывать на копию XCC с ревизией {revision}")
+                cli_fatal((kc_english() ? "kontur self web: set XCC_DIR to an XCC checkout containing revision {revision}" : "kontur self web: XCC_DIR должен указывать на копию XCC с ревизией {revision}"))
             }
         }
         host_run("git clone xcc", {"git", "clone", "-q", "--no-checkout", "--no-hardlinks", "--", source, work.clone()})

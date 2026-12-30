@@ -169,7 +169,7 @@ fun package_open(request: int) -> bool {
         at := kc_package_origin(request, true)
         entries := kc_directory(path)
         if entries == 0 {
-            sp_error(at, "не прочитать папку пакета {label}")
+            sp_error(at, (kc_english() ? "cannot read package directory {label}" : "не прочитать папку пакета {label}"))
             return false
         }
         generated := kc_path_environment(tc_native_text("KONTUR_GENERATED_SOURCE"))
@@ -184,7 +184,7 @@ fun package_open(request: int) -> bool {
             if path_folder(scripts) {
                 children := kc_directory(scripts)
                 if children == 0 {
-                    sp_error(at, "не прочитать папку {tr_text(scripts)}")
+                    sp_error(at, (kc_english() ? "cannot read directory {tr_text(scripts)}" : "не прочитать папку {tr_text(scripts)}"))
                     return false
                 }
                 count += package_sources(request, scripts, children, generated, true, true)
@@ -195,7 +195,7 @@ fun package_open(request: int) -> bool {
             count += 1
         }
         if count == 0 {
-            sp_error(at, "в папке {label} нет файлов .k")
+            sp_error(at, (kc_english() ? "no .k files in {label}" : "в папке {label} нет файлов .k"))
             return false
         }
     } else {
