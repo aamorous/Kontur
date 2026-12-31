@@ -1,12 +1,7 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-mascot.png">
-    <img src="docs/assets/kontur-mascot-light.png" width="120" height="120" alt="">
-  </picture>
-  <br>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-wordmark-cream.png">
-    <img src="docs/assets/kontur-wordmark-ink.png" width="196" alt="Kontur">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-logo-cream.png">
+    <img src="docs/assets/kontur-logo-ink.png" width="196" alt="Kontur">
   </picture>
 
   **A language for apps, games and servers. Compiles to C. No GC.**
