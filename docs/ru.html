@@ -6,7 +6,7 @@
         <link rel="alternate" hreflang="en" href="en.html" />
         <link rel="alternate" hreflang="ru" href="ru.html" />
         <title>Контур · Язык, примеры и документация</title>
-        <meta name="theme-color" content="#191c22" />
+        <meta name="theme-color" content="#15181f" />
         <link rel="icon" type="image/png" href="assets/kontur-mascot.png" />
         <link rel="icon" type="image/png" href="assets/kontur-mascot-light.png" media="(prefers-color-scheme: light)" />
         <meta
@@ -14,49 +14,49 @@
             content="Практическое руководство по языку Контур с примерами. Редактируйте код, запускайте программы и разбирайте ошибки компилятора."
         />
         <style>
-            /* Graphite and the same syntax colours as the editor. */
+            /* Dusk page, Lamp syntax. Static examples and the live editor share this palette. */
             :root {
-                --bg: #20232a;
-                --bg-side: #191c22;
-                --fg: #d9d7e3;
-                --head: #f4f3f8;
-                --muted: #abb1c1;
-                --line: #373c46;
-                --accent: #94d8d4;
-                --accent-soft: #24373d;
-                --chip-bg: #2c303a;
-                --chip-fg: #e3e1ec;
-                --code-bg: #171a20;
-                --code-line: #393f49;
-                --code-muted: #adb5c5;
-                --code-fg: #e0def4;
-                --k-kw: #81b6ec;
-                --k-type: #9ccfd8;
-                --k-str: #f6c177;
-                --k-num: #eaa3a8;
-                --k-com: #a1a8ba;
-                --k-fn: #ebbcba;
-                --k-var: #e0def4;
-                --k-param: #c4a7e7;
-                --k-prop: #b4bfe3;
-                --k-builtin: #8ec3cc;
-                --k-delim: #80849a;
-                --k-bracket: #8c90a8;
-                --k-op: #a8abc2;
-                --k-assign: #9a9eb3;
-                --k-escape: #f3d9ab;
-                --k-attr: #c4a7e7;
+                --bg: #191c24;
+                --bg-side: #15181f;
+                --fg: #e3dcd0;
+                --head: #fff2de;
+                --muted: #adaaa7;
+                --line: #353841;
+                --accent: #91cdc3;
+                --accent-soft: #233537;
+                --chip-bg: #272a32;
+                --chip-fg: #f1e1ca;
+                --code-bg: #191a20;
+                --code-line: #393940;
+                --code-muted: #b7aca2;
+                --code-fg: #f1e1ca;
+                --k-kw: #e4aa9f;
+                --k-type: #a9c9b5;
+                --k-str: #cbd39a;
+                --k-num: #d8b9d1;
+                --k-com: #ac9f97;
+                --k-fn: #eac587;
+                --k-var: var(--code-fg);
+                --k-param: var(--code-fg);
+                --k-prop: var(--code-fg);
+                --k-builtin: var(--k-type);
+                --k-delim: var(--code-fg);
+                --k-bracket: var(--code-fg);
+                --k-op: var(--code-fg);
+                --k-assign: var(--code-fg);
+                --k-escape: var(--k-fn);
+                --k-attr: var(--k-kw);
                 --err-bg: #2e232b;
-                --err-line: #eb6f92;
-                --err-fg: #f2b9c8;
+                --err-line: #e39a98;
+                --err-fg: #f0bcb3;
                 --pan-bg: #2e2a24;
-                --pan-line: #f6c177;
+                --pan-line: #eac587;
                 --pan-fg: #f3d6a8;
-                --out-bg: #1e2c31;
-                --out-line: #56949f;
-                --out-fg: #b8dfe5;
-                --note-bg: #272637;
-                --note-line: #c4a7e7;
+                --out-bg: #202c2c;
+                --out-line: #7eab9c;
+                --out-fg: #c1dac9;
+                --note-bg: #292631;
+                --note-line: #d8b9d1;
                 --side-w: 286px;
                 scrollbar-color: #474d59 transparent;
                 color-scheme: dark;
@@ -858,7 +858,7 @@
                 border-color: var(--accent);
             }
             .code textarea.ed::selection {
-                background: rgba(156, 207, 216, 0.28);
+                background: rgba(234, 197, 135, 0.22);
                 color: transparent;
             }
             .code .copy {
@@ -1555,7 +1555,7 @@
                 margin: 0;
             }
             .side-head { padding: 18px 18px 16px; }
-            .search { background: #22262e; padding-left: 35px; border-radius: 7px; height: 40px; }
+            .search { background: var(--bg); padding-left: 35px; border-radius: 7px; height: 40px; }
             .search-field svg { position: absolute; top: 11px; left: 11px; color: var(--muted); pointer-events: none; }
             .search-field kbd {
                 position: absolute;
@@ -1597,7 +1597,7 @@
             .lead { max-width: 61ch; font-size: 1.09rem; line-height: 1.62; margin-bottom: 26px; }
             #section-top { position: relative; }
             #section-top h1 { padding-top: 6px; }
-            #section-top .lead { max-width: 65ch; color: #bcc2d0; }
+            #section-top .lead { max-width: 65ch; color: var(--fg); }
             #section-top .ex { margin: 0 0 20px; padding-top: 0; }
             .sample-list {
                 display: flex;
