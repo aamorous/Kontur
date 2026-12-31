@@ -7,6 +7,7 @@
 | `kontur run file.k -- args` | Compile with Clang and pass arguments to the program. |
 | `kontur init --engine game` | Create a game with settings in `game/main.k`. |
 | `kontur setup android` | Set up the SDK and NDK for [building APKs](https://aamorous.github.io/Kontur/en.html#android-build). |
+| `kontur setup shaders` | Build the [OpenGL and Vulkan tools](https://aamorous.github.io/Kontur/en/graphics/SHADERS.html#tools) from GitHub. Use `--check` to verify or `--remove` to uninstall. |
 | `kontur analyze main.k` | Find potentially expensive operations without running the program. |
 | `kontur profile main.k` | Run the program and [measure costs](https://aamorous.github.io/Kontur/en.html#speed). |
 | `kontur build file.k -o game` | Build with `-O3`. Choose `--debug` for debugging, `--asan` for AddressSanitizer or `--tsan` for ThreadSanitizer. |

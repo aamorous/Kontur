@@ -46,7 +46,20 @@ gcc -O2 -pthread lang/kontur.c -lm -o lang/kontur.exe
 
 Шаблон можно посмотреть командой `./lang/kontur init --engine --print`. Для создания папки с файлом `main.k` выполните `./lang/kontur init --engine cube`.
 
-В публичный репозиторий входят исходники движка. Архивы с готовыми компиляторами шейдеров поставляются отдельно. Для сборки куба добавьте в PATH `glslangValidator`, `spirv-opt`, `spirv-val` и `spirv-cross` или укажите путь к совместимому `kontur-shaderc` в `KONTUR_SHADERC`. Для отдельных платформ нужны дополнительные [инструменты](https://aamorous.github.io/Kontur/graphics/SHADERS.html#инструменты-и-форматы).
+Для OpenGL и Vulkan один раз выполните команду ниже. Понадобятся `curl`, CMake 3.22.1 или новее, компилятор C++17, Make или Ninja и Python 3.
+
+```sh
+./lang/kontur setup shaders
+```
+
+На Windows запустите `.\lang\kontur.exe setup shaders`. Если используете MinGW-w64 с `mingw32-make`, сначала задайте в PowerShell `$env:CMAKE_GENERATOR = "MinGW Makefiles"`.
+
+Контур скачивает исходники фиксированных версий из [glslang](https://github.com/KhronosGroup/glslang), [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers) и [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross), сверяет SHA-256 каждого архива и собирает четыре утилиты в пользовательском кэше. Первая сборка может занять десятки минут. При повторной установке Контур проверяет и использует готовый комплект. Обычная сборка проекта ничего для шейдеров не скачивает.
+
+- `kontur setup shaders --check` проверяет файлы и запускает все четыре утилиты без сети.
+- `kontur setup shaders --remove` удаляет только комплект Контура для текущей платформы. Системные утилиты сохраняются.
+
+Если в PATH уже есть `glslangValidator`, `spirv-opt`, `spirv-val` и `spirv-cross`, установку можно пропустить. В `KONTUR_SHADERC` можно указать путь к совместимому `kontur-shaderc`. Для WebGPU, Direct3D и Metal могут понадобиться [дополнительные инструменты](https://aamorous.github.io/Kontur/graphics/SHADERS.html#инструменты-и-форматы).
 
 В Debian и Ubuntu для шаблона с OpenGL также нужны заголовки X11, XInput, XRandR, OpenGL и ALSA. Установите `libx11-dev`, `libxi-dev`, `libxrandr-dev`, `libgl-dev` и `libasound2-dev`.
 

@@ -2,7 +2,7 @@
 
 [Открыть в интерактивной книге](https://aamorous.github.io/Kontur/ru.html#mobile-scene)
 
-В публичной версии для компиляции нужны [инструменты для шейдеров](https://aamorous.github.io/Kontur/graphics/SHADERS.html#инструменты-и-форматы). На Linux установите также заголовки X11, OpenGL и ALSA.
+Перед первой сборкой выполните `kontur setup shaders`, чтобы установить [инструменты для шейдеров](https://aamorous.github.io/Kontur/graphics/SHADERS.html#инструменты-и-форматы). На Linux установите также заголовки X11, OpenGL и ALSA.
 
 Для первого запуска можно выполнить `kontur init --engine cube` и затем `kontur run cube`.
 В `cube/main.k` уже есть вращающийся куб. Попробуйте поменять `window.max_fps` с 60 на 30

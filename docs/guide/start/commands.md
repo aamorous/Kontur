@@ -9,6 +9,7 @@
 | `kontur run файл.k -- аргументы` | собрать через Clang и запустить с аргументами |
 | `kontur init --engine game` | создать проект с движком и настройками в `game/main.k` |
 | `kontur setup android` | подготовить SDK и NDK для [сборки APK](https://aamorous.github.io/Kontur/ru.html#android-build) |
+| `kontur setup shaders` | собрать утилиты OpenGL и Vulkan из исходников на GitHub. Ключ `--check` проверяет установку, `--remove` удаляет её |
 | `kontur analyze main.k` | найти потенциально дорогие операции без запуска |
 | `kontur profile main.k` | выполнить программу и [измерить затраты](https://aamorous.github.io/Kontur/ru.html#speed) |
 | `kontur build файл.k -o игра` | программа, `-O3`; `--debug` — с отладкой, `--asan` — с AddressSanitizer, `--tsan` — с ThreadSanitizer |

@@ -2225,6 +2225,7 @@ fun main() {
 <tr><td><code class="wrap">kontur run файл.k -- аргументы</code></td><td>собрать через Clang и запустить с аргументами</td></tr>
 <tr><td><code class="wrap">kontur init --engine game</code></td><td>создать проект с движком и настройками в <code>game/main.k</code></td></tr>
 <tr><td><code>kontur setup android</code></td><td>подготовить SDK и NDK для <a href="#android-build">сборки APK</a></td></tr>
+<tr><td><code>kontur setup shaders</code></td><td>собрать утилиты OpenGL и Vulkan из исходников на GitHub. Ключ <code>--check</code> проверяет установку, <code>--remove</code> удаляет её</td></tr>
 <tr><td><code>kontur analyze main.k</code></td><td>найти потенциально дорогие операции без запуска</td></tr>
 <tr><td><code>kontur profile main.k</code></td><td>выполнить программу и <a href="#speed">измерить затраты</a></td></tr>
 <tr><td><code class="wrap">kontur build файл.k -o игра</code></td><td>программа, <code>-O3</code>; <code>--debug</code> — с отладкой, <code>--asan</code> — с AddressSanitizer, <code>--tsan</code> — с ThreadSanitizer</td></tr>
@@ -8833,7 +8834,7 @@ map/tiles.bin — 3 байт
 </section>
 <section class="doc-section" id="section-mobile-scene">
 <h2 id="mobile-scene">Куб с материалом</h2>
-<p>В публичной версии для компиляции нужны <a href="graphics/SHADERS.html#инструменты-и-форматы">инструменты для шейдеров</a>. На Linux установите также заголовки X11, OpenGL и ALSA.</p>
+<p>Перед первой сборкой выполните <code>kontur setup shaders</code>, чтобы установить <a href="graphics/SHADERS.html#инструменты-и-форматы">инструменты для шейдеров</a>. На Linux установите также заголовки X11, OpenGL и ALSA.</p>
 <p>Для первого запуска можно выполнить <code class="wrap">kontur init --engine cube</code> и затем <code>kontur run cube</code>. В <code>cube/main.k</code> уже есть вращающийся куб. Попробуйте поменять <code>window.max_fps</code> с 60 на 30 и включить <code>window.fps_counter</code>. Полный шаблон всегда доступен по команде <code class="wrap">kontur init --engine --print</code>.</p>
 <p>Ниже показан отдельный пример с собственным шейдером.</p>
 <p>Этот пример рассчитан на полноценную сборку с движком. Сохраните файл как <code>main.k</code> и запустите его через <code>kontur run main.k</code>. Для проверки типов без открытия окна используйте <code>kontur check main.k</code>.</p>

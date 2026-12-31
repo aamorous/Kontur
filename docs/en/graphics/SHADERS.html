@@ -116,7 +116,8 @@ kontur build main.k
 </code></pre>
 <p>A module can have one vertex function and several fragments, helpers and compute functions. For a single stage use <code>embed.shader(&quot;shaders/sprite.k&quot;, name: &quot;paint&quot;, target: &quot;wgsl&quot;)</code>. The program form returns an <code>embed.Program</code> for low-level rendering.</p>
 <h2 id="tools">Tools and formats</h2>
-<p>The public source checkout includes the engine sources. Install <code>glslangValidator</code>, <code>spirv-opt</code>, <code>spirv-val</code> and <code>spirv-cross</code> on PATH for the standard shader pipeline. Alternatively, point <code>KONTUR_SHADERC</code> at a compatible <code>kontur-shaderc</code> executable. Distributions that include a matching shader tool archive can unpack it into a verified cache. The public checkout omits those binary archives. Shader compilers run on the build host and stay out of the game executable, APK and WebAssembly output.</p>
+<p>Run <code>kontur setup shaders</code> once to build <code>glslangValidator</code>, <code>spirv-opt</code>, <code>spirv-val</code> and <code>spirv-cross</code> from the official KhronosGroup repositories on GitHub. You need curl, CMake 3.22.1 or later, C++17, a build tool and Python 3. Kontur checks the SHA-256 of each pinned archive before building it. The tools stay in the user cache. See the <a href="https://github.com/aamorous/Kontur/blob/main/docs/install.md#graphics-projects">installation guide</a> for Windows and Linux.</p>
+<p>Run <code>kontur setup shaders --check</code> to verify the local installation offline. Use <code>--remove</code> to delete it. You can also supply these tools on PATH or set <code>KONTUR_SHADERC</code> to a compatible dispatcher. Ordinary builds never download shader tools. They stay out of the game, APK and WebAssembly output.</p>
 <table>
 <thead>
 <tr>

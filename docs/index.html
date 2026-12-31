@@ -2233,6 +2233,7 @@ fun main() {
 <tr><td><code class="wrap">kontur run file.k -- args</code></td><td>Compile with Clang and pass arguments to the program.</td></tr>
 <tr><td><code class="wrap">kontur init --engine game</code></td><td>Create a game with settings in <code>game/main.k</code>.</td></tr>
 <tr><td><code>kontur setup android</code></td><td>Set up the SDK and NDK for <a href="#android-build">building APKs</a>.</td></tr>
+<tr><td><code>kontur setup shaders</code></td><td>Build the <a href="en/graphics/SHADERS.html#tools">OpenGL and Vulkan tools</a> from GitHub. Use <code>--check</code> to verify or <code>--remove</code> to uninstall.</td></tr>
 <tr><td><code>kontur analyze main.k</code></td><td>Find potentially expensive operations without running the program.</td></tr>
 <tr><td><code>kontur profile main.k</code></td><td>Run the program and <a href="#speed">measure costs</a>.</td></tr>
 <tr><td><code class="wrap">kontur build file.k -o game</code></td><td>Build with <code>-O3</code>. Choose <code>--debug</code> for debugging, <code>--asan</code> for AddressSanitizer or <code>--tsan</code> for ThreadSanitizer.</td></tr>
@@ -8878,7 +8879,7 @@ Island</pre></div></div></div>
 </section>
 <section class="doc-section" id="section-mobile-scene">
 <h2 id="mobile-scene">A cube with a material</h2>
-<p>The public checkout needs <a href="en/graphics/SHADERS.html#tools">shader tools</a> to compile this project. On Linux, also install the system development headers for X11, OpenGL and ALSA.</p>
+<p>Run <code>kontur setup shaders</code> once to build the <a href="en/graphics/SHADERS.html#tools">shader tools</a> for this project. On Linux, also install the system development headers for X11, OpenGL and ALSA.</p>
 <p>Run <code class="wrap">kontur init --engine cube</code> followed by <code>kontur run cube</code> to start with a rotating cube. Open <code>cube/main.k</code>, change <code>window.max_fps</code> from 60 to 30 and enable <code>window.fps_counter</code>. You can inspect the complete template with <code class="wrap">kontur init --engine --print</code>.</p>
 <p>This standalone example uses a custom shader.</p>
 <p>Save the code as <code>main.k</code> and use <code>kontur run main.k</code> with the full compiler. To check types without opening a window, run <code>kontur check main.k</code>.</p>

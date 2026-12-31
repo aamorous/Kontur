@@ -14,6 +14,7 @@ when build.os != "web" {
     sh_tools: map[string, ShTool]
     sh_versions: map[string, string]
     sh_bundle: int
+    sh_install_dir: int
     sh_bundle_checked: bool
     sh_validator: int
 
@@ -75,12 +76,18 @@ when build.os != "web" {
             return sh_bundle
         }
         sh_bundle = st_lookup("kontur-shaderc")
-        if sh_bundle == 0 && sh_validator == 0 && st_lookup("glslangValidator") == 0 {
+        if sh_bundle == 0 && sh_validator == 0 && (st_lookup("glslangValidator") == 0 ||
+            st_lookup("spirv-opt") == 0 || st_lookup("spirv-val") == 0 || st_lookup("spirv-cross") == 0) {
             installed := tr_text(kc_sh_installed())
             if installed.len != 0 && installed[0] == '!' {
                 kc_cli_write(sh_store("kontur-shaderc: {installed[1..]}\n"), true)
             } else if installed.len != 0 {
-                sh_bundle = sh_store(&installed)
+                path := sh_store(&installed)
+                if kc_path_kind(path) == 2 {
+                    sh_install_dir = path
+                } else {
+                    sh_bundle = path
+                }
             }
         }
         return sh_bundle
@@ -96,6 +103,13 @@ when build.os != "web" {
             bundle := st_bundle()
             if bundle != 0 {
                 return ShTool{path: sh_filesystem(3, bundle) != 0 ? bundle : 0, bundled: true}
+            }
+            if sh_install_dir != 0 && (name == "glslangValidator" || name == "spirv-opt" ||
+                name == "spirv-val" || name == "spirv-cross") {
+                path := package_child(sh_install_dir, kc_sp_host_windows() ? "{name}.exe" : name)
+                if kc_path_kind(path) == 1 {
+                    return ShTool{path: path}
+                }
             }
         }
         return ShTool{path: st_lookup(name)}

@@ -2,7 +2,7 @@
 
 [Open in the interactive book](https://aamorous.github.io/Kontur/en.html#mobile-scene) · [All chapters](../../doc.md)
 
-The public checkout needs [shader tools](https://aamorous.github.io/Kontur/en/graphics/SHADERS.html#tools) to compile this project. On Linux, also install the system development headers for X11, OpenGL and ALSA.
+Run `kontur setup shaders` once to build the [shader tools](https://aamorous.github.io/Kontur/en/graphics/SHADERS.html#tools) for this project. On Linux, also install the system development headers for X11, OpenGL and ALSA.
 
 Run `kontur init --engine cube` followed by `kontur run cube` to start with a rotating cube. Open `cube/main.k`, change `window.max_fps` from 60 to 30 and enable `window.fps_counter`. You can inspect the complete template with `kontur init --engine --print`.
 

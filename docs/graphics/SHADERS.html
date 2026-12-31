@@ -84,7 +84,8 @@ fun main() {
 kontur run main.k
 kontur build main.k</code></pre>
 <h2 id="инструменты-и-форматы">Инструменты и форматы</h2>
-<p>В публичный репозиторий входят исходники движка. Готовые архивы компиляторов шейдеров поставляются отдельно. Добавьте <code>glslangValidator</code>, <code>spirv-opt</code>, <code>spirv-val</code> и <code>spirv-cross</code> в <code>PATH</code> или задайте путь к совместимому исполняемому файлу <code>kontur-shaderc</code> в <code>KONTUR_SHADERC</code>. Проекты без шейдеров пропускают этот шаг.</p>
+<p>Один раз выполните <code>kontur setup shaders</code>. Контур скачает исходники из официальных репозиториев KhronosGroup на GitHub, проверит SHA-256 архивов и соберёт в пользовательском кэше <code>glslangValidator</code>, <code>spirv-opt</code>, <code>spirv-val</code> и <code>spirv-cross</code>. Нужны curl, CMake от 3.22.1, C++17, Make или Ninja и Python 3. См. <a href="https://github.com/aamorous/Kontur/blob/main/docs/install.ru.md#проект-с-движком">инструкцию по установке</a>.</p>
+<p>Команда <code>kontur setup shaders --check</code> проверяет установку без сети, а <code>--remove</code> удаляет локальный комплект. Можно также установить утилиты в PATH или задать путь к <code>kontur-shaderc</code> в <code>KONTUR_SHADERC</code>. Обычная сборка проекта инструменты не скачивает.</p>
 <p>В поставке с архивом для хоста компилятор проверяет размер и SHA-256 при установке комплекта в кеш. В игровой бинарник, APK и WASM эти инструменты не входят.</p>
 <table>
 <thead>

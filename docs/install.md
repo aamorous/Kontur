@@ -59,7 +59,20 @@ The full compiler includes the engine source and an editable starter. Create the
 ./lang/kontur init --engine cube
 ```
 
-To compile the cube, install `glslangValidator`, `spirv-opt`, `spirv-val` and `spirv-cross` on PATH, or point `KONTUR_SHADERC` at a compatible `kontur-shaderc` executable. The public repository omits the prebuilt shader tool archives. Some targets need additional tools such as the Metal compiler in Xcode. See the [shader reference](https://aamorous.github.io/Kontur/en/graphics/SHADERS.html#tools).
+For OpenGL and Vulkan, run the following command once. It needs `curl`, CMake 3.22.1 or later, a C++17 compiler, a build tool such as Make or Ninja, and Python 3.
+
+```sh
+./lang/kontur setup shaders
+```
+
+On Windows use `.\lang\kontur.exe setup shaders`. With MinGW-w64 and `mingw32-make`, set `$env:CMAKE_GENERATOR = "MinGW Makefiles"` in PowerShell first.
+
+Kontur downloads pinned sources from [glslang](https://github.com/KhronosGroup/glslang), [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools), [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers) and [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross), checks each archive’s SHA-256, then builds four tools in your user cache. The first build can take tens of minutes. Subsequent runs reuse a verified installation. Ordinary builds never download shader tools.
+
+- `kontur setup shaders --check` verifies the local files and runs the four tools offline.
+- `kontur setup shaders --remove` removes the Kontur installation for this host. Your system tools stay in place.
+
+If you already have `glslangValidator`, `spirv-opt`, `spirv-val` and `spirv-cross` on PATH, skip setup. You can also set `KONTUR_SHADERC` to a compatible dispatcher. WebGPU, Direct3D and Metal can require [additional tools](https://aamorous.github.io/Kontur/en/graphics/SHADERS.html#tools).
 
 On Debian and Ubuntu, the default OpenGL project also needs development headers for X11, XInput, XRandR, OpenGL and ALSA. Install `libx11-dev`, `libxi-dev`, `libxrandr-dev`, `libgl-dev` and `libasound2-dev`.
 
