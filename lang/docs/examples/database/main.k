@@ -88,7 +88,6 @@ fun print_top(rows: &list[PublicScore]) {
 }
 
 fun serve_client(conn: net.Conn, game: Game) -> void or string {
-    defer rpc.close(conn)
     if !net.set_limits(conn, 4096, 65536) {
         return fail "Could not set RPC limits"
     }
@@ -149,9 +148,7 @@ fun stop_server(listener: net.Listener, admin: dbadmin.Server) -> void or string
 
 fun serve(game: &Game, settings: &db.Config) -> void or string {
     listener := rpc.listen(address)?
-    defer rpc.close(listener)
     admin := dbadmin.listen(settings.admin, game.monitor()?)?
-    defer dbadmin.close(&admin)
     queue := chan[net.Conn](32)
     fmt.println("RPC {address}")
     if settings.admin.enabled {
@@ -170,7 +167,6 @@ fun serve(game: &Game, settings: &db.Config) -> void or string {
 
 fun client() -> void or string {
     conn := rpc.dial(address)?
-    defer rpc.close(conn)
     rows: list[PublicScore] = rpc.request(conn, Top{limit: 10}, max_bytes: 65536, max_alloc: 131072)?
     print_top(&rows)
     return ok
@@ -190,9 +186,6 @@ fun main(args: list[string]) -> void or string {
         settings = db.read_config(args[2])?
     }
     game: Game = db.open(&settings)?
-    defer {
-        _ = game.close()
-    }
     prepare(&game)?
     if args.len > 1 && args[1] == "serve" {
         serve(&game, &settings)?

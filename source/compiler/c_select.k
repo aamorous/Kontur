@@ -17,7 +17,7 @@ fun cg_select_arm(call: int, sel: &string, index: int) -> CgSelectArm {
         return arm
     }
     arg := cg_arg(call, 0)
-    if kc_tc_type(elem, 12) != 0 && tc_place(arg) && cg_type(arg) == elem {
+    if kc_tc_type(elem, 12) != 0 && tc_place(arg) && cg_type(arg) == elem && kc_tc_expr(arg, 53) == 0 {
         arm.buffer = cg_address(arg)
     } else {
         // A later case can mutate this value. Snapshot it in source order.
@@ -25,6 +25,9 @@ fun cg_select_arm(call: int, sel: &string, index: int) -> CgSelectArm {
         value := cg_value(arg, elem)
         cg_flush()
         cg_line("{cp_type(elem)} {temp} = {value};")
+        if kc_tc_type(elem, 12) != 0 {
+            cg_own_value(&temp, elem)
+        }
         arm.buffer = "&{temp}"
     }
     cg_flush()
@@ -67,6 +70,7 @@ fun cg_select(s: int) {
         }
     }
     cg_open()
+    scope := cg_scope(false)
     sel := cg_fresh("sel")
     capacity := n > 1 ? n : 1
     cg_line("k_Sel {sel}[{capacity}];")
@@ -110,6 +114,7 @@ fun cg_select(s: int) {
     if count > 0 {
         cg_line("}}")
     }
+    cg_end_scope(scope)
     cg_close()
 }
 

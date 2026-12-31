@@ -11,6 +11,7 @@
 </ul>
 <p>For multiple independent writers, complex joins, SQL, replication or role-based access, consider a database server such as PostgreSQL. The API below works directly with tables inside one application.</p>
 <h2 id="save-a-score">Save a score</h2>
+<p>A table or query keeps its database session alive. When the last owner goes away, Kontur closes the database file and releases its lock. Call <code>game.close()?</code> to close all copies early or report a write error to the caller.</p>
 <p>Save this program as <code>main.k</code>. The field <code>players</code> gives the table its name. The application supplies the primary key <code>id</code>.</p>
 <pre><code class="language-k">import (
     &quot;std:db&quot;
@@ -30,9 +31,6 @@ struct Game {
 
 fun main() -&gt; void or string {
     game: Game = db.open_config(&quot;game.conf&quot;)?
-    defer {
-        _ = game.close()
-    }
     game.players.index(p -&gt; p.score)?
     if !game.players.contains(42)? {
         player := Player{id: 42, name: &quot;Lena&quot;, score: 100, coins: 25}
@@ -193,9 +191,6 @@ struct Archive {
 
 fun main() -&gt; void or string {
     archive: Archive = db.open(&quot;archive.kdb&quot;)?
-    defer {
-        _ = archive.close()
-    }
     archive.files.upsert(Attachment{id: 1, name: &quot;report.pdf&quot;, data: db.read_file(&quot;report.pdf&quot;)?})?
     file := archive.files.get(1)?
     return file.data.save(&quot;copy.pdf&quot;)

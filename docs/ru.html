@@ -6,7 +6,7 @@
         <link rel="alternate" hreflang="en" href="en.html" />
         <link rel="alternate" hreflang="ru" href="ru.html" />
         <title>Контур · Язык, примеры и документация</title>
-        <meta name="theme-color" content="#15181f" />
+        <meta name="theme-color" content="#181b21" />
         <link rel="icon" type="image/png" href="assets/kontur-mascot.png" />
         <link rel="icon" type="image/png" href="assets/kontur-mascot-light.png" media="(prefers-color-scheme: light)" />
         <meta
@@ -14,49 +14,49 @@
             content="Практическое руководство по языку Контур с примерами. Редактируйте код, запускайте программы и разбирайте ошибки компилятора."
         />
         <style>
-            /* Dusk page, Lamp syntax. Static examples and the live editor share this palette. */
+            /* Graphite with a mild warm tint. Examples and the editor share the syntax palette. */
             :root {
-                --bg: #191c24;
-                --bg-side: #15181f;
-                --fg: #e3dcd0;
-                --head: #fff2de;
-                --muted: #adaaa7;
-                --line: #353841;
-                --accent: #91cdc3;
-                --accent-soft: #233537;
-                --chip-bg: #272a32;
-                --chip-fg: #f1e1ca;
-                --code-bg: #191a20;
-                --code-line: #393940;
-                --code-muted: #b7aca2;
-                --code-fg: #f1e1ca;
-                --k-kw: #e4aa9f;
-                --k-type: #a9c9b5;
-                --k-str: #cbd39a;
-                --k-num: #d8b9d1;
-                --k-com: #ac9f97;
-                --k-fn: #eac587;
-                --k-var: var(--code-fg);
-                --k-param: var(--code-fg);
-                --k-prop: var(--code-fg);
-                --k-builtin: var(--k-type);
-                --k-delim: var(--code-fg);
-                --k-bracket: var(--code-fg);
-                --k-op: var(--code-fg);
-                --k-assign: var(--code-fg);
-                --k-escape: var(--k-fn);
-                --k-attr: var(--k-kw);
+                --bg: #1e2129;
+                --bg-side: #181b21;
+                --fg: #dcd8de;
+                --head: #f7f3f2;
+                --muted: #acafbb;
+                --line: #373b45;
+                --accent: #93d5d0;
+                --accent-soft: #24373c;
+                --chip-bg: #2b2f38;
+                --chip-fg: #e7e1e4;
+                --code-bg: #171a20;
+                --code-line: #393f49;
+                --code-muted: #adb5c5;
+                --code-fg: #e0def4;
+                --k-kw: #81b6ec;
+                --k-type: #9ccfd8;
+                --k-str: #f6c177;
+                --k-num: #eaa3a8;
+                --k-com: #a1a8ba;
+                --k-fn: #ebbcba;
+                --k-var: #e0def4;
+                --k-param: #c4a7e7;
+                --k-prop: #b4bfe3;
+                --k-builtin: #8ec3cc;
+                --k-delim: #80849a;
+                --k-bracket: #8c90a8;
+                --k-op: #a8abc2;
+                --k-assign: #9a9eb3;
+                --k-escape: #f3d9ab;
+                --k-attr: #c4a7e7;
                 --err-bg: #2e232b;
-                --err-line: #e39a98;
-                --err-fg: #f0bcb3;
+                --err-line: #eb6f92;
+                --err-fg: #f2b9c8;
                 --pan-bg: #2e2a24;
-                --pan-line: #eac587;
+                --pan-line: #f6c177;
                 --pan-fg: #f3d6a8;
-                --out-bg: #202c2c;
-                --out-line: #7eab9c;
-                --out-fg: #c1dac9;
-                --note-bg: #292631;
-                --note-line: #d8b9d1;
+                --out-bg: #1e2c31;
+                --out-line: #56949f;
+                --out-fg: #b8dfe5;
+                --note-bg: #272637;
+                --note-line: #c4a7e7;
                 --side-w: 286px;
                 scrollbar-color: #474d59 transparent;
                 color-scheme: dark;
@@ -858,7 +858,7 @@
                 border-color: var(--accent);
             }
             .code textarea.ed::selection {
-                background: rgba(234, 197, 135, 0.22);
+                background: rgba(156, 207, 216, 0.28);
                 color: transparent;
             }
             .code .copy {
@@ -8117,7 +8117,7 @@ fun main() -&gt; void or string {
 <section class="doc-section" id="section-std-process">
 <h3 id="std-process">Управление процессами</h3>
 <p><code class="wrap">process.start(args, cwd: "", log: "", output_limit: 0)</code> запускает процесс сразу и возвращает <code>Handle or string</code>. Аргументы передаются напрямую, без shell. <code>poll</code> возвращает <code>-1</code>, пока процесс работает, <code>-2</code> для недопустимого handle, иначе код завершения. <code>wait(timeout: 0)</code> ждёт без лимита; положительный тайм-аут возвращает <code>-1</code> и не завершает процесс. <code>signal</code> просит завершиться; <code>force: true</code> требует немедленного завершения, <code>checkpoint: true</code> передаёт сигнал контрольной точки. На POSIX сигнал завершения кодируется как <code>128 + номер сигнала</code>.</p>
-<p>Handle закрывают через <code>process.close(handle)</code>, обычно в <code>defer</code>. Закрытие идемпотентно, завершает ещё работающего ребёнка и дожидается его. Копии handle обозначают тот же процесс и после закрытия тоже недопустимы. На Windows положительный <code>output_limit</code> отвергается; в браузере дочерние процессы недоступны. <code>os.run_list</code> остаётся вариантом для запуска с ожиданием и получением <code>stdout</code>/<code>stderr</code> целиком.</p>
+<p>Сохраняйте <code>process.Handle</code>, пока нужен дочерний процесс. Когда исчезает последняя копия, Контур завершает работающий процесс и дожидается его остановки. Чтобы дать ему закончить работу, вызовите <code>process.wait(child)</code>. Для досрочного закрытия всех копий есть <code>process.close(child)</code>. Повторное закрытие безопасно. Пустое значение создаёт <code>process.empty()</code>. Преобразовать дескриптор в число нельзя. На Windows положительный <code>output_limit</code> возвращает ошибку. В браузере дочерние процессы недоступны. Для запуска с ожиданием и сбором <code>stdout</code> и <code>stderr</code> используйте <code>os.run_list</code>.</p>
 <p>Полный пример запускает эту же программу в режиме дочернего процесса: отдельно показывает сбор stdout/stderr и ожидание с ограничением времени.</p>
 <div class="native-example"><div class="code"><span class="tag">программа</span><pre class="k">import "std:fmt"
 import "std:os"
@@ -8146,9 +8146,6 @@ fun main(args: list[string]) -&gt; void or string {
     }
 
     child := process.start({args[0].clone(), "--child-quiet"})?
-    defer {
-        process.close(child)
-    }
     status := process.wait(child, timeout: 2)
     if status == -1 {
         return fail "ребёнок не завершился за 2 секунды"
@@ -8409,6 +8406,7 @@ fun main() -&gt; void or string {
 </section>
 <section class="doc-section" id="section-std-net">
 <h3 id="std-net">Сеть и база — в фоне</h3>
+<p>TCP-соединения, слушатели и UDP-сокеты закрываются, когда из области видимости выходит последний владелец. Это работает и при выходе через <code>return</code> или <code>?</code>. Копия в задаче или в <code>rpc.Call</code> сохраняет соединение открытым. Чтобы закрыть его раньше для всех владельцев, вызовите <code>rpc.close(conn)</code> или <code>net.close(conn)</code>.</p>
 <p>Сетевые пакеты ничего не ждут: запрос уходит сразу, ответ спрашивают каждый кадр — или ждут в задаче (ждёт только она).</p>
 <p>Клиенты HTTP и WebSocket доступны на Linux, macOS, Android, iOS, Windows и web. Windows использует WinHTTP, браузер — Fetch и WebSocket. Серверы <code>listen</code> работают на POSIX; на Windows и web возвращается явная ошибка недоступности сервера. Сырые сокеты <code>std:net</code> под Windows и web пока недоступны.</p>
 <p>На POSIX клиент может записать <code class="wrap">user: protocol.User = rpc.request(conn, protocol.GetUser{id: 42})?</code>. Сервер получает кадр через <code class="wrap">call := rpc.receive(conn)?</code>, выбирает операцию через <code>switch call.operation</code>, читает её поля с помощью <code>rpc.decode(call)?</code> и отвечает через <code>rpc.reply(call, user)?</code>. Схема полей и числовые коды операций находятся в общем пакете приложения. <a href="reference/NETWORKING.html#rpc-поверх-tcp">Формат кадров и запуск клиента и сервера</a></p>
@@ -8452,7 +8450,6 @@ fun stop_request(req: *http.Request) {
 
 fun main() -&gt; void or string {
     srv := http.listen(":8080")?
-    defer http.close(*srv)
     for q in http.poll(*srv) {                      // один опрос без ожидания
         body := "путь {q.path}"
         http.respond(&amp;q, 200, &amp;body)
@@ -8500,6 +8497,7 @@ fun main() {
 </section>
 <section class="doc-section" id="section-std-db">
 <h3 id="std-db">Встроенные таблицы и рейтинг</h3>
+<p>Пока живёт таблица или запрос, сессия базы остаётся открытой. Когда у неё не остаётся владельцев, Контур закрывает файл и снимает блокировку. Вызовите <code>game.close()?</code>, чтобы закрыть базу для всех копий раньше или проверить ошибку записи.</p>
 <p>Пакет <code>std:db</code> работает с обычными структурами. Обязательный ключ строки называется <code>id</code> и имеет тип <code>int</code>. Рейтинг с индексом по очкам обновляется вместе со строкой в рамках той же транзакции. При равных очках выше игрок с меньшим <code>id</code>.</p>
 <p>В примере таблица живёт в памяти одного запуска. Транзакция прибавляет 30 очков первому игроку. На экране появится <code>1 160</code>. Уменьшите <code>bonus</code> до 10, и первым станет второй игрок с результатом <code>2 150</code>. Сборка этого примера в редакторе Kontur Lab может занять больше времени, чем работа со списками.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">import (
@@ -8547,9 +8545,6 @@ fun main() -&gt; void or string {
     // За 8 ходов набери 12 очков. + даёт заряд, ! стреляет.
     moves := Moves{first: 1, keys: "+++!+++!"}
     game: Game = db.open(db.Config{storage: db.Storage.Memory})?
-    defer {
-        _ = game.close()
-    }
     game.players.insert(Player{id: 1})?
     // В редакторе клиент и сервер работают без сокетов.
     hero: Player = rpc
@@ -15915,7 +15910,7 @@ fun main() {
             })();
         </script>
 
-        <script src="kontur-web.js?v=846a7c37c6e5"></script>
+        <script src="kontur-web.js?v=e85745ec2837"></script>
         <script>
             (function () {
                 /* kontur:highlight */

@@ -366,7 +366,7 @@ fun main() -> void or string {
 
 `process.start(args, cwd: "", log: "", output_limit: 0)` launches a child directly without a shell and returns `Handle or string`. `poll` returns `-1` for a running child, `-2` for an invalid handle or the exit code. `wait(timeout: 0)` waits indefinitely. If a positive timeout expires, it returns `-1` and leaves the child running. `signal` requests termination. Use `force: true` for immediate termination or `checkpoint: true` for a checkpoint signal. On POSIX, signal termination is reported as `128 + signal number`.
 
-Call `process.close(handle)`, usually in a `defer`. Closing terminates a running child and waits for it. Repeated closes are harmless. Copies refer to the same process and are all invalidated on close. Windows rejects a positive `output_limit`. Browsers cannot start child processes. Use `os.run_list` to wait for completion and capture all of `stdout` and `stderr`.
+Keep the `process.Handle` for as long as you need the child. Dropping the last copy terminates a running child and waits for it. Use `process.wait(child)` to let it finish, or `process.close(child)` to close all copies early. Repeated closes are harmless. Use `process.empty()` for an empty handle. Handles are opaque and cannot be converted to integers. Windows rejects a positive `output_limit`. Browsers cannot start child processes. Use `os.run_list` to wait for completion and capture all of `stdout` and `stderr`.
 
 This example runs another instance of itself as a child process. It demonstrates output capture and a timed wait separately.
 
@@ -400,9 +400,6 @@ fun main(args: list[string]) -> void or string {
     }
 
     child := process.start({args[0].clone(), "--child-quiet"})?
-    defer {
-        process.close(child)
-    }
     status := process.wait(child, timeout: 2)
     if status == -1 {
         return fail "child did not finish within 2 seconds"
@@ -690,6 +687,8 @@ The decoder supports LZMA2, BCJ, CRC32, CRC64, no checksum, concatenated XZ stre
 
 ### Networking and background work
 
+TCP connections, listeners and UDP sockets close when their last owner goes out of scope. This also works on `return` and `?`. A copy in a task or an `rpc.Call` keeps the connection alive. Use `rpc.close(conn)` or `net.close(conn)` to close it early for all owners.
+
 Start a request, then poll for its result each frame or wait in a task so that other work can continue.
 
 HTTP and WebSocket clients run on Linux, macOS, Android, iOS, Windows and the web. Windows uses WinHTTP. Browsers use Fetch and WebSocket. Server `listen` works on POSIX. It returns an explicit unsupported-server error on Windows and the web, where raw `std:net` sockets are also unavailable.
@@ -743,7 +742,6 @@ fun stop_request(req: *http.Request) {
 
 fun main() -> void or string {
     srv := http.listen(":8080")?
-    defer http.close(*srv)
     for q in http.poll(*srv) {                      // poll once without waiting
         body := "path {q.path}"
         http.respond(&q, 200, &body)
@@ -820,6 +818,8 @@ On POSIX and Windows, `headers: map[string, string]` supplies handshake fields. 
 
 ### Built-in tables and a leaderboard
 
+A table or query keeps its database session alive. When the last owner goes away, Kontur closes the database file and releases its lock. Call `game.close()?` to close all copies early or report a write error to the caller.
+
 `std:db` works with ordinary structures. Each row needs an `id: int` key. A score index updates in the same transaction as the row. When two players have the same score, the smaller `id` ranks higher.
 
 This example keeps the table in memory for one run. A transaction gives the first player a 30-point bonus. The program prints `1 160`. Change `bonus` to 10 and player two wins with `2 150`. In the browser, a database example may take longer to compile than a list example.
@@ -876,9 +876,6 @@ fun main() -> void or string {
     // Score 12 points in 8 moves. Use + to charge and ! to fire.
     moves := Moves{first: 1, keys: "+++!+++!"}
     game: Game = db.open(db.Config{storage: db.Storage.Memory})?
-    defer {
-        _ = game.close()
-    }
     game.players.insert(Player{id: 1})?
     // In the editor, the client and server communicate without sockets.
     hero: Player = rpc

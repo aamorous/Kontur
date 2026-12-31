@@ -23,7 +23,6 @@ fun rpc_code(query: &Top) -> u8 = 1
 
 fun serve(listener: net.Listener, game: Game) -> void or string {
     conn := rpc.accept(listener)?
-    defer rpc.close(conn)
 
     call := rpc.receive(conn, max_bytes: 64)?
     query: Top = rpc.decode(&call)?
@@ -40,7 +39,6 @@ fun serve(listener: net.Listener, game: Game) -> void or string {
 
 fun show_top(address: string) -> void or string {
     conn := rpc.dial(&address)?
-    defer rpc.close(conn)
 
     top: list[Player] = rpc.request(conn, Top{limit: 3})?
     for i, player in &top {
@@ -51,9 +49,6 @@ fun show_top(address: string) -> void or string {
 
 fun main() -> void or string {
     game: Game = db.open(db.Config{storage: db.Storage.Memory})?
-    defer {
-        _ = game.close()
-    }
     players: list[Player] = {
         {
             id: 1, name: "Lena", score: 1200
@@ -73,7 +68,6 @@ fun main() -> void or string {
     game.players.insert_all(&players)?
 
     listener := rpc.listen("127.0.0.1:0")?
-    defer rpc.close(listener)
     address := "127.0.0.1:{rpc.port(listener)}"
     return group(timeout: 5.0) {
         task serve(listener, game.clone())

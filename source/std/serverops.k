@@ -75,6 +75,13 @@ pub fun tick(m: *Monitor, received: int, active: int = -1) {
     }
 }
 
+@drop
+file fun release_monitor(m: *Monitor) {
+    if m.data.running {
+        stop(*m)
+    }
+}
+
 pub fun stop(m: *Monitor) {
     m.data.running = false
     m.data.active = 0

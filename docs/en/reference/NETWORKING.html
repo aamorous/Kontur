@@ -32,6 +32,7 @@ fun exchange(conn: &amp;net.Conn, move: &amp;Move) -&gt; Move or string {
 <li><code>net.receive_frame(conn)?</code> returns a complete body. <code>net.exchange_frame(conn, body)?</code> reserves a read before sending and waits for one response. <code>net.exchange_tagged(conn, body, *tag)?</code> exchanges a one-byte operation code as well.</li>
 </ul>
 <h2 id="rpc-over-tcp">RPC over TCP</h2>
+<p>TCP connections, listeners and UDP sockets close when their last owner goes out of scope. This also works on <code>return</code> and <code>?</code>. A copy in a task or an <code>rpc.Call</code> keeps the connection alive. Use <code>rpc.close(conn)</code> or <code>net.close(conn)</code> to close it early for all owners.</p>
 <p>Try this complete program on a native system with sockets. Binding to port 0 asks the OS for a free port. Both sides use the same process here.</p>
 <pre><code class="language-k">import &quot;std:rpc&quot;
 
@@ -43,11 +44,8 @@ struct Player {
 
 fun main() -&gt; void or string {
     server := rpc.listen(&quot;127.0.0.1:0&quot;)?
-    defer rpc.close(server)
     client := rpc.dial(&quot;127.0.0.1:{rpc.port(server)}&quot;)?
-    defer rpc.close(client)
     peer := rpc.accept(server)?
-    defer rpc.close(peer)
 
     rpc.send(client, Player{id: 7, name: &quot;Kira&quot;, x: 1.5, y: -2})?
     player: Player = rpc.recv(peer)?

@@ -8,9 +8,12 @@
 
 @safe extern fun kc_mc_spawn_statement(expression: int) -> bool
 
+// Copyable owners keep a standard handle alive even across a task boundary.
+fun tc_retained_value(type_id: int) -> bool = type_id != 0 && kc_tc_type(type_id, 12) != 0 && tc_auto_copy(type_id)
+
 fun tc_shared_handle(type_id: int) -> bool {
     kind := tc_kind(type_id)
-    return kind == TcTypeKind.Channel || kind == TcTypeKind.Mutex || kind == TcTypeKind.Atomic || kind == TcTypeKind.Shared
+    return kind == TcTypeKind.Channel || kind == TcTypeKind.Mutex || kind == TcTypeKind.Atomic || kind == TcTypeKind.Shared || tc_retained_value(type_id)
 }
 
 fun tc_check_spawn(expression: int, as_task: bool) -> int {

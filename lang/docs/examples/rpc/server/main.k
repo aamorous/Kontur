@@ -30,13 +30,11 @@ fun handle(call: rpc.Call, users: *map[u32, string]) -> void or string {
 fun main(args: list[string]) -> void or string {
     address := args.len > 1 ? args[1].clone() : "127.0.0.1:7000".clone()
     listener := rpc.listen(&address)?
-    defer rpc.close(listener)
     fmt.println("TCP {rpc.port(listener)}")
     users: map[u32, string]
     users[42] = "Kira"
     for {
         conn := rpc.accept(listener)?
-        defer rpc.close(conn)
         for rpc.is_open(conn) {
             call := rpc.receive(conn) or break
             switch message in handle(call, *users) {

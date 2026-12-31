@@ -22,9 +22,27 @@ pub enum State {
     Failed
 }
 
+// Copies of a socket retain the same lease. A borrow needs no retain.
+// Only the last owner closes the socket, even when it came from accept.
+struct HandleLease {
+    id: i64
+}
+
+@drop
+file fun release_socket(lease: *HandleLease) {
+    if lease.id != 0 {
+        k_net_close(lease.id)
+    }
+}
+
+file fun connection(id: i64) -> Conn {
+    return Conn{id: id, owner: shared[HandleLease]({id: id})}
+}
+
 // TCP connection.
 pub struct Conn {
     id: i64
+    owner: shared[HandleLease]
 }
 
 // A blocking TCP stream owns the socket and closes it when dropped.
@@ -37,6 +55,7 @@ pub struct Stream {
 // Server socket for accepting connections.
 pub struct Listener {
     id: i64
+    owner: shared[HandleLease]
 }
 
 // Closed values let callers defer connecting or listening.
@@ -56,6 +75,7 @@ pub fun empty_listener() -> Listener {
 // UDP socket for sending to and receiving from multiple peers.
 pub struct Udp {
     id: i64
+    owner: shared[HandleLease]
 }
 
 // UDP datagram with the sender's address and payload.
@@ -67,9 +87,7 @@ pub struct Packet {
 // Connect to "host:port" in the background. Connecting transitions to Open or Failed.
 // Set tls: true for encryption and server certificate verification, as in HTTPS and WSS.
 pub fun dial(addr: &string, tls: bool = false) -> Conn {
-    return Conn{
-        id: k_net_dial(addr, tls)
-    }
+    return connection(k_net_dial(addr, tls))
 }
 
 // Move an open TCP socket into a blocking stream and close the old Conn.
@@ -81,6 +99,7 @@ pub fun stream(c: *Conn) -> Stream or string {
         return fail failure
     }
     c.id = 0
+    c.owner = {}
     return ok Stream{handle: handle, pending: pending}
 }
 
@@ -146,6 +165,7 @@ pub fun listen(addr: &string, defer_accept: bool = false) -> Listener or string 
         }
         return fail "net.listen: transport failed without a message"
     }
+    l.owner = shared[HandleLease]({id: l.id})
     return ok l
 }
 
@@ -161,6 +181,7 @@ pub fun udp(addr: &string) -> Udp or string {
         }
         return fail "net.udp: transport failed without a message"
     }
+    u.owner = shared[HandleLease]({id: u.id})
     return ok u
 }
 
@@ -558,7 +579,7 @@ pub fun accept(l: &Listener) -> Conn? {
     if id == 0 {
         return none
     }
-    return Conn{id: id}
+    return connection(id)
 }
 
 // The listening port, including the port assigned by the OS for listen(":0").
@@ -586,16 +607,16 @@ pub fun recv_from(u: &Udp) -> Packet? {
 }
 
 // Bound transport buffers; send returns false under backpressure.
-pub fun set_limits(c: Conn, incoming, outgoing: int) -> bool {
+pub fun set_limits(c: &Conn, incoming, outgoing: int) -> bool {
     return k_net_set_limits(c.id, incoming, outgoing)
 }
 
-pub fun buffered(c: Conn) -> int {
+pub fun buffered(c: &Conn) -> int {
     return k_net_buffered(c.id)
 }
 
 // Abort drops queued output and immediately releases the handle.
-pub fun abort(c: Conn) {
+pub fun abort(c: &Conn) {
     k_net_abort(c.id)
 }
 

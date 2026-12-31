@@ -8,6 +8,7 @@
 </ul>
 <p>Пакет <code>std:db</code> написан на Контуре. Компилятор сверяет поля и подставляет описание схемы. Операции с файлами, блокировки ОС и работа с сокетами используют нативный рантайм. Для работы встроенной базы приложению достаточно его собственного исполняемого файла. Подключение к запущенному сервису для диагностики включается отдельно.</p>
 <h2 id="первый-запуск">Первый запуск</h2>
+<p>Пока живёт таблица или запрос, сессия базы остаётся открытой. Когда у неё не остаётся владельцев, Контур закрывает файл и снимает блокировку. Вызовите <code>game.close()?</code>, чтобы закрыть базу для всех копий раньше или проверить ошибку записи.</p>
 <p><code>db.Table[Player]</code> — тип дескриптора таблицы, где одна строка имеет тип <code>Player</code>. Имя поля <code>players</code> становится именем таблицы. Первичный ключ <code>id</code> задаёт приложение. Один и тот же тип строки можно использовать для нескольких таблиц.</p>
 <pre class="k"><code>import (
     &quot;std:db&quot;
@@ -27,9 +28,6 @@ struct Game {
 
 fun main() -&gt; void or string {
     game: Game = db.open_config(&quot;game.conf&quot;)?
-    defer {
-        _ = game.close()
-    }
     game.players.index(p -&gt; p.score)?
     if !game.players.contains(42)? {
         player := Player{id: 42, name: &quot;Лена&quot;, score: 100, coins: 25}
@@ -70,9 +68,6 @@ struct Archive {
 
 fun main() -&gt; void or string {
     archive: Archive = db.open(&quot;archive.kdb&quot;)?
-    defer {
-        _ = archive.close()
-    }
     archive.files.upsert(Attachment{id: 1, name: &quot;report.pdf&quot;, data: db.read_file(&quot;report.pdf&quot;)?})?
     file := archive.files.get(1)?
     return file.data.save(&quot;copy.pdf&quot;)

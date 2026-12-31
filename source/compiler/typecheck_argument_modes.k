@@ -469,7 +469,9 @@ fun kc_typecheck_arguments(expression, procedure, receiver: int, first_checked, 
                 tc_expect_assignable(argument, parameter_type)
             }
             if mode == 2 {
-                kc_ca_set(argument, 2, 1)
+                if !tc_retained_value(actual) {
+                    kc_ca_set(argument, 2, 1)
+                }
                 kc_use_value_into(argument, parameter_type)
                 if all_checked && at + 1 < order.len {
                     tc_prechecked_move(expression, &order, at, argument)

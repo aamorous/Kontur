@@ -262,6 +262,9 @@ fun cg_string_reason(e: int) -> string {
 }
 
 fun cg_copy_reason(e: int) -> string {
+    if tc_retained_value(cg_type(e)) {
+        return (kc_english() ? "this copy keeps the shared resource alive" : "копия продлевает время жизни общего ресурса").clone()
+    }
     kind := tc_expr_kind(e)
     if kind == ExprKind.Ident && cg_symbol(e) != 0 {
         symbol := cg_symbol(e)
@@ -270,7 +273,7 @@ fun cg_copy_reason(e: int) -> string {
             return (kc_english() ? "{name} needs an independent value. Mutation or a move prevents copy elimination" : "{name} сохраняет независимое значение; изменение или передача значения не позволяет убрать копию").clone()
         }
         if cg_symbol_kind(symbol) == TcSymbolKind.Parameter {
-            if ParameterMode(kc_proof_symbol(symbol, 5)) == ParameterMode.Read {
+            if ParameterMode(kc_da_read(2, symbol, 2)) == ParameterMode.Read {
                 return (kc_english() ? "{name} is a read-only parameter. An owned string is required here" : "{name} — параметр только для чтения, а здесь нужна своя строка").clone()
             }
             return (kc_english() ? "{name} borrows the caller's string. An owned string is required here" : "{name} — &-параметр (строка того, кто позвал), а здесь нужна своя").clone()

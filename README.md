@@ -43,13 +43,14 @@ return rpc.reply(call, &rows)
 
 ```k
 conn := rpc.dial(&address)?
-defer rpc.close(conn)
 
 top: list[Player] = rpc.request(conn, Top{limit: 3})?
 for i, player in &top {
     fmt.println("{i + 1}. {player.name} — {player.score}")
 }
 ```
+
+The connection closes automatically when its last owner goes out of scope, even if `?` returns early.
 
 [Full client and server](examples/leaderboard_rpc/main.k) · [Database](https://aamorous.github.io/Kontur/en/reference/DATABASE.html)
 

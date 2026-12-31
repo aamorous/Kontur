@@ -2126,6 +2126,22 @@ fun tc_near_name(name: &string, types: bool) -> string {
     return ""
 }
 
+// The private owner of a standard handle is retained on assignment. This
+// keeps socket and child handles copyable without making user shared[T]
+// or its payload implicitly copyable.
+fun tc_handle_lease(type_id: int) -> bool {
+    if tc_kind(type_id) != TcTypeKind.Shared {
+        return false
+    }
+    inner := kc_tc_type(type_id, 1)
+    owner := kc_tc_type(inner, 24)
+    if owner == 0 || kc_call_package(owner, 0, 0) == 0 || kc_tc_type(inner, 25) == 0 || tc_text(16, inner) != "HandleLease" {
+        return false
+    }
+    name := tc_text(10, owner)
+    return name == "net" || name == "process"
+}
+
 fun tc_auto_copy(type_id: int) -> bool {
     if type_id == 0 || kc_tc_type(type_id, 27) != 0 || kc_tc_type(type_id, 26) != 0 {
         return false
@@ -2134,6 +2150,8 @@ fun tc_auto_copy(type_id: int) -> bool {
     switch kind {
     case TcTypeKind.String:
         return false
+    case TcTypeKind.Shared:
+        return tc_handle_lease(type_id)
     case TcTypeKind.Array, TcTypeKind.Option:
         return tc_auto_copy(kc_tc_type(type_id, 1))
     case TcTypeKind.Result:
@@ -2191,7 +2209,7 @@ fun tc_value_equality_inner(type_id: int, seen: &list[int]) -> bool {
     if type_id == 0 || kc_tc_type(type_id, 31) != 0 || kc_tc_type(type_id, 30) != 0 || kc_tc_type(type_id, 27) != 0 || kc_tc_type(type_id, 26) != 0 {
         return false
     }
-    if tc_plain_value(type_id) || tc_string(type_id) || tc_kind(type_id) == TcTypeKind.Pointer {
+    if tc_plain_value(type_id) || tc_string(type_id) || tc_kind(type_id) == TcTypeKind.Pointer || tc_handle_lease(type_id) {
         return true
     }
     for previous in &seen {

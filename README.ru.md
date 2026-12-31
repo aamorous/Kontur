@@ -43,13 +43,14 @@ return rpc.reply(call, &rows)
 
 ```k
 conn := rpc.dial(&address)?
-defer rpc.close(conn)
 
 top: list[Player] = rpc.request(conn, Top{limit: 3})?
 for i, player in &top {
     fmt.println("{i + 1}. {player.name} — {player.score}")
 }
 ```
+
+Соединение закроется, когда из области видимости выйдет последний владелец. Это работает и при раннем выходе через `?`.
 
 [Клиент и сервер целиком](examples/leaderboard_rpc/main.k) · [База данных](https://aamorous.github.io/Kontur/reference/DATABASE.html)
 

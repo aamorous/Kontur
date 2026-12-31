@@ -39,6 +39,9 @@ fun cp_equality(output, type_id: int) {
     kind := tc_kind(type_id)
     cp_put(output, "static inline K_UNUSED bool kvalue_eq_{name}({name} a, {name} b) {{ (void)a; (void)b;\n")
     switch kind {
+    case TcTypeKind.Shared:
+        // Only standard handle leases have identity equality.
+        cp_put(output, "return a.p == b.p;\n")
     case TcTypeKind.List, TcTypeKind.Array:
         dynamic := kind == TcTypeKind.List
         if dynamic {

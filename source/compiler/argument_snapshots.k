@@ -37,7 +37,7 @@ fun kc_snapshot_argument(expression: int) {
         kc_use_value(expression, false)
         return
     }
-    if type_id != 0 && (kc_tc_type(type_id, 12) != 0 || kc_contains_view(type_id)) {
+    if type_id != 0 && ((kc_tc_type(type_id, 12) != 0 && !tc_auto_copy(type_id)) || kc_contains_view(type_id)) {
         tc_error(expression, (kc_english() ? "a read argument overlaps a mutation of its source. Save an explicit .clone() before the call" : "читающий аргумент пересекается с изменением источника; сохраните явную .clone() до вызова"))
         return
     }
