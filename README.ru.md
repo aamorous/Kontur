@@ -1,4 +1,6 @@
 <div align="center">
+  <img src="docs/assets/kontur-mascot.svg" width="120" alt="">
+  <br>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-dark.svg">
     <img src="docs/assets/kontur-light.svg" width="262" alt="Kontur">
