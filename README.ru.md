@@ -5,8 +5,8 @@
   </picture>
   <br>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-wordmark.png">
-    <img src="docs/assets/kontur-wordmark-light.png" width="196" alt="Kontur">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-wordmark-cream.png">
+    <img src="docs/assets/kontur-wordmark-ink.png" width="196" alt="Kontur">
   </picture>
 
   **Язык для приложений, игр и серверов. Компилируется в C. Без сборщика мусора.**
