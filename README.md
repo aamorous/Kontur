@@ -5,8 +5,8 @@
   </picture>
   <br>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-dark.svg">
-    <img src="docs/assets/kontur-light.svg" width="196" alt="Kontur">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-wordmark.png">
+    <img src="docs/assets/kontur-wordmark-light.png" width="196" alt="Kontur">
   </picture>
 
   **A language for apps, games and servers. Compiles to C. No GC.**
