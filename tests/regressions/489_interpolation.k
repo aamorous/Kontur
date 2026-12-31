@@ -40,3 +40,20 @@ import "std:math"
     assert(math.lerp_angle(-a, a, f32(0)) == -a)
     assert(math.lerp_angle(-b, b, 0.0) == -b)
 }
+
+@test fun large_floating_remainders() {
+    a := math.exp2(f32(127))
+    b := math.exp2(f64(1023))
+    assert(math.mod(a, f32(3)) == 2)
+    assert(math.mod(-a, f32(-3)) == -2)
+    assert(math.mod(b, 3.0) == 2)
+    assert(math.mod(-b, -3.0) == -2)
+    assert(math.mod(4.5, -1.75) == 1.0)
+    assert(math.is_nan(math.mod(b, 0.0)))
+    inf := math.from_bits(u64(0x7ff0000000000000))
+    assert(math.is_nan(math.mod(inf, 3.0)))
+    assert(math.mod(b, inf) == b)
+    assert(math.bits(math.mod(-b, 2.0)) == math.bits(-0.0))
+    tiny := math.from_bits(u64(1))
+    assert(math.mod(7.0 * tiny, 3.0 * tiny) == tiny)
+}

@@ -3,6 +3,10 @@ import "std:markdown"
 import "std:strings"
 
 @test fun fractional_digits_and_names() {
+    a := 1.25
+    b := 1.75
+    c := -9.999
+    assert("{a:.1} {b:.1} {c:.2}" == "1.2 1.8 -10.00")
     for x in & {1e308, -1e308, 1.7976931348623157e308, -1.7976931348623157e308} {
         s := "{x:.99}"
         assert(s.len - (strings.index(&s, ".") or -1) == 100)

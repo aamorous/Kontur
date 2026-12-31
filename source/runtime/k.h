@@ -2073,11 +2073,86 @@ static K_UNUSED void k_text_float32(k_Text *t, f32 v) {
         k_text_put(t, ".0", 2);
 }
 
+#if defined(__XCC) && defined(__wasm)
+// XCC's printf converts the integral part of %f to a machine integer.
+// Expand the exact binary value instead, then round once, ties to even.
+static K_UNUSED int k_web_fixed(char *out, f64 v, int prec) {
+    if (prec < 0 || prec > 99)
+        return -1;
+    u64 bits;
+    memcpy(&bits, &v, sizeof bits);
+    int e = (int)((bits >> 52) & 2047);
+    u64 m = bits & 0xfffffffffffffULL;
+    int n = 0;
+    if (bits >> 63)
+        out[n++] = '-';
+    if (e == 2047) {
+        memcpy(out + n, m ? "nan" : "inf", 3);
+        return n + 3;
+    }
+    if (e)
+        m |= 1ULL << 52;
+    int shift = (e ? e : 1) - 1075;
+    // For negative exponents m / 2^k = (m * 5^k) / 10^k. A subnormal
+    // needs at most 1074 fractional places plus a leading zero and carry.
+    u8 digit[1076] = {0};
+    int used = 0;
+    int scale = shift < 0 ? -shift : 0;
+    while (m) {
+        digit[used++] = (u8)(m % 10);
+        m /= 10;
+    }
+    int left = shift < 0 ? -shift : shift;
+    while (used && left) {
+        // Batch powers while keeping 9 * factor + carry within u32.
+        u32 factor = 1;
+        do {
+            factor *= shift < 0 ? 5 : 2;
+            left--;
+        } while (left && factor < 10000000);
+        u32 carry = 0;
+        for (int i = 0; i < used; i++) {
+            u32 x = digit[i] * factor + carry;
+            digit[i] = (u8)(x % 10);
+            carry = x / 10;
+        }
+        while (carry) {
+            digit[used++] = (u8)(carry % 10);
+            carry /= 10;
+        }
+    }
+    int cut = scale - prec;
+    if (cut > 0 && digit[cut - 1] >= 5) {
+        bool up = digit[cut - 1] > 5 || (digit[cut] & 1);
+        for (int i = cut - 2; !up && i >= 0; i--)
+            up = digit[i] != 0;
+        if (up) {
+            int i = cut;
+            while (digit[i] == 9)
+                digit[i++] = 0;
+            digit[i]++;
+            if (i >= used)
+                used = i + 1;
+        }
+    }
+    for (int i = used > scale ? used - 1 : scale; i >= cut; i--) {
+        if (i == scale - 1)
+            out[n++] = '.';
+        out[n++] = (char)('0' + (i < 0 ? 0 : digit[i]));
+    }
+    return n;
+}
+#endif
+
 // {x:.2}: a fraction with so many digits after the point
 static K_UNUSED void k_text_float_prec(k_Text *t, f64 v, int prec) {
     // sign + 309 integer digits + decimal point + up to 99 digits + NUL
     char b[1 + 309 + 1 + 99 + 1];
+#if defined(__XCC) && defined(__wasm)
+    int n = k_web_fixed(b, v, prec);
+#else
     int n = snprintf(b, sizeof b, "%.*f", prec, v);
+#endif
     if (n < 0 || (size_t)n >= sizeof b)
         k_die("float formatting failed");
     k_text_put(t, b, (size_t)n);

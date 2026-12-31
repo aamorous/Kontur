@@ -224,12 +224,49 @@ pub fun fract(x: f32) -> f32 {
     return x - floorf(x)
 }
 
+when build.os == "web" {
+    // XCC's x - trunc(x / y) * y loses the remainder for large quotients.
+    // Subtract powers of two times |y| so every subtraction is exact.
+    fun web_mod(x, y: f64) -> f64 {
+        if y == 0 || is_inf(x) || is_nan(x) || is_nan(y) {
+            return from_bits(u64(0x7ff8000000000000))
+        }
+        rest := abs(x)
+        unit := abs(y)
+        if rest < unit {
+            return x
+        }
+        step := unit
+        for step <= rest - step {
+            step += step
+        }
+        for {
+            if rest >= step {
+                rest -= step
+            }
+            if step == unit || rest == 0 {
+                break
+            }
+            step *= 0.5
+        }
+        return x < 0 ? -rest : rest
+    }
+}
+
 pub fun mod(x: f64, y: f64) -> f64 { // floating-point remainder
-    return c_fmod(x, y)
+    when build.os == "web" {
+        return web_mod(x, y)
+    } else {
+        return c_fmod(x, y)
+    }
 }
 
 pub fun mod(x: f32, y: f32) -> f32 {
-    return fmodf(x, y)
+    when build.os == "web" {
+        return f32(web_mod(f64(x), f64(y)))
+    } else {
+        return fmodf(x, y)
+    }
 }
 
 // Numeric operations

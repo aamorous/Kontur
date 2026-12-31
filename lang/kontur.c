@@ -91509,767 +91509,767 @@ when build.os != "web" {
  *   17.2   runtime/list_methods.k .............................. 103120
  *   17.3   std/runtime_task.k .................................. 103233
  *   17.4   runtime/k.h ......................................... 106237
- *   17.5   runtime/profile.h ................................... 121096
- *   17.6   runtime/lanes.h ..................................... 121208
- *   17.7   runtime/compute.h ................................... 121286
- *   17.8   runtime/client_api.h ................................ 121490
- *   17.9   runtime/client_web.h ................................ 121538
- *   17.10  runtime/client_windows.h ............................ 121979
- *   17.11  runtime/client_bridge.h ............................. 123615
- *   17.12  runtime/io.h ........................................ 123804
- *   17.13  runtime/process.h ................................... 124367
- *   17.14  runtime/simd.h ...................................... 124828
- *   17.15  runtime/xz.h ........................................ 126935
+ *   17.5   runtime/profile.h ................................... 121171
+ *   17.6   runtime/lanes.h ..................................... 121283
+ *   17.7   runtime/compute.h ................................... 121361
+ *   17.8   runtime/client_api.h ................................ 121565
+ *   17.9   runtime/client_web.h ................................ 121613
+ *   17.10  runtime/client_windows.h ............................ 122054
+ *   17.11  runtime/client_bridge.h ............................. 123690
+ *   17.12  runtime/io.h ........................................ 123879
+ *   17.13  runtime/process.h ................................... 124442
+ *   17.14  runtime/simd.h ...................................... 124903
+ *   17.15  runtime/xz.h ........................................ 127010
  *
- * 18 Standard library packages ................................. 127232
- *   18.1   std/args.k .......................................... 127238
- *   18.2   std/binary.k ........................................ 127556
- *   18.3   std/cbor.k .......................................... 127961
- *   18.4   std/compute.k ....................................... 128443
- *   18.5   std/crypto.k ........................................ 128449
- *   18.6   std/csv.k ........................................... 128766
- *   18.7   std/datetime.k ...................................... 128937
- *   18.8   std/db.k ............................................ 129256
- *   18.9   std/dbadmin.k ....................................... 132131
- *   18.10  std/glob.k .......................................... 132302
- *   18.11  std/heap.k .......................................... 132428
- *   18.12  std/http.k .......................................... 132500
- *   18.13  std/iter.k .......................................... 134239
- *   18.14  std/jsonstream.k .................................... 134261
- *   18.15  std/markdown.k ...................................... 134803
- *   18.16  std/math.k .......................................... 135629
- *   18.17  std/net.k ........................................... 137374
- *   18.18  std/os.k ............................................ 138050
- *   18.19  std/process.k ....................................... 138654
- *   18.20  std/rand.k .......................................... 138748
- *   18.21  std/reflect.k ....................................... 138863
- *   18.22  std/regex.k ......................................... 138899
- *   18.23  std/rpc.k ........................................... 139787
- *   18.24  std/sort.k .......................................... 140051
- *   18.25  std/strings.k ....................................... 140379
- *   18.26  std/tar.k ........................................... 140790
- *   18.27  std/time.k .......................................... 141133
- *   18.28  std/serverops.k ..................................... 141165
- *   18.29  std/appclient.k ..................................... 141336
- *   18.30  std/url.k ........................................... 141395
- *   18.31  std/ws.k ............................................ 141948
- *   18.32  std/xml.k ........................................... 143017
- *   18.33  std/xz.k ............................................ 144340
- *   18.34  std/zip.k ........................................... 144357
+ * 18 Standard library packages ................................. 127307
+ *   18.1   std/args.k .......................................... 127313
+ *   18.2   std/binary.k ........................................ 127631
+ *   18.3   std/cbor.k .......................................... 128036
+ *   18.4   std/compute.k ....................................... 128518
+ *   18.5   std/crypto.k ........................................ 128524
+ *   18.6   std/csv.k ........................................... 128841
+ *   18.7   std/datetime.k ...................................... 129012
+ *   18.8   std/db.k ............................................ 129331
+ *   18.9   std/dbadmin.k ....................................... 132206
+ *   18.10  std/glob.k .......................................... 132377
+ *   18.11  std/heap.k .......................................... 132503
+ *   18.12  std/http.k .......................................... 132575
+ *   18.13  std/iter.k .......................................... 134314
+ *   18.14  std/jsonstream.k .................................... 134336
+ *   18.15  std/markdown.k ...................................... 134878
+ *   18.16  std/math.k .......................................... 135704
+ *   18.17  std/net.k ........................................... 137486
+ *   18.18  std/os.k ............................................ 138162
+ *   18.19  std/process.k ....................................... 138766
+ *   18.20  std/rand.k .......................................... 138860
+ *   18.21  std/reflect.k ....................................... 138975
+ *   18.22  std/regex.k ......................................... 139011
+ *   18.23  std/rpc.k ........................................... 139899
+ *   18.24  std/sort.k .......................................... 140163
+ *   18.25  std/strings.k ....................................... 140491
+ *   18.26  std/tar.k ........................................... 140902
+ *   18.27  std/time.k .......................................... 141245
+ *   18.28  std/serverops.k ..................................... 141277
+ *   18.29  std/appclient.k ..................................... 141448
+ *   18.30  std/url.k ........................................... 141507
+ *   18.31  std/ws.k ............................................ 142060
+ *   18.32  std/xml.k ........................................... 143129
+ *   18.33  std/xz.k ............................................ 144452
+ *   18.34  std/zip.k ........................................... 144469
  *
- * 19 Third-party sources ....................................... 145500
- *   19.1   vendor/xz/decoder.c ................................. 145508
- *   19.2   vendor/xz/COPYING ................................... 149786
+ * 19 Third-party sources ....................................... 145612
+ *   19.1   vendor/xz/decoder.c ................................. 145620
+ *   19.2   vendor/xz/COPYING ................................... 149898
  *
- * 20 Bundled development resources ............................. 149805
- *   20.1   runtime/kontur_gdb.py ............................... 149811
- *   20.2   tools/db.k .......................................... 150054
- *   20.3   tools/sdk.json ...................................... 150150
- *   20.4   tools/bootstrap.sh .................................. 150164
- *   20.5   tools/bootstrap.cmd ................................. 150188
+ * 20 Bundled development resources ............................. 149917
+ *   20.1   runtime/kontur_gdb.py ............................... 149923
+ *   20.2   tools/db.k .......................................... 150166
+ *   20.3   tools/sdk.json ...................................... 150262
+ *   20.4   tools/bootstrap.sh .................................. 150276
+ *   20.5   tools/bootstrap.cmd ................................. 150300
  *
- * 21 Project builder, engine and platform sources .............. 150218
- *   21.1   engine/assets/fonts/FiraMono-OFL.txt.base64 ......... 150278
- *   21.2   engine/assets/fonts/FiraMono-Regular-atlas.png.base64 ... 150330
- *   21.3   engine/assets/fonts/FiraMono-Regular-atlas.txt ...... 152211
- *   21.4   engine/assets/fonts/FiraMono-Regular.otf.base64 ..... 152726
- *   21.5   engine/assets/fonts/Inter-Medium-atlas.png.base64 ... 154125
- *   21.6   engine/assets/fonts/Inter-Medium-atlas.txt .......... 156286
- *   21.7   engine/assets/fonts/Inter-Medium.ttf.base64 ......... 156801
- *   21.8   engine/assets/fonts/Inter-OFL.txt.base64 ............ 157083
- *   21.9   engine/assets/fonts/Inter-Regular-atlas.png.base64 ... 157134
- *   21.10  engine/assets/fonts/Inter-Regular-atlas.txt ......... 159242
- *   21.11  engine/assets/fonts/Inter-Regular.ttf.base64 ........ 159757
- *   21.12  engine/assets/fonts/Mono-OFL.txt .................... 160039
- *   21.13  engine/assets/fonts/Mono.ttf.base64 ................. 160134
- *   21.14  engine/assets/fonts/OpenGost-OFL.txt.base64 ......... 163101
- *   21.15  engine/assets/fonts/opengost-type-a-upright.ttf.base64 ... 163153
- *   21.16  engine/assets/fonts/opengost-type-a.ttf.base64 ...... 164194
- *   21.17  engine/assets/images/ui/button_dark.png.base64 ...... 165315
- *   21.18  engine/assets/images/ui/button_light.png.base64 ..... 165319
- *   21.19  engine/assets/images/ui/panel_dark.png.base64 ....... 165323
- *   21.20  engine/assets/images/ui/panel_light.png.base64 ...... 165327
- *   21.21  engine/assets/shaders/model/composite.k ............. 165331
- *   21.22  engine/assets/shaders/model/surface.k ............... 165803
- *   21.23  engine/assets/shaders/model/visibility.k ............ 167610
- *   21.24  engine/assets/shaders/stream/canvas.k ............... 167646
- *   21.25  engine/assets/shaders/stream/effects.k .............. 167703
- *   21.26  engine/platform/android/AndroidManifest.xml.base64 ... 168150
- *   21.27  engine/platform/android/AudioQuick.java ............. 168179
- *   21.28  engine/platform/android/CanvasAccessibility.java .... 169532
- *   21.29  engine/platform/android/Device.java ................. 169850
- *   21.30  engine/platform/android/Documents.java .............. 170886
- *   21.31  engine/platform/android/Files.java .................. 171268
- *   21.32  engine/platform/android/KeyboardDiagnostics.java .... 171646
- *   21.33  engine/platform/android/Main.java ................... 171873
- *   21.34  engine/platform/android/MusicFile.java .............. 172019
- *   21.35  engine/platform/android/Notify.java ................. 172475
- *   21.36  engine/platform/android/Opener.java ................. 172575
- *   21.37  engine/platform/android/PackedMain.java ............. 172643
- *   21.38  engine/platform/android/TextBox.java ................ 172722
- *   21.39  engine/platform/android/compat.c .................... 174135
- *   21.40  engine/platform/android/dev/GoogleDeliveryTest.java ... 174153
- *   21.41  engine/platform/android/dev/NavigationInsetsTest.java ... 174247
- *   21.42  engine/platform/android/dev/ValuePromptTest.java .... 174304
- *   21.43  engine/platform/android/jni.c ....................... 174349
- *   21.44  engine/platform/android/jni.h ....................... 176027
- *   21.45  engine/platform/android/net_tls.c ................... 176098
- *   21.46  engine/platform/android/packed_main.c ............... 176273
- *   21.47  engine/platform/android/pay/Game.java ............... 176325
- *   21.48  engine/platform/android/pay/Pay.java ................ 176348
- *   21.49  engine/platform/android/pay/PayGoogle.java .......... 176490
- *   21.50  engine/platform/android/pay/PayHuawei.java .......... 176763
- *   21.51  engine/platform/android/pay/PayRuStore.java ......... 176978
- *   21.52  engine/platform/android/res/drawable/splash_blank.xml.base64 ... 177105
- *   21.53  engine/platform/android/res/values-v31/styles.xml.base64 ... 177111
- *   21.54  engine/platform/android/res/values/colors.xml.base64 ... 177127
- *   21.55  engine/platform/android/res/values/styles.xml.base64 ... 177132
- *   21.56  engine/platform/apple/gamepad_apple.m ............... 177146
- *   21.57  engine/platform/apple/system_apple.m ................ 177202
- *   21.58  engine/platform/audio_out/LICENSE.base64 ............ 177489
- *   21.59  engine/platform/audio_out/android.h ................. 177503
- *   21.60  engine/platform/audio_out/audio_out.c ............... 177942
- *   21.61  engine/platform/audio_out/audio_out.h ............... 179522
- *   21.62  engine/platform/ios/Info.plist ...................... 179571
- *   21.63  engine/platform/ios/net_ios.m ....................... 179627
- *   21.64  engine/platform/ios/pay_ios.m ....................... 179764
- *   21.65  engine/platform/web/engine.js ....................... 179963
- *   21.66  engine/platform/web/shell.html.base64 ............... 181773
- *   21.67  engine/platform/window/LICENSE.base64 ............... 181931
- *   21.68  engine/platform/window/window.c ..................... 181945
- *   21.69  engine/platform/window/window.h ..................... 182990
- *   21.70  engine/platform/window/window_android.c ............. 183320
- *   21.71  engine/platform/window/window_apple.m ............... 184279
- *   21.72  engine/platform/window/window_linux.c ............... 185558
- *   21.73  engine/platform/window/window_web.c ................. 187862
- *   21.74  engine/platform/window/window_win32.c ............... 188728
- *   21.75  engine/project.manifest ............................. 189804
- *   21.76  engine/src/audio/assets.k ........................... 189866
- *   21.77  engine/src/audio/audio.k ............................ 189935
- *   21.78  engine/src/audio/chimes/chimes.k .................... 190643
- *   21.79  engine/src/audio/chimes/chimes_test.k ............... 190699
- *   21.80  engine/src/audio/chimes/synth.k ..................... 190791
- *   21.81  engine/src/audio/device.k ........................... 190964
- *   21.82  engine/src/audio/empty.k ............................ 191150
- *   21.83  engine/src/audio/live.k ............................. 191158
- *   21.84  engine/src/audio/microphone/microphone.k ............ 191322
- *   21.85  engine/src/audio/microphone/microphone_test.k ....... 191423
- *   21.86  engine/src/audio/microphone/native.c ................ 191469
- *   21.87  engine/src/audio/microphone/native.h ................ 191553
- *   21.88  engine/src/audio/midi/clock.k ....................... 191562
- *   21.89  engine/src/audio/midi/file.k ........................ 191611
- *   21.90  engine/src/audio/midi/file_test.k ................... 191853
- *   21.91  engine/src/audio/midi/pitch.k ....................... 192061
- *   21.92  engine/src/audio/midi/timeline.k .................... 192140
- *   21.93  engine/src/audio/music.k ............................ 192348
- *   21.94  engine/src/audio/music/music.k ...................... 192675
- *   21.95  engine/src/audio/musicfile/android.inc .............. 192731
- *   21.96  engine/src/audio/musicfile/internal.h ............... 192878
- *   21.97  engine/src/audio/musicfile/linux.inc ................ 192917
- *   21.98  engine/src/audio/musicfile/musicfile.k .............. 193290
- *   21.99  engine/src/audio/musicfile/musicfile_test.k ......... 193498
- *   21.100  engine/src/audio/musicfile/native.c ................ 193683
- *   21.101  engine/src/audio/musicfile/native.h ................ 193769
- *   21.102  engine/src/audio/pcm/decode.c ...................... 193786
- *   21.103  engine/src/audio/pcm/decode.h ...................... 193888
- *   21.104  engine/src/audio/pcm/decode.k ...................... 193903
- *   21.105  engine/src/audio/quickcapture/dev/AudioQuickTest.java ... 194114
- *   21.106  engine/src/audio/quickcapture/native.c ............. 194325
- *   21.107  engine/src/audio/quickcapture/native.h ............. 194477
- *   21.108  engine/src/audio/quickcapture/quickcapture.k ....... 194493
- *   21.109  engine/src/audio/quickcapture/quickcapture_test.k ... 194662
- *   21.110  engine/src/audio/sound/sound.k ..................... 194728
- *   21.111  engine/src/audio/webaudio/empty.k .................. 194789
- *   21.112  engine/src/audio/webaudio/native.c ................. 194805
- *   21.113  engine/src/audio/webaudio/native.h ................. 195214
- *   21.114  engine/src/audio/webaudio/webaudio.k ............... 195247
- *   21.115  engine/src/backends/stream/context_android.h ....... 195626
- *   21.116  engine/src/backends/stream/context_web.h ........... 195814
- *   21.117  engine/src/backends/stream/context_windows.h ....... 195961
- *   21.118  engine/src/backends/stream/effects.k ............... 196195
- *   21.119  engine/src/backends/stream/native.c ................ 196233
- *   21.120  engine/src/backends/stream/native.h ................ 196396
- *   21.121  engine/src/backends/stream/native_auto.c ........... 196412
- *   21.122  engine/src/backends/stream/native_auto.h ........... 196524
- *   21.123  engine/src/backends/stream/native_gl_fallback.c .... 196540
- *   21.124  engine/src/backends/stream/native_gl_fallback.h .... 196545
- *   21.125  engine/src/backends/stream/native_legacy.c ......... 196564
- *   21.126  engine/src/backends/stream/native_legacy.h ......... 196568
- *   21.127  engine/src/backends/stream/native_portable.c ....... 196584
- *   21.128  engine/src/backends/stream/native_portable.h ....... 196657
- *   21.129  engine/src/backends/stream/native_vulkan.c ......... 196674
- *   21.130  engine/src/backends/stream/native_vulkan.h ......... 196729
- *   21.131  engine/src/backends/stream/native_webgpu.c ......... 196745
- *   21.132  engine/src/backends/stream/native_webgpu.h ......... 196820
- *   21.133  engine/src/backends/stream/native_windows.c ........ 196837
- *   21.134  engine/src/backends/stream/native_windows.h ........ 196968
- *   21.135  engine/src/backends/stream/passes.k ................ 196985
- *   21.136  engine/src/backends/stream/samplers.k .............. 197071
- *   21.137  engine/src/backends/stream/shaders.k ............... 197088
- *   21.138  engine/src/backends/stream/resume_test.k ........... 197170
- *   21.139  engine/src/backends/stream/stream.k ................ 197218
- *   21.140  engine/src/backends/stream/targets.k ............... 197922
- *   21.141  engine/src/backends/stream/window_depth_config.h ... 198015
- *   21.142  engine/src/core/config/config.k .................... 198061
- *   21.143  engine/src/core/console/console.k .................. 198166
- *   21.144  engine/src/core/console/native.c ................... 198464
- *   21.145  engine/src/core/console/native.h ................... 198812
- *   21.146  engine/src/core/crash/crash.k ...................... 198839
- *   21.147  engine/src/core/crash/native.c ..................... 198895
- *   21.148  engine/src/core/crash/native.h ..................... 199122
- *   21.149  engine/src/core/desktop/desktop.k .................. 199133
- *   21.150  engine/src/core/desktop/desktop_test.k ............. 199611
- *   21.151  engine/src/core/desktop/native.c ................... 199677
- *   21.152  engine/src/core/desktop/native.h ................... 200418
- *   21.153  engine/src/core/device/device.k .................... 200485
- *   21.154  engine/src/core/device/empty.k ..................... 200720
- *   21.155  engine/src/core/device/motion.k .................... 200727
- *   21.156  engine/src/core/device/native.c .................... 200781
- *   21.157  engine/src/core/device/native.h .................... 201102
- *   21.158  engine/src/core/device/native.m .................... 201122
- *   21.159  engine/src/core/device/web.c ....................... 201171
- *   21.160  engine/src/core/externalurl/externalurl.k .......... 201222
- *   21.161  engine/src/core/externalurl/native.c ............... 201276
- *   21.162  engine/src/core/externalurl/native.h ............... 201355
- *   21.163  engine/src/core/fuzzy/fuzzy.k ...................... 201362
- *   21.164  engine/src/core/fuzzy/fuzzy_test.k ................. 201478
- *   21.165  engine/src/core/hotreload/hotreload.k .............. 201488
- *   21.166  engine/src/core/hotreload/native.c ................. 201604
- *   21.167  engine/src/core/hotreload/native.h ................. 202322
- *   21.168  engine/src/core/lifecycle/empty.k .................. 202364
- *   21.169  engine/src/core/lifecycle/lifecycle.k .............. 202371
- *   21.170  engine/src/core/loader/empty.k ..................... 202450
- *   21.171  engine/src/core/loader/loader.k .................... 202457
- *   21.172  engine/src/core/pay/empty.k ........................ 203398
- *   21.173  engine/src/core/pay/native.c ....................... 203409
- *   21.174  engine/src/core/pay/native.h ....................... 203462
- *   21.175  engine/src/core/pay/native.m ....................... 203470
- *   21.176  engine/src/core/pay/pay.k .......................... 203543
- *   21.177  engine/src/core/pay/provider.k ..................... 204060
- *   21.178  engine/src/core/pay/web.c .......................... 204159
- *   21.179  engine/src/core/profile/overlay.k .................. 204188
- *   21.180  engine/src/core/profile/profile.k .................. 204435
- *   21.181  engine/src/core/project/project.k .................. 204806
- *   21.182  engine/src/core/scriptcompile/scriptcompile.k ...... 204901
- *   21.183  engine/src/core/services/empty.k ................... 205095
- *   21.184  engine/src/core/services/services.k ................ 205102
- *   21.185  engine/src/core/system/screen_edges.k .............. 205325
- *   21.186  engine/src/core/system/screen_edges_test.k ......... 205426
- *   21.187  engine/src/core/system/scripts.k ................... 205451
- *   21.188  engine/src/core/system/symbols.k ................... 205504
- *   21.189  engine/src/core/system/symbols_test.k .............. 205610
- *   21.190  engine/src/core/system/system.k .................... 205627
- *   21.191  engine/src/core/system/window.k .................... 206998
- *   21.192  engine/src/core/timer/empty.k ...................... 207176
- *   21.193  engine/src/core/timer/pacer.k ...................... 207183
- *   21.194  engine/src/core/timer/timer.k ...................... 207282
- *   21.195  engine/src/core/timer/wakeup.k ..................... 207363
- *   21.196  engine/src/formats/aseprite/aseprite.k ............. 207402
- *   21.197  engine/src/formats/assetjson/json.k ................ 207717
- *   21.198  engine/src/formats/compoundfile/read.k ............. 207821
- *   21.199  engine/src/formats/connectionfile/connectionfile.k ... 208011
- *   21.200  engine/src/formats/connectionfile/interop_test.k ... 208190
- *   21.201  engine/src/formats/connectionfile/native.c ......... 208224
- *   21.202  engine/src/formats/connectionfile/native.h ......... 208251
- *   21.203  engine/src/formats/connectionfile/vendor/monocypher-ed25519.c ... 208260
- *   21.204  engine/src/formats/connectionfile/vendor/monocypher-ed25519.h ... 208762
- *   21.205  engine/src/formats/connectionfile/vendor/monocypher.c ... 208904
- *   21.206  engine/src/formats/connectionfile/vendor/monocypher.h ... 211862
- *   21.207  engine/src/formats/meshfmt/attributes_test.k ....... 212185
- *   21.208  engine/src/formats/meshfmt/binary.k ................ 212242
- *   21.209  engine/src/formats/meshfmt/bind_test.k ............. 212283
- *   21.210  engine/src/formats/meshfmt/dxf3d.k ................. 212381
- *   21.211  engine/src/formats/meshfmt/glb.k ................... 212664
- *   21.212  engine/src/formats/meshfmt/glb_morph.k ............. 212985
- *   21.213  engine/src/formats/meshfmt/glb_morph_test.k ........ 213073
- *   21.214  engine/src/formats/meshfmt/glb_motion.k ............ 213182
- *   21.215  engine/src/formats/meshfmt/glb_skin.k .............. 213344
- *   21.216  engine/src/formats/meshfmt/glb_skin_test.k ......... 213599
- *   21.217  engine/src/formats/meshfmt/gltf.k .................. 213667
- *   21.218  engine/src/formats/meshfmt/model.k ................. 214369
- *   21.219  engine/src/formats/meshfmt/obj.k ................... 214504
- *   21.220  engine/src/formats/meshfmt/ply.k ................... 214681
- *   21.221  engine/src/formats/meshfmt/skin.k .................. 215155
- *   21.222  engine/src/formats/meshfmt/stl.k ................... 215334
- *   21.223  engine/src/formats/meshfmt/three_mf.k .............. 215439
- *   21.224  engine/src/formats/png/png.k ....................... 215703
- *   21.225  engine/src/formats/png/png_test.k .................. 215755
- *   21.226  engine/src/formats/spine/animation.k ............... 215785
- *   21.227  engine/src/formats/spine/atlas.k ................... 216208
- *   21.228  engine/src/formats/spine/draw.k .................... 216327
- *   21.229  engine/src/formats/spine/load.k .................... 216421
- *   21.230  engine/src/formats/spine/types.k ................... 216699
- *   21.231  engine/src/formats/syntaxtree/c.c .................. 216840
- *   21.232  engine/src/formats/syntaxtree/c.h .................. 216845
- *   21.233  engine/src/formats/syntaxtree/cpp.c ................ 216851
- *   21.234  engine/src/formats/syntaxtree/cpp.h ................ 216857
- *   21.235  engine/src/formats/syntaxtree/go.c ................. 216863
- *   21.236  engine/src/formats/syntaxtree/go.h ................. 216868
- *   21.237  engine/src/formats/syntaxtree/javascript.c ......... 216874
- *   21.238  engine/src/formats/syntaxtree/javascript.h ......... 216880
- *   21.239  engine/src/formats/syntaxtree/json.c ............... 216886
- *   21.240  engine/src/formats/syntaxtree/json.h ............... 216891
- *   21.241  engine/src/formats/syntaxtree/lua.c ................ 216897
- *   21.242  engine/src/formats/syntaxtree/lua.h ................ 216903
- *   21.243  engine/src/formats/syntaxtree/native.c ............. 216909
- *   21.244  engine/src/formats/syntaxtree/native.h ............. 216960
- *   21.245  engine/src/formats/syntaxtree/python.c ............. 216974
- *   21.246  engine/src/formats/syntaxtree/python.h ............. 216980
- *   21.247  engine/src/formats/syntaxtree/rust.c ............... 216986
- *   21.248  engine/src/formats/syntaxtree/rust.h ............... 216992
- *   21.249  engine/src/formats/syntaxtree/syntaxtree.k ......... 216998
- *   21.250  engine/src/formats/syntaxtree/syntaxtree_test.k .... 217093
- *   21.251  engine/src/formats/syntaxtree/tsx.c ................ 217111
- *   21.252  engine/src/formats/syntaxtree/tsx.h ................ 217117
- *   21.253  engine/src/formats/syntaxtree/typescript.c ......... 217123
- *   21.254  engine/src/formats/syntaxtree/typescript.h ......... 217129
- *   21.255  engine/src/formats/tiled/draw.k .................... 217135
- *   21.256  engine/src/formats/tiled/empty.k ................... 217428
- *   21.257  engine/src/formats/tiled/load.k .................... 217435
- *   21.258  engine/src/formats/tiled/model.k ................... 217819
- *   21.259  engine/src/formats/tiled/picture.k ................. 217949
- *   21.260  engine/src/formats/tiled/query.k ................... 218077
- *   21.261  engine/src/formats/tiled/source.k .................. 218356
- *   21.262  engine/src/graphics/animate/sequence.k ............. 218445
- *   21.263  engine/src/graphics/animate/tween.k ................ 218627
- *   21.264  engine/src/graphics/app3d/extension.k .............. 218810
- *   21.265  engine/src/graphics/app3d/run_script.k ............. 218839
- *   21.266  engine/src/graphics/atlas/atlas.k .................. 218921
- *   21.267  engine/src/graphics/camera/camera.k ................ 219081
- *   21.268  engine/src/graphics/camera/postprocess.k ........... 219242
- *   21.269  engine/src/graphics/canvas/canvas.k ................ 219296
- *   21.270  engine/src/graphics/compute/compute.k .............. 219343
- *   21.271  engine/src/graphics/effects/effects.k .............. 220020
- *   21.272  engine/src/graphics/effects/empty.k ................ 220111
- *   21.273  engine/src/graphics/effects/shaders.k .............. 220118
- *   21.274  engine/src/graphics/effects/targets_test.k ......... 220935
- *   21.275  engine/src/graphics/effects/world.k ................ 220954
- *   21.276  engine/src/graphics/framebudget/adaptive.k ......... 221180
- *   21.277  engine/src/graphics/framebudget/adaptive_test.k .... 221406
- *   21.278  engine/src/graphics/glass/compact.k ................ 221508
- *   21.279  engine/src/graphics/glass/glass.k .................. 221539
- *   21.280  engine/src/graphics/image/image.k .................. 221676
- *   21.281  engine/src/graphics/image/native.c ................. 221768
- *   21.282  engine/src/graphics/image/native.h ................. 221855
- *   21.283  engine/src/graphics/image/stb_alloc.h .............. 221864
- *   21.284  engine/src/graphics/iso/iso.k ...................... 221880
- *   21.285  engine/src/graphics/level/editor.k ................. 221955
- *   21.286  engine/src/graphics/level/empty.k .................. 222224
- *   21.287  engine/src/graphics/level/gui.k .................... 222231
- *   21.288  engine/src/graphics/level/level.k .................. 222424
- *   21.289  engine/src/graphics/light/empty.k .................. 222800
- *   21.290  engine/src/graphics/light/light.k .................. 222807
- *   21.291  engine/src/graphics/lightbake/bake.k ............... 222954
- *   21.292  engine/src/graphics/lightbake/bake_test.k .......... 223273
- *   21.293  engine/src/graphics/lightbake/bounds.k ............. 223337
- *   21.294  engine/src/graphics/lightfield/field.k ............. 223408
- *   21.295  engine/src/graphics/meshreduce/levels.k ............ 223601
- *   21.296  engine/src/graphics/meshreduce/reduce.k ............ 223684
- *   21.297  engine/src/graphics/meshreduce/reduce_test.k ....... 224109
- *   21.298  engine/src/graphics/meshwork/ambient.k ............. 224312
- *   21.299  engine/src/graphics/meshwork/detail_test.k ......... 224476
- *   21.300  engine/src/graphics/meshwork/diagonal.k ............ 224520
- *   21.301  engine/src/graphics/meshwork/diagonal_test.k ....... 224616
- *   21.302  engine/src/graphics/meshwork/meshwork_test.k ....... 224688
- *   21.303  engine/src/graphics/meshwork/relax.k ............... 224788
- *   21.304  engine/src/graphics/meshwork/solid.k ............... 224944
- *   21.305  engine/src/graphics/model/aperture.k ............... 225203
- *   21.306  engine/src/graphics/model/aperture_test.k .......... 225266
- *   21.307  engine/src/graphics/model/aspects.k ................ 225349
- *   21.308  engine/src/graphics/model/aspects_test.k ........... 225526
- *   21.309  engine/src/graphics/model/assembly.k ............... 225603
- *   21.310  engine/src/graphics/model/assembly_test.k .......... 225799
- *   21.311  engine/src/graphics/model/assets.k ................. 225827
- *   21.312  engine/src/graphics/model/atmosphere.k ............. 225983
- *   21.313  engine/src/graphics/model/automatic.k .............. 226113
- *   21.314  engine/src/graphics/model/automatic_test.k ......... 226184
- *   21.315  engine/src/graphics/model/batch.k .................. 226207
- *   21.316  engine/src/graphics/model/batch_test.k ............. 226413
- *   21.317  engine/src/graphics/model/billboards.k ............. 226511
- *   21.318  engine/src/graphics/model/billboards_test.k ........ 226603
- *   21.319  engine/src/graphics/model/coverage.k ............... 226723
- *   21.320  engine/src/graphics/model/detail_test.k ............ 226949
- *   21.321  engine/src/graphics/model/empty.k .................. 227088
- *   21.322  engine/src/graphics/model/faces.k .................. 227108
- *   21.323  engine/src/graphics/model/faces_test.k ............. 227292
- *   21.324  engine/src/graphics/model/light_focus.k ............ 227475
- *   21.325  engine/src/graphics/model/light_focus_test.k ....... 227551
- *   21.326  engine/src/graphics/model/lod.k .................... 227596
- *   21.327  engine/src/graphics/model/lod_test.k ............... 227727
- *   21.328  engine/src/graphics/model/magnifier.k .............. 227790
- *   21.329  engine/src/graphics/model/magnifier_inspect.k ...... 227972
- *   21.330  engine/src/graphics/model/math.k ................... 227993
- *   21.331  engine/src/graphics/model/mesh.k ................... 228163
- *   21.332  engine/src/graphics/model/baked.k .................. 228863
- *   21.333  engine/src/graphics/model/baked_test.k ............. 229115
- *   21.334  engine/src/graphics/model/meshlets.k ............... 229251
- *   21.335  engine/src/graphics/model/meshlets_test.k .......... 229450
- *   21.336  engine/src/graphics/model/miter.k .................. 229565
- *   21.337  engine/src/graphics/model/miter_test.k ............. 229616
- *   21.338  engine/src/graphics/model/prewarm_test.k ........... 229690
- *   21.339  engine/src/graphics/model/model.k .................. 229735
- *   21.340  engine/src/graphics/model/occlusion.k .............. 231529
- *   21.341  engine/src/graphics/model/order.k .................. 231669
- *   21.342  engine/src/graphics/model/primitives.k ............. 231784
- *   21.343  engine/src/graphics/model/projection_test.k ........ 231954
- *   21.344  engine/src/graphics/model/recess.k ................. 232013
- *   21.345  engine/src/graphics/model/recess_test.k ............ 232061
- *   21.346  engine/src/graphics/model/reduction.k .............. 232094
- *   21.347  engine/src/graphics/model/reduction_test.k ......... 232426
- *   21.348  engine/src/graphics/model/reflection.k ............. 232580
- *   21.349  engine/src/graphics/model/render_scale_test.k ...... 232894
- *   21.350  engine/src/graphics/model/rig.k .................... 233111
- *   21.351  engine/src/graphics/model/rig_test.k ............... 233171
- *   21.352  engine/src/graphics/model/scene.k .................. 233321
- *   21.353  engine/src/graphics/model/surfaces.k ............... 233561
- *   21.354  engine/src/graphics/model/surfaces_test.k .......... 234017
- *   21.355  engine/src/graphics/model/shaders.k ................ 234187
- *   21.356  engine/src/graphics/model/shadow.k ................. 234357
- *   21.357  engine/src/graphics/model/shadow_lod_test.k ........ 234562
- *   21.358  engine/src/graphics/model/shadow_math_test.k ....... 234649
- *   21.359  engine/src/graphics/model/strands.k ................ 234868
- *   21.360  engine/src/graphics/model/surface_grid.k ........... 235037
- *   21.361  engine/src/graphics/model/terrain_chart_test.k ..... 235047
- *   21.362  engine/src/graphics/model/traffic.k ................ 235135
- *   21.363  engine/src/graphics/model/traffic_test.k ........... 235462
- *   21.364  engine/src/graphics/model/water_test.k ............. 235773
- *   21.365  engine/src/graphics/particle/empty.k ............... 235853
- *   21.366  engine/src/graphics/particle/particle.k ............ 235860
- *   21.367  engine/src/graphics/pixels/empty.k ................. 236180
- *   21.368  engine/src/graphics/pixels/image.k ................. 236192
- *   21.369  engine/src/graphics/pixels/noise.k ................. 236345
- *   21.370  engine/src/graphics/pixels/texture.k ............... 236486
- *   21.371  engine/src/graphics/scene/context.k ................ 236557
- *   21.372  engine/src/graphics/scene/empty.k .................. 236752
- *   21.373  engine/src/graphics/scene/scene_script.k ........... 236759
- *   21.374  engine/src/graphics/scenery/scenery.k .............. 237275
- *   21.375  engine/src/graphics/shader/shader.k ................ 237401
- *   21.376  engine/src/graphics/shape/antialias.k .............. 237489
- *   21.377  engine/src/graphics/shape/backdrop.k ............... 237633
- *   21.378  engine/src/graphics/shape/curves.k ................. 237688
- *   21.379  engine/src/graphics/shape/effects.k ................ 237738
- *   21.380  engine/src/graphics/shape/ellipse_arc.k ............ 237799
- *   21.381  engine/src/graphics/shape/filter.k ................. 237855
- *   21.382  engine/src/graphics/shape/image_colors_test.k ...... 237868
- *   21.383  engine/src/graphics/shape/magnify.k ................ 237900
- *   21.384  engine/src/graphics/shape/mesh.k ................... 237984
- *   21.385  engine/src/graphics/shape/nine_slice.k ............. 238164
- *   21.386  engine/src/graphics/shape/path.k ................... 238314
- *   21.387  engine/src/graphics/shape/pixel.k .................. 239042
- *   21.388  engine/src/graphics/shape/primitives.k ............. 239063
- *   21.389  engine/src/graphics/shape/ring_aa_test.k ........... 239463
- *   21.390  engine/src/graphics/shape/round_stroke.k ........... 239503
- *   21.391  engine/src/graphics/shape/round_stroke_test.k ...... 239679
- *   21.392  engine/src/graphics/shape/rounded.k ................ 239757
- *   21.393  engine/src/graphics/shape/shape.k .................. 240081
- *   21.394  engine/src/graphics/shape/snapshot.k ............... 240591
- *   21.395  engine/src/graphics/shape/targets.k ................ 240707
- *   21.396  engine/src/graphics/sprite/animation.k ............. 240796
- *   21.397  engine/src/graphics/sprite/effects.k ............... 241040
- *   21.398  engine/src/graphics/sprite/empty.k ................. 241064
- *   21.399  engine/src/graphics/sprite/images.k ................ 241075
- *   21.400  engine/src/graphics/sprite/sprite.k ................ 241292
- *   21.401  engine/src/graphics/sprite/text.k .................. 241849
- *   21.402  engine/src/graphics/sprite/view.k .................. 242016
- *   21.403  engine/src/graphics/texmip/texmip.k ................ 242052
- *   21.404  engine/src/graphics/texmip/texmip_test.k ........... 242174
- *   21.405  engine/src/graphics/texmodel/texmodel.k ............ 242231
- *   21.406  engine/src/graphics/texstream/policy.k ............. 242257
- *   21.407  engine/src/graphics/texstream/service.k ............ 242424
- *   21.408  engine/src/graphics/texstream/texstream.k .......... 242800
- *   21.409  engine/src/graphics/viewport/viewport.k ............ 243160
- *   21.410  engine/src/input/action/action.k ................... 243228
- *   21.411  engine/src/input/empty.k ........................... 243602
- *   21.412  engine/src/input/frame.k ........................... 243617
- *   21.413  engine/src/input/gamepad.k ......................... 243694
- *   21.414  engine/src/input/gamepad/gamepad.k ................. 243767
- *   21.415  engine/src/input/gamepad/native.c .................. 244106
- *   21.416  engine/src/input/gamepad/native.h .................. 244606
- *   21.417  engine/src/input/gamepad/native.m .................. 244625
- *   21.418  engine/src/input/gestures.k ........................ 244673
- *   21.419  engine/src/input/gestures_test.k ................... 244779
- *   21.420  engine/src/input/input.k ........................... 244889
- *   21.421  engine/src/input/keys.k ............................ 245338
- *   21.422  engine/src/input/ordered_test.k .................... 245523
- *   21.423  engine/src/input/resume.k .......................... 245564
- *   21.424  engine/src/input/stylus_test.k ..................... 245617
- *   21.425  engine/src/input/textinput/edit_test.k ............. 245657
- *   21.426  engine/src/input/textinput/empty.k ................. 245715
- *   21.427  engine/src/input/textinput/native.c ................ 245724
- *   21.428  engine/src/input/textinput/native.h ................ 246044
- *   21.429  engine/src/input/textinput/privacy_test.k .......... 246068
- *   21.430  engine/src/input/textinput/textinput.k ............. 246102
- *   21.431  engine/src/internal/gfx/d3d11.c .................... 246340
- *   21.432  engine/src/internal/gfx/d3d11_diagnostics.h ........ 247108
- *   21.433  engine/src/internal/gfx/d3d11_dispatch.c ........... 247189
- *   21.434  engine/src/internal/gfx/d3d11_shader.h ............. 247194
- *   21.435  engine/src/internal/gfx/d3d12.c .................... 247357
- *   21.436  engine/src/internal/gfx/d3d12_dispatch.c ........... 248561
- *   21.437  engine/src/internal/gfx/dispatch.c ................. 248566
- *   21.438  engine/src/internal/gfx/dispatch_api.h ............. 248872
- *   21.439  engine/src/internal/gfx/dispatch_d3d11.h ........... 249008
- *   21.440  engine/src/internal/gfx/dispatch_d3d11_cpu.h ....... 249042
- *   21.441  engine/src/internal/gfx/dispatch_d3d12.h ........... 249068
- *   21.442  engine/src/internal/gfx/dispatch_d3d12_cpu.h ....... 249102
- *   21.443  engine/src/internal/gfx/dispatch_gl.h .............. 249128
- *   21.444  engine/src/internal/gfx/dispatch_gl2.h ............. 249155
- *   21.445  engine/src/internal/gfx/dispatch_gl2_cpu.h ......... 249182
- *   21.446  engine/src/internal/gfx/dispatch_gl_only.c ......... 249208
- *   21.447  engine/src/internal/gfx/dispatch_gles_only.c ....... 249212
- *   21.448  engine/src/internal/gfx/dispatch_vk.h .............. 249217
- *   21.449  engine/src/internal/gfx/dispatch_windows.c ......... 249244
- *   21.450  engine/src/internal/gfx/egl_storage.h .............. 249248
- *   21.451  engine/src/internal/gfx/empty.k .................... 249432
- *   21.452  engine/src/internal/gfx/gfx.k ...................... 249444
- *   21.453  engine/src/internal/gfx/gl.c ....................... 250294
- *   21.454  engine/src/internal/gfx/gl2.c ...................... 250299
- *   21.455  engine/src/internal/gfx/gl2_dispatch.c ............. 250303
- *   21.456  engine/src/internal/gfx/gl_dispatch.c .............. 250308
- *   21.457  engine/src/internal/gfx/gles.c ..................... 250312
- *   21.458  engine/src/internal/gfx/gles2.c .................... 250317
- *   21.459  engine/src/internal/gfx/gles2_dispatch.c ........... 250321
- *   21.460  engine/src/internal/gfx/gles_dispatch.c ............ 250326
- *   21.461  engine/src/internal/gfx/gpu_time.h ................. 250330
- *   21.462  engine/src/internal/gfx/implementation.h ........... 250350
- *   21.463  engine/src/internal/gfx/legacy_gl.h ................ 252239
- *   21.464  engine/src/internal/gfx/metal.m .................... 253209
- *   21.465  engine/src/internal/gfx/native.h ................... 253936
- *   21.466  engine/src/internal/gfx/native_surface.h ........... 254114
- *   21.467  engine/src/internal/gfx/native_surface_api.h ....... 254126
- *   21.468  engine/src/internal/gfx/noop.c ..................... 254191
- *   21.469  engine/src/internal/gfx/portable_api.h ............. 254196
- *   21.470  engine/src/internal/gfx/portable_cpu.h ............. 254478
- *   21.471  engine/src/internal/gfx/portable_state.h ........... 254541
- *   21.472  engine/src/internal/gfx/program_cache.h ............ 254587
- *   21.473  engine/src/internal/gfx/selection.h ................ 254771
- *   21.474  engine/src/internal/gfx/storage.h .................. 254795
- *   21.475  engine/src/internal/gfx/texture_upload.h ........... 254803
- *   21.476  engine/src/internal/gfx/vulkan.c ................... 254885
- *   21.477  engine/src/internal/gfx/vulkan_dispatch.c .......... 257128
- *   21.478  engine/src/internal/gfx/vulkan_loader.h ............ 257133
- *   21.479  engine/src/internal/gfx/vulkan_meshlets.h .......... 257285
- *   21.480  engine/src/internal/gfx/vulkan_surface.h ........... 257457
- *   21.481  engine/src/internal/gfx/webgpu.c ................... 257471
- *   21.482  engine/src/internal/gfx/webgpu.h ................... 257764
- *   21.483  engine/src/internal/gfx/webgpu_js.h ................ 257780
- *   21.484  engine/src/internal/gfx/windows_gl.h ............... 258164
- *   21.485  engine/src/internal/platform/bootstrap.c ........... 258373
- *   21.486  engine/src/internal/platform/bootstrap.h ........... 259349
- *   21.487  engine/src/internal/platform/documents.k ........... 259407
- *   21.488  engine/src/internal/platform/documents_test.k ...... 259466
- *   21.489  engine/src/internal/platform/libpack.c ............. 259481
- *   21.490  engine/src/internal/platform/libpack.h ............. 259666
- *   21.491  engine/src/internal/platform/platform.k ............ 259675
- *   21.492  engine/src/internal/render/compact.k ............... 260106
- *   21.493  engine/src/internal/render/effects.k ............... 260303
- *   21.494  engine/src/internal/render/render.k ................ 260349
- *   21.495  engine/src/internal/render/targets.k ............... 260853
- *   21.496  engine/src/network/arena/arena.k ................... 260934
- *   21.497  engine/src/network/arena/chat.k .................... 261105
- *   21.498  engine/src/network/arena/collection.k .............. 261149
- *   21.499  engine/src/network/arena/control_test.k ............ 261199
- *   21.500  engine/src/network/arena/party.k ................... 261230
- *   21.501  engine/src/network/arena/party_test.k .............. 261308
- *   21.502  engine/src/network/connectionfeed/connectionfeed.k ... 261329
- *   21.503  engine/src/network/connectionfeed/source.k ......... 261433
- *   21.504  engine/src/network/envelope/envelope.k ............. 261439
- *   21.505  engine/src/network/envelope/envelope_test.k ........ 261496
- *   21.506  engine/src/network/lan/lan.k ....................... 261544
- *   21.507  engine/src/network/lan/native.c .................... 261561
- *   21.508  engine/src/network/lan/native.h .................... 261595
- *   21.509  engine/src/network/matchhost/chat.k ................ 261601
- *   21.510  engine/src/network/matchhost/collection.k .......... 261637
- *   21.511  engine/src/network/matchhost/host.k ................ 261760
- *   21.512  engine/src/network/matchhost/host_test.k ........... 262186
- *   21.513  engine/src/network/matchhost/party.k ............... 262386
- *   21.514  engine/src/network/matchhost/profiles.k ............ 262647
- *   21.515  engine/src/network/matchhost/queue.k ............... 262833
- *   21.516  engine/src/network/matchlink/link.k ................ 262987
- *   21.517  engine/src/network/matchlink/link_test.k ........... 263429
- *   21.518  engine/src/network/matchlink/party.k ............... 263520
- *   21.519  engine/src/network/tls/apple.c ..................... 263573
- *   21.520  engine/src/network/tls/apple.h ..................... 263821
- *   21.521  engine/src/network/tls/kontur_mbedtls_config.h ..... 263828
- *   21.522  engine/src/network/tls/mbedtls.c ................... 263838
- *   21.523  engine/src/network/tls/provider.h .................. 264100
- *   21.524  engine/src/network/transfer/empty.k ................ 264124
- *   21.525  engine/src/network/transfer/native.c ............... 264136
- *   21.526  engine/src/network/transfer/native.h ............... 264892
- *   21.527  engine/src/network/transfer/transfer.k ............. 264912
- *   21.528  engine/src/physics/collide/collide.k ............... 265128
- *   21.529  engine/src/physics/collide/sprites.k ............... 265345
- *   21.530  engine/src/physics/path/path.k ..................... 265475
- *   21.531  engine/src/physics/path/path_test.k ................ 265619
- *   21.532  engine/src/storage/assets/assets.k ................. 265636
- *   21.533  engine/src/storage/assets/assets_test.k ............ 265698
- *   21.534  engine/src/storage/assets/catalog.k ................ 265951
- *   21.535  engine/src/storage/assets/native.c ................. 266135
- *   21.536  engine/src/storage/assets/native.h ................. 266471
- *   21.537  engine/src/storage/documents/android.c ............. 266480
- *   21.538  engine/src/storage/documents/android.h ............. 266562
- *   21.539  engine/src/storage/documents/documents.k ........... 266571
- *   21.540  engine/src/storage/documents/local.c ............... 266793
- *   21.541  engine/src/storage/documents/local.h ............... 266837
- *   21.542  engine/src/storage/documents/local.k ............... 266856
- *   21.543  engine/src/storage/native.c ........................ 266906
- *   21.544  engine/src/storage/native.h ........................ 267684
- *   21.545  engine/src/storage/sqliteread/android.inc .......... 267699
- *   21.546  engine/src/storage/sqliteread/reader.c ............. 267876
- *   21.547  engine/src/storage/sqliteread/reader.h ............. 268000
- *   21.548  engine/src/storage/sqliteread/reader.k ............. 268014
- *   21.549  engine/src/storage/sqliteread/reader_test.k ........ 268113
- *   21.550  engine/src/storage/storage.k ....................... 268190
- *   21.551  engine/src/ui/desktopui/desktopui.k ................ 268343
- *   21.552  engine/src/ui/font/diagnostic.k .................... 268501
- *   21.553  engine/src/ui/font/flow.k .......................... 268602
- *   21.554  engine/src/ui/font/font.k .......................... 268778
- *   21.555  engine/src/ui/font/font_test.k ..................... 269823
- *   21.556  engine/src/ui/font/native.c ........................ 270063
- *   21.557  engine/src/ui/font/native.h ........................ 270692
- *   21.558  engine/src/ui/font/vector.k ........................ 270733
- *   21.559  engine/src/ui/font/outline_cache.k ................. 270791
- *   21.560  engine/src/ui/font/symbol_test.k ................... 270879
- *   21.561  engine/src/ui/gamehud/gamehud.k .................... 270922
- *   21.562  engine/src/ui/gamehud/gesture_test.k ............... 271120
- *   21.563  engine/src/ui/gui/choice.k ......................... 271150
- *   21.564  engine/src/ui/gui/context.k ........................ 271355
- *   21.565  engine/src/ui/gui/empty.k .......................... 271917
- *   21.566  engine/src/ui/gui/focus.k .......................... 271929
- *   21.567  engine/src/ui/gui/game.k ........................... 271987
- *   21.568  engine/src/ui/gui/input.k .......................... 272122
- *   21.569  engine/src/ui/gui/layout.k ......................... 272424
- *   21.570  engine/src/ui/gui/paint.k .......................... 272754
- *   21.571  engine/src/ui/gui/text.k ........................... 273028
- *   21.572  engine/src/ui/gui/widgets.k ........................ 273332
- *   21.573  engine/src/ui/matchui/client.k ..................... 273944
- *   21.574  engine/src/ui/matchui/draw.k ....................... 274321
- *   21.575  engine/src/ui/matchui/entry.k ...................... 274537
- *   21.576  engine/src/ui/matchui/gallery_test.k ............... 274712
- *   21.577  engine/src/ui/matchui/layout.k ..................... 274729
- *   21.578  engine/src/ui/matchui/layout_test.k ................ 274992
- *   21.579  engine/src/ui/mobile/mobile.k ...................... 275128
- *   21.580  engine/src/ui/motion/motion.k ...................... 275336
- *   21.581  engine/src/ui/textedit/empty.k ..................... 275405
- *   21.582  engine/src/ui/textedit/shortcuts_test.k ............ 275412
- *   21.583  engine/src/ui/textedit/textedit.k .................. 275461
- *   21.584  engine/src/ui/textgrid/textgrid.k .................. 275848
- *   21.585  engine/src/ui/textgrid/textgrid_test.k ............. 275919
- *   21.586  engine/src/ui/touchlayout/placement.k .............. 275949
- *   21.587  engine/src/ui/touchlayout/placement_test.k ......... 276155
- *   21.588  engine/src/ui/ui.k ................................. 276240
- *   21.589  engine/tools/builder/android.k ..................... 276850
- *   21.590  engine/tools/builder/android_bundle.k .............. 277401
- *   21.591  engine/tools/builder/android_bundle_test.k ......... 277518
- *   21.592  engine/tools/builder/android_config_test.k ......... 277634
- *   21.593  engine/tools/builder/android_native.k .............. 277791
- *   21.594  engine/tools/builder/android_native_test.k ......... 277939
- *   21.595  engine/tools/builder/android_opens_test.k .......... 278111
- *   21.596  engine/tools/builder/android_runtime.k ............. 278171
- *   21.597  engine/tools/builder/android_signing.k ............. 278201
- *   21.598  engine/tools/builder/android_signing_test.k ........ 278317
- *   21.599  engine/tools/builder/app.k ......................... 278456
- *   21.600  engine/tools/builder/apple.k ....................... 278805
- *   21.601  engine/tools/builder/archive_io.k .................. 278910
- *   21.602  engine/tools/builder/archives.k .................... 279149
- *   21.603  engine/tools/builder/atlas.k ....................... 279383
- *   21.604  engine/tools/builder/atlas/native.c ................ 280004
- *   21.605  engine/tools/builder/atlas/native.h ................ 280098
- *   21.606  engine/tools/builder/builder_test.k ................ 280108
- *   21.607  engine/tools/builder/cache.k ....................... 280642
- *   21.608  engine/tools/builder/cache_test.k .................. 280691
- *   21.609  engine/tools/builder/embedded.k .................... 280796
- *   21.610  engine/tools/builder/embedded_test.k ............... 280988
- *   21.611  engine/tools/builder/game.k ........................ 281035
- *   21.612  engine/tools/builder/host.k ........................ 281233
- *   21.613  engine/tools/builder/host/native.c ................. 281713
- *   21.614  engine/tools/builder/host/native.h ................. 282476
- *   21.615  engine/tools/builder/install.k ..................... 282522
- *   21.616  engine/tools/builder/init.k ........................ 282614
- *   21.617  engine/tools/builder/init_test.k ................... 282690
- *   21.618  engine/tools/builder/main.k ........................ 282753
- *   21.619  engine/tools/builder/manifest.k .................... 282975
- *   21.620  engine/tools/builder/options.k ..................... 283750
- *   21.621  engine/tools/builder/package.k ..................... 284007
- *   21.622  engine/src/internal/palette/palette.k .............. 284094
- *   21.623  engine/tools/builder/project.k ..................... 284331
- *   21.624  engine/tools/builder/renderers.k ................... 285183
- *   21.625  engine/tools/builder/resource_catalog.k ............ 285289
- *   21.626  engine/tools/builder/resources.k ................... 285489
- *   21.627  engine/tools/builder/server.k ...................... 285833
- *   21.628  engine/tools/builder/server/native.c ............... 286838
- *   21.629  engine/tools/builder/server/native.h ............... 286916
- *   21.630  engine/tools/builder/shader_host_test.k ............ 286924
- *   21.631  engine/tools/builder/shader_tools_test.k ........... 286965
- *   21.632  engine/tools/builder/store.k ....................... 287232
- *   21.633  engine/tools/builder/store/SdkTool.java ............ 287611
- *   21.634  engine/tools/builder/store_test.k .................. 289062
- *   21.635  engine/tools/builder/tcc.k ......................... 289162
- *   21.636  engine/tools/builder/tests/cache_limits.c .......... 289584
- *   21.637  engine/tools/builder/tests/cache_limits.h .......... 289623
- *   21.638  engine/tools/builder/tls.k ......................... 289628
- *   21.639  engine/tools/builder/toml.k ........................ 289858
- *   21.640  engine/tools/builder/tools.k ....................... 290248
- *   21.641  engine/tools/builder/watch.k ....................... 290530
- *   21.642  engine/tools/builder/web_application.k ............. 290953
- *   21.643  engine/tools/builder/xz.k .......................... 291053
- *   21.644  engine/tools/builder/xz_test.k ..................... 291114
- *   21.645  engine/tools/project_cli.k ......................... 291217
- *   21.646  engine/tools/shaders/prebuilt/linux-x86_64.json .... 291271
- *   21.647  engine/tools/shaders/prebuilt/macos-arm64.json ..... 291389
- *   21.648  engine/tools/shaders/prebuilt/macos-x86_64.json .... 291558
- *   21.649  engine/tools/shaders/prebuilt/windows-x86_64.json ... 291727
- *   21.650  engine/vendor/nanosvg/LICENSE.txt .................. 291928
- *   21.651  engine/vendor/stb/src/stb_vorbis.c ................. 291948
- *   21.652  engine/vendor/stb/stb.c ............................ 297576
- *   21.653  engine/vendor/stb/stb_image.h ...................... 297600
- *   21.654  engine/vendor/stb/stb_image_write.h ................ 305584
- *   21.655  engine/vendor/stb/stb_truetype.h ................... 307310
- *   21.656  engine/vendor/vulkan/LICENSE.md.base64 ............. 312389
- *   21.657  engine/vendor/vulkan/LICENSES/Apache-2.0.txt.base64 ... 312397
- *   21.658  engine/vendor/vulkan/LICENSES/MIT.txt.base64 ....... 312526
- *   21.659  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std.h ... 312541
- *   21.660  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std_decode.h ... 312940
- *   21.661  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std_encode.h ... 313053
- *   21.662  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std.h ... 313200
- *   21.663  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std_decode.h ... 313519
- *   21.664  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std_encode.h ... 313600
- *   21.665  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std.h ... 313751
- *   21.666  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std_decode.h ... 314202
- *   21.667  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std_encode.h ... 314273
- *   21.668  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_vp9std.h ... 314434
- *   21.669  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_vp9std_decode.h ... 314590
- *   21.670  engine/vendor/vulkan/include/vk_video/vulkan_video_codecs_common.h ... 314662
- *   21.671  engine/vendor/vulkan/include/vulkan/vk_icd.h ....... 314700
- *   21.672  engine/vendor/vulkan/include/vulkan/vk_layer.h ..... 314946
- *   21.673  engine/vendor/vulkan/include/vulkan/vk_platform.h ... 315139
- *   21.674  engine/vendor/vulkan/include/vulkan/vulkan.h ....... 315224
- *   21.675  engine/vendor/vulkan/include/vulkan/vulkan_android.h ... 315334
- *   21.676  engine/vendor/vulkan/include/vulkan/vulkan_beta.h ... 315507
- *   21.677  engine/vendor/vulkan/include/vulkan/vulkan_core.h ... 315888
- *   21.678  engine/vendor/vulkan/include/vulkan/vulkan_directfb.h ... 343646
- *   21.679  engine/vendor/vulkan/include/vulkan/vulkan_fuchsia.h ... 343711
- *   21.680  engine/vendor/vulkan/include/vulkan/vulkan_ggp.h ... 344008
- *   21.681  engine/vendor/vulkan/include/vulkan/vulkan_ios.h ... 344079
- *   21.682  engine/vendor/vulkan/include/vulkan/vulkan_macos.h ... 344136
- *   21.683  engine/vendor/vulkan/include/vulkan/vulkan_metal.h ... 344193
- *   21.684  engine/vendor/vulkan/include/vulkan/vulkan_ohos.h ... 344447
- *   21.685  engine/vendor/vulkan/include/vulkan/vulkan_screen.h ... 344579
- *   21.686  engine/vendor/vulkan/include/vulkan/vulkan_ubm.h ... 344703
- *   21.687  engine/vendor/vulkan/include/vulkan/vulkan_vi.h .... 344768
- *   21.688  engine/vendor/vulkan/include/vulkan/vulkan_wayland.h ... 344825
- *   21.689  engine/vendor/vulkan/include/vulkan/vulkan_win32.h ... 344890
- *   21.690  engine/vendor/vulkan/include/vulkan/vulkan_xcb.h ... 345288
- *   21.691  engine/vendor/vulkan/include/vulkan/vulkan_xlib.h ... 345354
- *   21.692  engine/vendor/vulkan/include/vulkan/vulkan_xlib_xrandr.h ... 345420
- *   21.693  engine/src/formats/connectionfile/vendor/LICENCE.md.base64 ... 345474
- *   21.694  engine/tools/builder/testdata/argv.c ............... 345579
- *   21.695  engine/tools/builder/template/main.k ............... 345615
- *   21.696  engine/tools/builder/testdata/game.manifest ........ 345743
- *   21.697  engine/tools/builder/testdata/server_database/go.mod ... 345805
- *   21.698  engine/tools/builder/testdata/server_database/main.go ... 345810
- *   21.699  engine/tools/builder/testdata/server_database/queries.sql ... 345868
- *   21.700  engine/tools/builder/testdata/server_database/schema.sql ... 345875
- *   21.701  engine/tools/builder/testdata/server_database/sqlc.yaml ... 345881
+ * 21 Project builder, engine and platform sources .............. 150330
+ *   21.1   engine/assets/fonts/FiraMono-OFL.txt.base64 ......... 150390
+ *   21.2   engine/assets/fonts/FiraMono-Regular-atlas.png.base64 ... 150442
+ *   21.3   engine/assets/fonts/FiraMono-Regular-atlas.txt ...... 152323
+ *   21.4   engine/assets/fonts/FiraMono-Regular.otf.base64 ..... 152838
+ *   21.5   engine/assets/fonts/Inter-Medium-atlas.png.base64 ... 154237
+ *   21.6   engine/assets/fonts/Inter-Medium-atlas.txt .......... 156398
+ *   21.7   engine/assets/fonts/Inter-Medium.ttf.base64 ......... 156913
+ *   21.8   engine/assets/fonts/Inter-OFL.txt.base64 ............ 157195
+ *   21.9   engine/assets/fonts/Inter-Regular-atlas.png.base64 ... 157246
+ *   21.10  engine/assets/fonts/Inter-Regular-atlas.txt ......... 159354
+ *   21.11  engine/assets/fonts/Inter-Regular.ttf.base64 ........ 159869
+ *   21.12  engine/assets/fonts/Mono-OFL.txt .................... 160151
+ *   21.13  engine/assets/fonts/Mono.ttf.base64 ................. 160246
+ *   21.14  engine/assets/fonts/OpenGost-OFL.txt.base64 ......... 163213
+ *   21.15  engine/assets/fonts/opengost-type-a-upright.ttf.base64 ... 163265
+ *   21.16  engine/assets/fonts/opengost-type-a.ttf.base64 ...... 164306
+ *   21.17  engine/assets/images/ui/button_dark.png.base64 ...... 165427
+ *   21.18  engine/assets/images/ui/button_light.png.base64 ..... 165431
+ *   21.19  engine/assets/images/ui/panel_dark.png.base64 ....... 165435
+ *   21.20  engine/assets/images/ui/panel_light.png.base64 ...... 165439
+ *   21.21  engine/assets/shaders/model/composite.k ............. 165443
+ *   21.22  engine/assets/shaders/model/surface.k ............... 165915
+ *   21.23  engine/assets/shaders/model/visibility.k ............ 167722
+ *   21.24  engine/assets/shaders/stream/canvas.k ............... 167758
+ *   21.25  engine/assets/shaders/stream/effects.k .............. 167815
+ *   21.26  engine/platform/android/AndroidManifest.xml.base64 ... 168262
+ *   21.27  engine/platform/android/AudioQuick.java ............. 168291
+ *   21.28  engine/platform/android/CanvasAccessibility.java .... 169644
+ *   21.29  engine/platform/android/Device.java ................. 169962
+ *   21.30  engine/platform/android/Documents.java .............. 170998
+ *   21.31  engine/platform/android/Files.java .................. 171380
+ *   21.32  engine/platform/android/KeyboardDiagnostics.java .... 171758
+ *   21.33  engine/platform/android/Main.java ................... 171985
+ *   21.34  engine/platform/android/MusicFile.java .............. 172131
+ *   21.35  engine/platform/android/Notify.java ................. 172587
+ *   21.36  engine/platform/android/Opener.java ................. 172687
+ *   21.37  engine/platform/android/PackedMain.java ............. 172755
+ *   21.38  engine/platform/android/TextBox.java ................ 172834
+ *   21.39  engine/platform/android/compat.c .................... 174247
+ *   21.40  engine/platform/android/dev/GoogleDeliveryTest.java ... 174265
+ *   21.41  engine/platform/android/dev/NavigationInsetsTest.java ... 174359
+ *   21.42  engine/platform/android/dev/ValuePromptTest.java .... 174416
+ *   21.43  engine/platform/android/jni.c ....................... 174461
+ *   21.44  engine/platform/android/jni.h ....................... 176139
+ *   21.45  engine/platform/android/net_tls.c ................... 176210
+ *   21.46  engine/platform/android/packed_main.c ............... 176385
+ *   21.47  engine/platform/android/pay/Game.java ............... 176437
+ *   21.48  engine/platform/android/pay/Pay.java ................ 176460
+ *   21.49  engine/platform/android/pay/PayGoogle.java .......... 176602
+ *   21.50  engine/platform/android/pay/PayHuawei.java .......... 176875
+ *   21.51  engine/platform/android/pay/PayRuStore.java ......... 177090
+ *   21.52  engine/platform/android/res/drawable/splash_blank.xml.base64 ... 177217
+ *   21.53  engine/platform/android/res/values-v31/styles.xml.base64 ... 177223
+ *   21.54  engine/platform/android/res/values/colors.xml.base64 ... 177239
+ *   21.55  engine/platform/android/res/values/styles.xml.base64 ... 177244
+ *   21.56  engine/platform/apple/gamepad_apple.m ............... 177258
+ *   21.57  engine/platform/apple/system_apple.m ................ 177314
+ *   21.58  engine/platform/audio_out/LICENSE.base64 ............ 177601
+ *   21.59  engine/platform/audio_out/android.h ................. 177615
+ *   21.60  engine/platform/audio_out/audio_out.c ............... 178054
+ *   21.61  engine/platform/audio_out/audio_out.h ............... 179634
+ *   21.62  engine/platform/ios/Info.plist ...................... 179683
+ *   21.63  engine/platform/ios/net_ios.m ....................... 179739
+ *   21.64  engine/platform/ios/pay_ios.m ....................... 179876
+ *   21.65  engine/platform/web/engine.js ....................... 180075
+ *   21.66  engine/platform/web/shell.html.base64 ............... 181885
+ *   21.67  engine/platform/window/LICENSE.base64 ............... 182043
+ *   21.68  engine/platform/window/window.c ..................... 182057
+ *   21.69  engine/platform/window/window.h ..................... 183102
+ *   21.70  engine/platform/window/window_android.c ............. 183432
+ *   21.71  engine/platform/window/window_apple.m ............... 184391
+ *   21.72  engine/platform/window/window_linux.c ............... 185670
+ *   21.73  engine/platform/window/window_web.c ................. 187974
+ *   21.74  engine/platform/window/window_win32.c ............... 188840
+ *   21.75  engine/project.manifest ............................. 189916
+ *   21.76  engine/src/audio/assets.k ........................... 189978
+ *   21.77  engine/src/audio/audio.k ............................ 190047
+ *   21.78  engine/src/audio/chimes/chimes.k .................... 190755
+ *   21.79  engine/src/audio/chimes/chimes_test.k ............... 190811
+ *   21.80  engine/src/audio/chimes/synth.k ..................... 190903
+ *   21.81  engine/src/audio/device.k ........................... 191076
+ *   21.82  engine/src/audio/empty.k ............................ 191262
+ *   21.83  engine/src/audio/live.k ............................. 191270
+ *   21.84  engine/src/audio/microphone/microphone.k ............ 191434
+ *   21.85  engine/src/audio/microphone/microphone_test.k ....... 191535
+ *   21.86  engine/src/audio/microphone/native.c ................ 191581
+ *   21.87  engine/src/audio/microphone/native.h ................ 191665
+ *   21.88  engine/src/audio/midi/clock.k ....................... 191674
+ *   21.89  engine/src/audio/midi/file.k ........................ 191723
+ *   21.90  engine/src/audio/midi/file_test.k ................... 191965
+ *   21.91  engine/src/audio/midi/pitch.k ....................... 192173
+ *   21.92  engine/src/audio/midi/timeline.k .................... 192252
+ *   21.93  engine/src/audio/music.k ............................ 192460
+ *   21.94  engine/src/audio/music/music.k ...................... 192787
+ *   21.95  engine/src/audio/musicfile/android.inc .............. 192843
+ *   21.96  engine/src/audio/musicfile/internal.h ............... 192990
+ *   21.97  engine/src/audio/musicfile/linux.inc ................ 193029
+ *   21.98  engine/src/audio/musicfile/musicfile.k .............. 193402
+ *   21.99  engine/src/audio/musicfile/musicfile_test.k ......... 193610
+ *   21.100  engine/src/audio/musicfile/native.c ................ 193795
+ *   21.101  engine/src/audio/musicfile/native.h ................ 193881
+ *   21.102  engine/src/audio/pcm/decode.c ...................... 193898
+ *   21.103  engine/src/audio/pcm/decode.h ...................... 194000
+ *   21.104  engine/src/audio/pcm/decode.k ...................... 194015
+ *   21.105  engine/src/audio/quickcapture/dev/AudioQuickTest.java ... 194226
+ *   21.106  engine/src/audio/quickcapture/native.c ............. 194437
+ *   21.107  engine/src/audio/quickcapture/native.h ............. 194589
+ *   21.108  engine/src/audio/quickcapture/quickcapture.k ....... 194605
+ *   21.109  engine/src/audio/quickcapture/quickcapture_test.k ... 194774
+ *   21.110  engine/src/audio/sound/sound.k ..................... 194840
+ *   21.111  engine/src/audio/webaudio/empty.k .................. 194901
+ *   21.112  engine/src/audio/webaudio/native.c ................. 194917
+ *   21.113  engine/src/audio/webaudio/native.h ................. 195326
+ *   21.114  engine/src/audio/webaudio/webaudio.k ............... 195359
+ *   21.115  engine/src/backends/stream/context_android.h ....... 195738
+ *   21.116  engine/src/backends/stream/context_web.h ........... 195926
+ *   21.117  engine/src/backends/stream/context_windows.h ....... 196073
+ *   21.118  engine/src/backends/stream/effects.k ............... 196307
+ *   21.119  engine/src/backends/stream/native.c ................ 196345
+ *   21.120  engine/src/backends/stream/native.h ................ 196508
+ *   21.121  engine/src/backends/stream/native_auto.c ........... 196524
+ *   21.122  engine/src/backends/stream/native_auto.h ........... 196636
+ *   21.123  engine/src/backends/stream/native_gl_fallback.c .... 196652
+ *   21.124  engine/src/backends/stream/native_gl_fallback.h .... 196657
+ *   21.125  engine/src/backends/stream/native_legacy.c ......... 196676
+ *   21.126  engine/src/backends/stream/native_legacy.h ......... 196680
+ *   21.127  engine/src/backends/stream/native_portable.c ....... 196696
+ *   21.128  engine/src/backends/stream/native_portable.h ....... 196769
+ *   21.129  engine/src/backends/stream/native_vulkan.c ......... 196786
+ *   21.130  engine/src/backends/stream/native_vulkan.h ......... 196841
+ *   21.131  engine/src/backends/stream/native_webgpu.c ......... 196857
+ *   21.132  engine/src/backends/stream/native_webgpu.h ......... 196932
+ *   21.133  engine/src/backends/stream/native_windows.c ........ 196949
+ *   21.134  engine/src/backends/stream/native_windows.h ........ 197080
+ *   21.135  engine/src/backends/stream/passes.k ................ 197097
+ *   21.136  engine/src/backends/stream/samplers.k .............. 197183
+ *   21.137  engine/src/backends/stream/shaders.k ............... 197200
+ *   21.138  engine/src/backends/stream/resume_test.k ........... 197282
+ *   21.139  engine/src/backends/stream/stream.k ................ 197330
+ *   21.140  engine/src/backends/stream/targets.k ............... 198034
+ *   21.141  engine/src/backends/stream/window_depth_config.h ... 198127
+ *   21.142  engine/src/core/config/config.k .................... 198173
+ *   21.143  engine/src/core/console/console.k .................. 198278
+ *   21.144  engine/src/core/console/native.c ................... 198576
+ *   21.145  engine/src/core/console/native.h ................... 198924
+ *   21.146  engine/src/core/crash/crash.k ...................... 198951
+ *   21.147  engine/src/core/crash/native.c ..................... 199007
+ *   21.148  engine/src/core/crash/native.h ..................... 199234
+ *   21.149  engine/src/core/desktop/desktop.k .................. 199245
+ *   21.150  engine/src/core/desktop/desktop_test.k ............. 199723
+ *   21.151  engine/src/core/desktop/native.c ................... 199789
+ *   21.152  engine/src/core/desktop/native.h ................... 200530
+ *   21.153  engine/src/core/device/device.k .................... 200597
+ *   21.154  engine/src/core/device/empty.k ..................... 200832
+ *   21.155  engine/src/core/device/motion.k .................... 200839
+ *   21.156  engine/src/core/device/native.c .................... 200893
+ *   21.157  engine/src/core/device/native.h .................... 201214
+ *   21.158  engine/src/core/device/native.m .................... 201234
+ *   21.159  engine/src/core/device/web.c ....................... 201283
+ *   21.160  engine/src/core/externalurl/externalurl.k .......... 201334
+ *   21.161  engine/src/core/externalurl/native.c ............... 201388
+ *   21.162  engine/src/core/externalurl/native.h ............... 201467
+ *   21.163  engine/src/core/fuzzy/fuzzy.k ...................... 201474
+ *   21.164  engine/src/core/fuzzy/fuzzy_test.k ................. 201590
+ *   21.165  engine/src/core/hotreload/hotreload.k .............. 201600
+ *   21.166  engine/src/core/hotreload/native.c ................. 201716
+ *   21.167  engine/src/core/hotreload/native.h ................. 202434
+ *   21.168  engine/src/core/lifecycle/empty.k .................. 202476
+ *   21.169  engine/src/core/lifecycle/lifecycle.k .............. 202483
+ *   21.170  engine/src/core/loader/empty.k ..................... 202562
+ *   21.171  engine/src/core/loader/loader.k .................... 202569
+ *   21.172  engine/src/core/pay/empty.k ........................ 203510
+ *   21.173  engine/src/core/pay/native.c ....................... 203521
+ *   21.174  engine/src/core/pay/native.h ....................... 203574
+ *   21.175  engine/src/core/pay/native.m ....................... 203582
+ *   21.176  engine/src/core/pay/pay.k .......................... 203655
+ *   21.177  engine/src/core/pay/provider.k ..................... 204172
+ *   21.178  engine/src/core/pay/web.c .......................... 204271
+ *   21.179  engine/src/core/profile/overlay.k .................. 204300
+ *   21.180  engine/src/core/profile/profile.k .................. 204547
+ *   21.181  engine/src/core/project/project.k .................. 204918
+ *   21.182  engine/src/core/scriptcompile/scriptcompile.k ...... 205013
+ *   21.183  engine/src/core/services/empty.k ................... 205207
+ *   21.184  engine/src/core/services/services.k ................ 205214
+ *   21.185  engine/src/core/system/screen_edges.k .............. 205437
+ *   21.186  engine/src/core/system/screen_edges_test.k ......... 205538
+ *   21.187  engine/src/core/system/scripts.k ................... 205563
+ *   21.188  engine/src/core/system/symbols.k ................... 205616
+ *   21.189  engine/src/core/system/symbols_test.k .............. 205722
+ *   21.190  engine/src/core/system/system.k .................... 205739
+ *   21.191  engine/src/core/system/window.k .................... 207110
+ *   21.192  engine/src/core/timer/empty.k ...................... 207288
+ *   21.193  engine/src/core/timer/pacer.k ...................... 207295
+ *   21.194  engine/src/core/timer/timer.k ...................... 207394
+ *   21.195  engine/src/core/timer/wakeup.k ..................... 207475
+ *   21.196  engine/src/formats/aseprite/aseprite.k ............. 207514
+ *   21.197  engine/src/formats/assetjson/json.k ................ 207829
+ *   21.198  engine/src/formats/compoundfile/read.k ............. 207933
+ *   21.199  engine/src/formats/connectionfile/connectionfile.k ... 208123
+ *   21.200  engine/src/formats/connectionfile/interop_test.k ... 208302
+ *   21.201  engine/src/formats/connectionfile/native.c ......... 208336
+ *   21.202  engine/src/formats/connectionfile/native.h ......... 208363
+ *   21.203  engine/src/formats/connectionfile/vendor/monocypher-ed25519.c ... 208372
+ *   21.204  engine/src/formats/connectionfile/vendor/monocypher-ed25519.h ... 208874
+ *   21.205  engine/src/formats/connectionfile/vendor/monocypher.c ... 209016
+ *   21.206  engine/src/formats/connectionfile/vendor/monocypher.h ... 211974
+ *   21.207  engine/src/formats/meshfmt/attributes_test.k ....... 212297
+ *   21.208  engine/src/formats/meshfmt/binary.k ................ 212354
+ *   21.209  engine/src/formats/meshfmt/bind_test.k ............. 212395
+ *   21.210  engine/src/formats/meshfmt/dxf3d.k ................. 212493
+ *   21.211  engine/src/formats/meshfmt/glb.k ................... 212776
+ *   21.212  engine/src/formats/meshfmt/glb_morph.k ............. 213097
+ *   21.213  engine/src/formats/meshfmt/glb_morph_test.k ........ 213185
+ *   21.214  engine/src/formats/meshfmt/glb_motion.k ............ 213294
+ *   21.215  engine/src/formats/meshfmt/glb_skin.k .............. 213456
+ *   21.216  engine/src/formats/meshfmt/glb_skin_test.k ......... 213711
+ *   21.217  engine/src/formats/meshfmt/gltf.k .................. 213779
+ *   21.218  engine/src/formats/meshfmt/model.k ................. 214481
+ *   21.219  engine/src/formats/meshfmt/obj.k ................... 214616
+ *   21.220  engine/src/formats/meshfmt/ply.k ................... 214793
+ *   21.221  engine/src/formats/meshfmt/skin.k .................. 215267
+ *   21.222  engine/src/formats/meshfmt/stl.k ................... 215446
+ *   21.223  engine/src/formats/meshfmt/three_mf.k .............. 215551
+ *   21.224  engine/src/formats/png/png.k ....................... 215815
+ *   21.225  engine/src/formats/png/png_test.k .................. 215867
+ *   21.226  engine/src/formats/spine/animation.k ............... 215897
+ *   21.227  engine/src/formats/spine/atlas.k ................... 216320
+ *   21.228  engine/src/formats/spine/draw.k .................... 216439
+ *   21.229  engine/src/formats/spine/load.k .................... 216533
+ *   21.230  engine/src/formats/spine/types.k ................... 216811
+ *   21.231  engine/src/formats/syntaxtree/c.c .................. 216952
+ *   21.232  engine/src/formats/syntaxtree/c.h .................. 216957
+ *   21.233  engine/src/formats/syntaxtree/cpp.c ................ 216963
+ *   21.234  engine/src/formats/syntaxtree/cpp.h ................ 216969
+ *   21.235  engine/src/formats/syntaxtree/go.c ................. 216975
+ *   21.236  engine/src/formats/syntaxtree/go.h ................. 216980
+ *   21.237  engine/src/formats/syntaxtree/javascript.c ......... 216986
+ *   21.238  engine/src/formats/syntaxtree/javascript.h ......... 216992
+ *   21.239  engine/src/formats/syntaxtree/json.c ............... 216998
+ *   21.240  engine/src/formats/syntaxtree/json.h ............... 217003
+ *   21.241  engine/src/formats/syntaxtree/lua.c ................ 217009
+ *   21.242  engine/src/formats/syntaxtree/lua.h ................ 217015
+ *   21.243  engine/src/formats/syntaxtree/native.c ............. 217021
+ *   21.244  engine/src/formats/syntaxtree/native.h ............. 217072
+ *   21.245  engine/src/formats/syntaxtree/python.c ............. 217086
+ *   21.246  engine/src/formats/syntaxtree/python.h ............. 217092
+ *   21.247  engine/src/formats/syntaxtree/rust.c ............... 217098
+ *   21.248  engine/src/formats/syntaxtree/rust.h ............... 217104
+ *   21.249  engine/src/formats/syntaxtree/syntaxtree.k ......... 217110
+ *   21.250  engine/src/formats/syntaxtree/syntaxtree_test.k .... 217205
+ *   21.251  engine/src/formats/syntaxtree/tsx.c ................ 217223
+ *   21.252  engine/src/formats/syntaxtree/tsx.h ................ 217229
+ *   21.253  engine/src/formats/syntaxtree/typescript.c ......... 217235
+ *   21.254  engine/src/formats/syntaxtree/typescript.h ......... 217241
+ *   21.255  engine/src/formats/tiled/draw.k .................... 217247
+ *   21.256  engine/src/formats/tiled/empty.k ................... 217540
+ *   21.257  engine/src/formats/tiled/load.k .................... 217547
+ *   21.258  engine/src/formats/tiled/model.k ................... 217931
+ *   21.259  engine/src/formats/tiled/picture.k ................. 218061
+ *   21.260  engine/src/formats/tiled/query.k ................... 218189
+ *   21.261  engine/src/formats/tiled/source.k .................. 218468
+ *   21.262  engine/src/graphics/animate/sequence.k ............. 218557
+ *   21.263  engine/src/graphics/animate/tween.k ................ 218739
+ *   21.264  engine/src/graphics/app3d/extension.k .............. 218922
+ *   21.265  engine/src/graphics/app3d/run_script.k ............. 218951
+ *   21.266  engine/src/graphics/atlas/atlas.k .................. 219033
+ *   21.267  engine/src/graphics/camera/camera.k ................ 219193
+ *   21.268  engine/src/graphics/camera/postprocess.k ........... 219354
+ *   21.269  engine/src/graphics/canvas/canvas.k ................ 219408
+ *   21.270  engine/src/graphics/compute/compute.k .............. 219455
+ *   21.271  engine/src/graphics/effects/effects.k .............. 220132
+ *   21.272  engine/src/graphics/effects/empty.k ................ 220223
+ *   21.273  engine/src/graphics/effects/shaders.k .............. 220230
+ *   21.274  engine/src/graphics/effects/targets_test.k ......... 221047
+ *   21.275  engine/src/graphics/effects/world.k ................ 221066
+ *   21.276  engine/src/graphics/framebudget/adaptive.k ......... 221292
+ *   21.277  engine/src/graphics/framebudget/adaptive_test.k .... 221518
+ *   21.278  engine/src/graphics/glass/compact.k ................ 221620
+ *   21.279  engine/src/graphics/glass/glass.k .................. 221651
+ *   21.280  engine/src/graphics/image/image.k .................. 221788
+ *   21.281  engine/src/graphics/image/native.c ................. 221880
+ *   21.282  engine/src/graphics/image/native.h ................. 221967
+ *   21.283  engine/src/graphics/image/stb_alloc.h .............. 221976
+ *   21.284  engine/src/graphics/iso/iso.k ...................... 221992
+ *   21.285  engine/src/graphics/level/editor.k ................. 222067
+ *   21.286  engine/src/graphics/level/empty.k .................. 222336
+ *   21.287  engine/src/graphics/level/gui.k .................... 222343
+ *   21.288  engine/src/graphics/level/level.k .................. 222536
+ *   21.289  engine/src/graphics/light/empty.k .................. 222912
+ *   21.290  engine/src/graphics/light/light.k .................. 222919
+ *   21.291  engine/src/graphics/lightbake/bake.k ............... 223066
+ *   21.292  engine/src/graphics/lightbake/bake_test.k .......... 223385
+ *   21.293  engine/src/graphics/lightbake/bounds.k ............. 223449
+ *   21.294  engine/src/graphics/lightfield/field.k ............. 223520
+ *   21.295  engine/src/graphics/meshreduce/levels.k ............ 223713
+ *   21.296  engine/src/graphics/meshreduce/reduce.k ............ 223796
+ *   21.297  engine/src/graphics/meshreduce/reduce_test.k ....... 224221
+ *   21.298  engine/src/graphics/meshwork/ambient.k ............. 224424
+ *   21.299  engine/src/graphics/meshwork/detail_test.k ......... 224588
+ *   21.300  engine/src/graphics/meshwork/diagonal.k ............ 224632
+ *   21.301  engine/src/graphics/meshwork/diagonal_test.k ....... 224728
+ *   21.302  engine/src/graphics/meshwork/meshwork_test.k ....... 224800
+ *   21.303  engine/src/graphics/meshwork/relax.k ............... 224900
+ *   21.304  engine/src/graphics/meshwork/solid.k ............... 225056
+ *   21.305  engine/src/graphics/model/aperture.k ............... 225315
+ *   21.306  engine/src/graphics/model/aperture_test.k .......... 225378
+ *   21.307  engine/src/graphics/model/aspects.k ................ 225461
+ *   21.308  engine/src/graphics/model/aspects_test.k ........... 225638
+ *   21.309  engine/src/graphics/model/assembly.k ............... 225715
+ *   21.310  engine/src/graphics/model/assembly_test.k .......... 225911
+ *   21.311  engine/src/graphics/model/assets.k ................. 225939
+ *   21.312  engine/src/graphics/model/atmosphere.k ............. 226095
+ *   21.313  engine/src/graphics/model/automatic.k .............. 226225
+ *   21.314  engine/src/graphics/model/automatic_test.k ......... 226296
+ *   21.315  engine/src/graphics/model/batch.k .................. 226319
+ *   21.316  engine/src/graphics/model/batch_test.k ............. 226525
+ *   21.317  engine/src/graphics/model/billboards.k ............. 226623
+ *   21.318  engine/src/graphics/model/billboards_test.k ........ 226715
+ *   21.319  engine/src/graphics/model/coverage.k ............... 226835
+ *   21.320  engine/src/graphics/model/detail_test.k ............ 227061
+ *   21.321  engine/src/graphics/model/empty.k .................. 227200
+ *   21.322  engine/src/graphics/model/faces.k .................. 227220
+ *   21.323  engine/src/graphics/model/faces_test.k ............. 227404
+ *   21.324  engine/src/graphics/model/light_focus.k ............ 227587
+ *   21.325  engine/src/graphics/model/light_focus_test.k ....... 227663
+ *   21.326  engine/src/graphics/model/lod.k .................... 227708
+ *   21.327  engine/src/graphics/model/lod_test.k ............... 227839
+ *   21.328  engine/src/graphics/model/magnifier.k .............. 227902
+ *   21.329  engine/src/graphics/model/magnifier_inspect.k ...... 228084
+ *   21.330  engine/src/graphics/model/math.k ................... 228105
+ *   21.331  engine/src/graphics/model/mesh.k ................... 228275
+ *   21.332  engine/src/graphics/model/baked.k .................. 228975
+ *   21.333  engine/src/graphics/model/baked_test.k ............. 229227
+ *   21.334  engine/src/graphics/model/meshlets.k ............... 229363
+ *   21.335  engine/src/graphics/model/meshlets_test.k .......... 229562
+ *   21.336  engine/src/graphics/model/miter.k .................. 229677
+ *   21.337  engine/src/graphics/model/miter_test.k ............. 229728
+ *   21.338  engine/src/graphics/model/prewarm_test.k ........... 229802
+ *   21.339  engine/src/graphics/model/model.k .................. 229847
+ *   21.340  engine/src/graphics/model/occlusion.k .............. 231641
+ *   21.341  engine/src/graphics/model/order.k .................. 231781
+ *   21.342  engine/src/graphics/model/primitives.k ............. 231896
+ *   21.343  engine/src/graphics/model/projection_test.k ........ 232066
+ *   21.344  engine/src/graphics/model/recess.k ................. 232125
+ *   21.345  engine/src/graphics/model/recess_test.k ............ 232173
+ *   21.346  engine/src/graphics/model/reduction.k .............. 232206
+ *   21.347  engine/src/graphics/model/reduction_test.k ......... 232538
+ *   21.348  engine/src/graphics/model/reflection.k ............. 232692
+ *   21.349  engine/src/graphics/model/render_scale_test.k ...... 233006
+ *   21.350  engine/src/graphics/model/rig.k .................... 233223
+ *   21.351  engine/src/graphics/model/rig_test.k ............... 233283
+ *   21.352  engine/src/graphics/model/scene.k .................. 233433
+ *   21.353  engine/src/graphics/model/surfaces.k ............... 233673
+ *   21.354  engine/src/graphics/model/surfaces_test.k .......... 234129
+ *   21.355  engine/src/graphics/model/shaders.k ................ 234299
+ *   21.356  engine/src/graphics/model/shadow.k ................. 234469
+ *   21.357  engine/src/graphics/model/shadow_lod_test.k ........ 234674
+ *   21.358  engine/src/graphics/model/shadow_math_test.k ....... 234761
+ *   21.359  engine/src/graphics/model/strands.k ................ 234980
+ *   21.360  engine/src/graphics/model/surface_grid.k ........... 235149
+ *   21.361  engine/src/graphics/model/terrain_chart_test.k ..... 235159
+ *   21.362  engine/src/graphics/model/traffic.k ................ 235247
+ *   21.363  engine/src/graphics/model/traffic_test.k ........... 235574
+ *   21.364  engine/src/graphics/model/water_test.k ............. 235885
+ *   21.365  engine/src/graphics/particle/empty.k ............... 235965
+ *   21.366  engine/src/graphics/particle/particle.k ............ 235972
+ *   21.367  engine/src/graphics/pixels/empty.k ................. 236292
+ *   21.368  engine/src/graphics/pixels/image.k ................. 236304
+ *   21.369  engine/src/graphics/pixels/noise.k ................. 236457
+ *   21.370  engine/src/graphics/pixels/texture.k ............... 236598
+ *   21.371  engine/src/graphics/scene/context.k ................ 236669
+ *   21.372  engine/src/graphics/scene/empty.k .................. 236864
+ *   21.373  engine/src/graphics/scene/scene_script.k ........... 236871
+ *   21.374  engine/src/graphics/scenery/scenery.k .............. 237387
+ *   21.375  engine/src/graphics/shader/shader.k ................ 237513
+ *   21.376  engine/src/graphics/shape/antialias.k .............. 237601
+ *   21.377  engine/src/graphics/shape/backdrop.k ............... 237745
+ *   21.378  engine/src/graphics/shape/curves.k ................. 237800
+ *   21.379  engine/src/graphics/shape/effects.k ................ 237850
+ *   21.380  engine/src/graphics/shape/ellipse_arc.k ............ 237911
+ *   21.381  engine/src/graphics/shape/filter.k ................. 237967
+ *   21.382  engine/src/graphics/shape/image_colors_test.k ...... 237980
+ *   21.383  engine/src/graphics/shape/magnify.k ................ 238012
+ *   21.384  engine/src/graphics/shape/mesh.k ................... 238096
+ *   21.385  engine/src/graphics/shape/nine_slice.k ............. 238276
+ *   21.386  engine/src/graphics/shape/path.k ................... 238426
+ *   21.387  engine/src/graphics/shape/pixel.k .................. 239154
+ *   21.388  engine/src/graphics/shape/primitives.k ............. 239175
+ *   21.389  engine/src/graphics/shape/ring_aa_test.k ........... 239575
+ *   21.390  engine/src/graphics/shape/round_stroke.k ........... 239615
+ *   21.391  engine/src/graphics/shape/round_stroke_test.k ...... 239791
+ *   21.392  engine/src/graphics/shape/rounded.k ................ 239869
+ *   21.393  engine/src/graphics/shape/shape.k .................. 240193
+ *   21.394  engine/src/graphics/shape/snapshot.k ............... 240703
+ *   21.395  engine/src/graphics/shape/targets.k ................ 240819
+ *   21.396  engine/src/graphics/sprite/animation.k ............. 240908
+ *   21.397  engine/src/graphics/sprite/effects.k ............... 241152
+ *   21.398  engine/src/graphics/sprite/empty.k ................. 241176
+ *   21.399  engine/src/graphics/sprite/images.k ................ 241187
+ *   21.400  engine/src/graphics/sprite/sprite.k ................ 241404
+ *   21.401  engine/src/graphics/sprite/text.k .................. 241961
+ *   21.402  engine/src/graphics/sprite/view.k .................. 242128
+ *   21.403  engine/src/graphics/texmip/texmip.k ................ 242164
+ *   21.404  engine/src/graphics/texmip/texmip_test.k ........... 242286
+ *   21.405  engine/src/graphics/texmodel/texmodel.k ............ 242343
+ *   21.406  engine/src/graphics/texstream/policy.k ............. 242369
+ *   21.407  engine/src/graphics/texstream/service.k ............ 242536
+ *   21.408  engine/src/graphics/texstream/texstream.k .......... 242912
+ *   21.409  engine/src/graphics/viewport/viewport.k ............ 243272
+ *   21.410  engine/src/input/action/action.k ................... 243340
+ *   21.411  engine/src/input/empty.k ........................... 243714
+ *   21.412  engine/src/input/frame.k ........................... 243729
+ *   21.413  engine/src/input/gamepad.k ......................... 243806
+ *   21.414  engine/src/input/gamepad/gamepad.k ................. 243879
+ *   21.415  engine/src/input/gamepad/native.c .................. 244218
+ *   21.416  engine/src/input/gamepad/native.h .................. 244718
+ *   21.417  engine/src/input/gamepad/native.m .................. 244737
+ *   21.418  engine/src/input/gestures.k ........................ 244785
+ *   21.419  engine/src/input/gestures_test.k ................... 244891
+ *   21.420  engine/src/input/input.k ........................... 245001
+ *   21.421  engine/src/input/keys.k ............................ 245450
+ *   21.422  engine/src/input/ordered_test.k .................... 245635
+ *   21.423  engine/src/input/resume.k .......................... 245676
+ *   21.424  engine/src/input/stylus_test.k ..................... 245729
+ *   21.425  engine/src/input/textinput/edit_test.k ............. 245769
+ *   21.426  engine/src/input/textinput/empty.k ................. 245827
+ *   21.427  engine/src/input/textinput/native.c ................ 245836
+ *   21.428  engine/src/input/textinput/native.h ................ 246156
+ *   21.429  engine/src/input/textinput/privacy_test.k .......... 246180
+ *   21.430  engine/src/input/textinput/textinput.k ............. 246214
+ *   21.431  engine/src/internal/gfx/d3d11.c .................... 246452
+ *   21.432  engine/src/internal/gfx/d3d11_diagnostics.h ........ 247220
+ *   21.433  engine/src/internal/gfx/d3d11_dispatch.c ........... 247301
+ *   21.434  engine/src/internal/gfx/d3d11_shader.h ............. 247306
+ *   21.435  engine/src/internal/gfx/d3d12.c .................... 247469
+ *   21.436  engine/src/internal/gfx/d3d12_dispatch.c ........... 248673
+ *   21.437  engine/src/internal/gfx/dispatch.c ................. 248678
+ *   21.438  engine/src/internal/gfx/dispatch_api.h ............. 248984
+ *   21.439  engine/src/internal/gfx/dispatch_d3d11.h ........... 249120
+ *   21.440  engine/src/internal/gfx/dispatch_d3d11_cpu.h ....... 249154
+ *   21.441  engine/src/internal/gfx/dispatch_d3d12.h ........... 249180
+ *   21.442  engine/src/internal/gfx/dispatch_d3d12_cpu.h ....... 249214
+ *   21.443  engine/src/internal/gfx/dispatch_gl.h .............. 249240
+ *   21.444  engine/src/internal/gfx/dispatch_gl2.h ............. 249267
+ *   21.445  engine/src/internal/gfx/dispatch_gl2_cpu.h ......... 249294
+ *   21.446  engine/src/internal/gfx/dispatch_gl_only.c ......... 249320
+ *   21.447  engine/src/internal/gfx/dispatch_gles_only.c ....... 249324
+ *   21.448  engine/src/internal/gfx/dispatch_vk.h .............. 249329
+ *   21.449  engine/src/internal/gfx/dispatch_windows.c ......... 249356
+ *   21.450  engine/src/internal/gfx/egl_storage.h .............. 249360
+ *   21.451  engine/src/internal/gfx/empty.k .................... 249544
+ *   21.452  engine/src/internal/gfx/gfx.k ...................... 249556
+ *   21.453  engine/src/internal/gfx/gl.c ....................... 250406
+ *   21.454  engine/src/internal/gfx/gl2.c ...................... 250411
+ *   21.455  engine/src/internal/gfx/gl2_dispatch.c ............. 250415
+ *   21.456  engine/src/internal/gfx/gl_dispatch.c .............. 250420
+ *   21.457  engine/src/internal/gfx/gles.c ..................... 250424
+ *   21.458  engine/src/internal/gfx/gles2.c .................... 250429
+ *   21.459  engine/src/internal/gfx/gles2_dispatch.c ........... 250433
+ *   21.460  engine/src/internal/gfx/gles_dispatch.c ............ 250438
+ *   21.461  engine/src/internal/gfx/gpu_time.h ................. 250442
+ *   21.462  engine/src/internal/gfx/implementation.h ........... 250462
+ *   21.463  engine/src/internal/gfx/legacy_gl.h ................ 252351
+ *   21.464  engine/src/internal/gfx/metal.m .................... 253321
+ *   21.465  engine/src/internal/gfx/native.h ................... 254048
+ *   21.466  engine/src/internal/gfx/native_surface.h ........... 254226
+ *   21.467  engine/src/internal/gfx/native_surface_api.h ....... 254238
+ *   21.468  engine/src/internal/gfx/noop.c ..................... 254303
+ *   21.469  engine/src/internal/gfx/portable_api.h ............. 254308
+ *   21.470  engine/src/internal/gfx/portable_cpu.h ............. 254590
+ *   21.471  engine/src/internal/gfx/portable_state.h ........... 254653
+ *   21.472  engine/src/internal/gfx/program_cache.h ............ 254699
+ *   21.473  engine/src/internal/gfx/selection.h ................ 254883
+ *   21.474  engine/src/internal/gfx/storage.h .................. 254907
+ *   21.475  engine/src/internal/gfx/texture_upload.h ........... 254915
+ *   21.476  engine/src/internal/gfx/vulkan.c ................... 254997
+ *   21.477  engine/src/internal/gfx/vulkan_dispatch.c .......... 257240
+ *   21.478  engine/src/internal/gfx/vulkan_loader.h ............ 257245
+ *   21.479  engine/src/internal/gfx/vulkan_meshlets.h .......... 257397
+ *   21.480  engine/src/internal/gfx/vulkan_surface.h ........... 257569
+ *   21.481  engine/src/internal/gfx/webgpu.c ................... 257583
+ *   21.482  engine/src/internal/gfx/webgpu.h ................... 257876
+ *   21.483  engine/src/internal/gfx/webgpu_js.h ................ 257892
+ *   21.484  engine/src/internal/gfx/windows_gl.h ............... 258276
+ *   21.485  engine/src/internal/platform/bootstrap.c ........... 258485
+ *   21.486  engine/src/internal/platform/bootstrap.h ........... 259461
+ *   21.487  engine/src/internal/platform/documents.k ........... 259519
+ *   21.488  engine/src/internal/platform/documents_test.k ...... 259578
+ *   21.489  engine/src/internal/platform/libpack.c ............. 259593
+ *   21.490  engine/src/internal/platform/libpack.h ............. 259778
+ *   21.491  engine/src/internal/platform/platform.k ............ 259787
+ *   21.492  engine/src/internal/render/compact.k ............... 260218
+ *   21.493  engine/src/internal/render/effects.k ............... 260415
+ *   21.494  engine/src/internal/render/render.k ................ 260461
+ *   21.495  engine/src/internal/render/targets.k ............... 260965
+ *   21.496  engine/src/network/arena/arena.k ................... 261046
+ *   21.497  engine/src/network/arena/chat.k .................... 261217
+ *   21.498  engine/src/network/arena/collection.k .............. 261261
+ *   21.499  engine/src/network/arena/control_test.k ............ 261311
+ *   21.500  engine/src/network/arena/party.k ................... 261342
+ *   21.501  engine/src/network/arena/party_test.k .............. 261420
+ *   21.502  engine/src/network/connectionfeed/connectionfeed.k ... 261441
+ *   21.503  engine/src/network/connectionfeed/source.k ......... 261545
+ *   21.504  engine/src/network/envelope/envelope.k ............. 261551
+ *   21.505  engine/src/network/envelope/envelope_test.k ........ 261608
+ *   21.506  engine/src/network/lan/lan.k ....................... 261656
+ *   21.507  engine/src/network/lan/native.c .................... 261673
+ *   21.508  engine/src/network/lan/native.h .................... 261707
+ *   21.509  engine/src/network/matchhost/chat.k ................ 261713
+ *   21.510  engine/src/network/matchhost/collection.k .......... 261749
+ *   21.511  engine/src/network/matchhost/host.k ................ 261872
+ *   21.512  engine/src/network/matchhost/host_test.k ........... 262298
+ *   21.513  engine/src/network/matchhost/party.k ............... 262498
+ *   21.514  engine/src/network/matchhost/profiles.k ............ 262759
+ *   21.515  engine/src/network/matchhost/queue.k ............... 262945
+ *   21.516  engine/src/network/matchlink/link.k ................ 263099
+ *   21.517  engine/src/network/matchlink/link_test.k ........... 263541
+ *   21.518  engine/src/network/matchlink/party.k ............... 263632
+ *   21.519  engine/src/network/tls/apple.c ..................... 263685
+ *   21.520  engine/src/network/tls/apple.h ..................... 263933
+ *   21.521  engine/src/network/tls/kontur_mbedtls_config.h ..... 263940
+ *   21.522  engine/src/network/tls/mbedtls.c ................... 263950
+ *   21.523  engine/src/network/tls/provider.h .................. 264212
+ *   21.524  engine/src/network/transfer/empty.k ................ 264236
+ *   21.525  engine/src/network/transfer/native.c ............... 264248
+ *   21.526  engine/src/network/transfer/native.h ............... 265004
+ *   21.527  engine/src/network/transfer/transfer.k ............. 265024
+ *   21.528  engine/src/physics/collide/collide.k ............... 265240
+ *   21.529  engine/src/physics/collide/sprites.k ............... 265457
+ *   21.530  engine/src/physics/path/path.k ..................... 265587
+ *   21.531  engine/src/physics/path/path_test.k ................ 265731
+ *   21.532  engine/src/storage/assets/assets.k ................. 265748
+ *   21.533  engine/src/storage/assets/assets_test.k ............ 265810
+ *   21.534  engine/src/storage/assets/catalog.k ................ 266063
+ *   21.535  engine/src/storage/assets/native.c ................. 266247
+ *   21.536  engine/src/storage/assets/native.h ................. 266583
+ *   21.537  engine/src/storage/documents/android.c ............. 266592
+ *   21.538  engine/src/storage/documents/android.h ............. 266674
+ *   21.539  engine/src/storage/documents/documents.k ........... 266683
+ *   21.540  engine/src/storage/documents/local.c ............... 266905
+ *   21.541  engine/src/storage/documents/local.h ............... 266949
+ *   21.542  engine/src/storage/documents/local.k ............... 266968
+ *   21.543  engine/src/storage/native.c ........................ 267018
+ *   21.544  engine/src/storage/native.h ........................ 267796
+ *   21.545  engine/src/storage/sqliteread/android.inc .......... 267811
+ *   21.546  engine/src/storage/sqliteread/reader.c ............. 267988
+ *   21.547  engine/src/storage/sqliteread/reader.h ............. 268112
+ *   21.548  engine/src/storage/sqliteread/reader.k ............. 268126
+ *   21.549  engine/src/storage/sqliteread/reader_test.k ........ 268225
+ *   21.550  engine/src/storage/storage.k ....................... 268302
+ *   21.551  engine/src/ui/desktopui/desktopui.k ................ 268455
+ *   21.552  engine/src/ui/font/diagnostic.k .................... 268613
+ *   21.553  engine/src/ui/font/flow.k .......................... 268714
+ *   21.554  engine/src/ui/font/font.k .......................... 268890
+ *   21.555  engine/src/ui/font/font_test.k ..................... 269935
+ *   21.556  engine/src/ui/font/native.c ........................ 270175
+ *   21.557  engine/src/ui/font/native.h ........................ 270804
+ *   21.558  engine/src/ui/font/vector.k ........................ 270845
+ *   21.559  engine/src/ui/font/outline_cache.k ................. 270903
+ *   21.560  engine/src/ui/font/symbol_test.k ................... 270991
+ *   21.561  engine/src/ui/gamehud/gamehud.k .................... 271034
+ *   21.562  engine/src/ui/gamehud/gesture_test.k ............... 271232
+ *   21.563  engine/src/ui/gui/choice.k ......................... 271262
+ *   21.564  engine/src/ui/gui/context.k ........................ 271467
+ *   21.565  engine/src/ui/gui/empty.k .......................... 272029
+ *   21.566  engine/src/ui/gui/focus.k .......................... 272041
+ *   21.567  engine/src/ui/gui/game.k ........................... 272099
+ *   21.568  engine/src/ui/gui/input.k .......................... 272234
+ *   21.569  engine/src/ui/gui/layout.k ......................... 272536
+ *   21.570  engine/src/ui/gui/paint.k .......................... 272866
+ *   21.571  engine/src/ui/gui/text.k ........................... 273140
+ *   21.572  engine/src/ui/gui/widgets.k ........................ 273444
+ *   21.573  engine/src/ui/matchui/client.k ..................... 274056
+ *   21.574  engine/src/ui/matchui/draw.k ....................... 274433
+ *   21.575  engine/src/ui/matchui/entry.k ...................... 274649
+ *   21.576  engine/src/ui/matchui/gallery_test.k ............... 274824
+ *   21.577  engine/src/ui/matchui/layout.k ..................... 274841
+ *   21.578  engine/src/ui/matchui/layout_test.k ................ 275104
+ *   21.579  engine/src/ui/mobile/mobile.k ...................... 275240
+ *   21.580  engine/src/ui/motion/motion.k ...................... 275448
+ *   21.581  engine/src/ui/textedit/empty.k ..................... 275517
+ *   21.582  engine/src/ui/textedit/shortcuts_test.k ............ 275524
+ *   21.583  engine/src/ui/textedit/textedit.k .................. 275573
+ *   21.584  engine/src/ui/textgrid/textgrid.k .................. 275960
+ *   21.585  engine/src/ui/textgrid/textgrid_test.k ............. 276031
+ *   21.586  engine/src/ui/touchlayout/placement.k .............. 276061
+ *   21.587  engine/src/ui/touchlayout/placement_test.k ......... 276267
+ *   21.588  engine/src/ui/ui.k ................................. 276352
+ *   21.589  engine/tools/builder/android.k ..................... 276962
+ *   21.590  engine/tools/builder/android_bundle.k .............. 277513
+ *   21.591  engine/tools/builder/android_bundle_test.k ......... 277630
+ *   21.592  engine/tools/builder/android_config_test.k ......... 277746
+ *   21.593  engine/tools/builder/android_native.k .............. 277903
+ *   21.594  engine/tools/builder/android_native_test.k ......... 278051
+ *   21.595  engine/tools/builder/android_opens_test.k .......... 278223
+ *   21.596  engine/tools/builder/android_runtime.k ............. 278283
+ *   21.597  engine/tools/builder/android_signing.k ............. 278313
+ *   21.598  engine/tools/builder/android_signing_test.k ........ 278429
+ *   21.599  engine/tools/builder/app.k ......................... 278568
+ *   21.600  engine/tools/builder/apple.k ....................... 278917
+ *   21.601  engine/tools/builder/archive_io.k .................. 279022
+ *   21.602  engine/tools/builder/archives.k .................... 279261
+ *   21.603  engine/tools/builder/atlas.k ....................... 279495
+ *   21.604  engine/tools/builder/atlas/native.c ................ 280116
+ *   21.605  engine/tools/builder/atlas/native.h ................ 280210
+ *   21.606  engine/tools/builder/builder_test.k ................ 280220
+ *   21.607  engine/tools/builder/cache.k ....................... 280754
+ *   21.608  engine/tools/builder/cache_test.k .................. 280803
+ *   21.609  engine/tools/builder/embedded.k .................... 280908
+ *   21.610  engine/tools/builder/embedded_test.k ............... 281100
+ *   21.611  engine/tools/builder/game.k ........................ 281147
+ *   21.612  engine/tools/builder/host.k ........................ 281345
+ *   21.613  engine/tools/builder/host/native.c ................. 281825
+ *   21.614  engine/tools/builder/host/native.h ................. 282588
+ *   21.615  engine/tools/builder/install.k ..................... 282634
+ *   21.616  engine/tools/builder/init.k ........................ 282726
+ *   21.617  engine/tools/builder/init_test.k ................... 282802
+ *   21.618  engine/tools/builder/main.k ........................ 282865
+ *   21.619  engine/tools/builder/manifest.k .................... 283087
+ *   21.620  engine/tools/builder/options.k ..................... 283862
+ *   21.621  engine/tools/builder/package.k ..................... 284119
+ *   21.622  engine/src/internal/palette/palette.k .............. 284206
+ *   21.623  engine/tools/builder/project.k ..................... 284443
+ *   21.624  engine/tools/builder/renderers.k ................... 285295
+ *   21.625  engine/tools/builder/resource_catalog.k ............ 285401
+ *   21.626  engine/tools/builder/resources.k ................... 285601
+ *   21.627  engine/tools/builder/server.k ...................... 285945
+ *   21.628  engine/tools/builder/server/native.c ............... 286950
+ *   21.629  engine/tools/builder/server/native.h ............... 287028
+ *   21.630  engine/tools/builder/shader_host_test.k ............ 287036
+ *   21.631  engine/tools/builder/shader_tools_test.k ........... 287077
+ *   21.632  engine/tools/builder/store.k ....................... 287344
+ *   21.633  engine/tools/builder/store/SdkTool.java ............ 287723
+ *   21.634  engine/tools/builder/store_test.k .................. 289174
+ *   21.635  engine/tools/builder/tcc.k ......................... 289274
+ *   21.636  engine/tools/builder/tests/cache_limits.c .......... 289696
+ *   21.637  engine/tools/builder/tests/cache_limits.h .......... 289735
+ *   21.638  engine/tools/builder/tls.k ......................... 289740
+ *   21.639  engine/tools/builder/toml.k ........................ 289970
+ *   21.640  engine/tools/builder/tools.k ....................... 290360
+ *   21.641  engine/tools/builder/watch.k ....................... 290642
+ *   21.642  engine/tools/builder/web_application.k ............. 291065
+ *   21.643  engine/tools/builder/xz.k .......................... 291165
+ *   21.644  engine/tools/builder/xz_test.k ..................... 291226
+ *   21.645  engine/tools/project_cli.k ......................... 291329
+ *   21.646  engine/tools/shaders/prebuilt/linux-x86_64.json .... 291383
+ *   21.647  engine/tools/shaders/prebuilt/macos-arm64.json ..... 291501
+ *   21.648  engine/tools/shaders/prebuilt/macos-x86_64.json .... 291670
+ *   21.649  engine/tools/shaders/prebuilt/windows-x86_64.json ... 291839
+ *   21.650  engine/vendor/nanosvg/LICENSE.txt .................. 292040
+ *   21.651  engine/vendor/stb/src/stb_vorbis.c ................. 292060
+ *   21.652  engine/vendor/stb/stb.c ............................ 297688
+ *   21.653  engine/vendor/stb/stb_image.h ...................... 297712
+ *   21.654  engine/vendor/stb/stb_image_write.h ................ 305696
+ *   21.655  engine/vendor/stb/stb_truetype.h ................... 307422
+ *   21.656  engine/vendor/vulkan/LICENSE.md.base64 ............. 312501
+ *   21.657  engine/vendor/vulkan/LICENSES/Apache-2.0.txt.base64 ... 312509
+ *   21.658  engine/vendor/vulkan/LICENSES/MIT.txt.base64 ....... 312638
+ *   21.659  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std.h ... 312653
+ *   21.660  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std_decode.h ... 313052
+ *   21.661  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std_encode.h ... 313165
+ *   21.662  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std.h ... 313312
+ *   21.663  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std_decode.h ... 313631
+ *   21.664  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std_encode.h ... 313712
+ *   21.665  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std.h ... 313863
+ *   21.666  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std_decode.h ... 314314
+ *   21.667  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std_encode.h ... 314385
+ *   21.668  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_vp9std.h ... 314546
+ *   21.669  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_vp9std_decode.h ... 314702
+ *   21.670  engine/vendor/vulkan/include/vk_video/vulkan_video_codecs_common.h ... 314774
+ *   21.671  engine/vendor/vulkan/include/vulkan/vk_icd.h ....... 314812
+ *   21.672  engine/vendor/vulkan/include/vulkan/vk_layer.h ..... 315058
+ *   21.673  engine/vendor/vulkan/include/vulkan/vk_platform.h ... 315251
+ *   21.674  engine/vendor/vulkan/include/vulkan/vulkan.h ....... 315336
+ *   21.675  engine/vendor/vulkan/include/vulkan/vulkan_android.h ... 315446
+ *   21.676  engine/vendor/vulkan/include/vulkan/vulkan_beta.h ... 315619
+ *   21.677  engine/vendor/vulkan/include/vulkan/vulkan_core.h ... 316000
+ *   21.678  engine/vendor/vulkan/include/vulkan/vulkan_directfb.h ... 343758
+ *   21.679  engine/vendor/vulkan/include/vulkan/vulkan_fuchsia.h ... 343823
+ *   21.680  engine/vendor/vulkan/include/vulkan/vulkan_ggp.h ... 344120
+ *   21.681  engine/vendor/vulkan/include/vulkan/vulkan_ios.h ... 344191
+ *   21.682  engine/vendor/vulkan/include/vulkan/vulkan_macos.h ... 344248
+ *   21.683  engine/vendor/vulkan/include/vulkan/vulkan_metal.h ... 344305
+ *   21.684  engine/vendor/vulkan/include/vulkan/vulkan_ohos.h ... 344559
+ *   21.685  engine/vendor/vulkan/include/vulkan/vulkan_screen.h ... 344691
+ *   21.686  engine/vendor/vulkan/include/vulkan/vulkan_ubm.h ... 344815
+ *   21.687  engine/vendor/vulkan/include/vulkan/vulkan_vi.h .... 344880
+ *   21.688  engine/vendor/vulkan/include/vulkan/vulkan_wayland.h ... 344937
+ *   21.689  engine/vendor/vulkan/include/vulkan/vulkan_win32.h ... 345002
+ *   21.690  engine/vendor/vulkan/include/vulkan/vulkan_xcb.h ... 345400
+ *   21.691  engine/vendor/vulkan/include/vulkan/vulkan_xlib.h ... 345466
+ *   21.692  engine/vendor/vulkan/include/vulkan/vulkan_xlib_xrandr.h ... 345532
+ *   21.693  engine/src/formats/connectionfile/vendor/LICENCE.md.base64 ... 345586
+ *   21.694  engine/tools/builder/testdata/argv.c ............... 345691
+ *   21.695  engine/tools/builder/template/main.k ............... 345727
+ *   21.696  engine/tools/builder/testdata/game.manifest ........ 345855
+ *   21.697  engine/tools/builder/testdata/server_database/go.mod ... 345917
+ *   21.698  engine/tools/builder/testdata/server_database/main.go ... 345922
+ *   21.699  engine/tools/builder/testdata/server_database/queries.sql ... 345980
+ *   21.700  engine/tools/builder/testdata/server_database/schema.sql ... 345987
+ *   21.701  engine/tools/builder/testdata/server_database/sqlc.yaml ... 345993
  *
  * =============================================================================================================
  */
@@ -108310,11 +108310,86 @@ static K_UNUSED void k_text_float32(k_Text *t, f32 v) {
         k_text_put(t, ".0", 2);
 }
 
+#if defined(__XCC) && defined(__wasm)
+// XCC's printf converts the integral part of %f to a machine integer.
+// Expand the exact binary value instead, then round once, ties to even.
+static K_UNUSED int k_web_fixed(char *out, f64 v, int prec) {
+    if (prec < 0 || prec > 99)
+        return -1;
+    u64 bits;
+    memcpy(&bits, &v, sizeof bits);
+    int e = (int)((bits >> 52) & 2047);
+    u64 m = bits & 0xfffffffffffffULL;
+    int n = 0;
+    if (bits >> 63)
+        out[n++] = '-';
+    if (e == 2047) {
+        memcpy(out + n, m ? "nan" : "inf", 3);
+        return n + 3;
+    }
+    if (e)
+        m |= 1ULL << 52;
+    int shift = (e ? e : 1) - 1075;
+    // For negative exponents m / 2^k = (m * 5^k) / 10^k. A subnormal
+    // needs at most 1074 fractional places plus a leading zero and carry.
+    u8 digit[1076] = {0};
+    int used = 0;
+    int scale = shift < 0 ? -shift : 0;
+    while (m) {
+        digit[used++] = (u8)(m % 10);
+        m /= 10;
+    }
+    int left = shift < 0 ? -shift : shift;
+    while (used && left) {
+        // Batch powers while keeping 9 * factor + carry within u32.
+        u32 factor = 1;
+        do {
+            factor *= shift < 0 ? 5 : 2;
+            left--;
+        } while (left && factor < 10000000);
+        u32 carry = 0;
+        for (int i = 0; i < used; i++) {
+            u32 x = digit[i] * factor + carry;
+            digit[i] = (u8)(x % 10);
+            carry = x / 10;
+        }
+        while (carry) {
+            digit[used++] = (u8)(carry % 10);
+            carry /= 10;
+        }
+    }
+    int cut = scale - prec;
+    if (cut > 0 && digit[cut - 1] >= 5) {
+        bool up = digit[cut - 1] > 5 || (digit[cut] & 1);
+        for (int i = cut - 2; !up && i >= 0; i--)
+            up = digit[i] != 0;
+        if (up) {
+            int i = cut;
+            while (digit[i] == 9)
+                digit[i++] = 0;
+            digit[i]++;
+            if (i >= used)
+                used = i + 1;
+        }
+    }
+    for (int i = used > scale ? used - 1 : scale; i >= cut; i--) {
+        if (i == scale - 1)
+            out[n++] = '.';
+        out[n++] = (char)('0' + (i < 0 ? 0 : digit[i]));
+    }
+    return n;
+}
+#endif
+
 // {x:.2}: a fraction with so many digits after the point
 static K_UNUSED void k_text_float_prec(k_Text *t, f64 v, int prec) {
     // sign + 309 integer digits + decimal point + up to 99 digits + NUL
     char b[1 + 309 + 1 + 99 + 1];
+#if defined(__XCC) && defined(__wasm)
+    int n = k_web_fixed(b, v, prec);
+#else
     int n = snprintf(b, sizeof b, "%.*f", prec, v);
+#endif
     if (n < 0 || (size_t)n >= sizeof b)
         k_die("float formatting failed");
     k_text_put(t, b, (size_t)n);
@@ -135853,12 +135928,49 @@ pub fun fract(x: f32) -> f32 {
     return x - floorf(x)
 }
 
+when build.os == "web" {
+    // XCC's x - trunc(x / y) * y loses the remainder for large quotients.
+    // Subtract powers of two times |y| so every subtraction is exact.
+    fun web_mod(x, y: f64) -> f64 {
+        if y == 0 || is_inf(x) || is_nan(x) || is_nan(y) {
+            return from_bits(u64(0x7ff8000000000000))
+        }
+        rest := abs(x)
+        unit := abs(y)
+        if rest < unit {
+            return x
+        }
+        step := unit
+        for step <= rest - step {
+            step += step
+        }
+        for {
+            if rest >= step {
+                rest -= step
+            }
+            if step == unit || rest == 0 {
+                break
+            }
+            step *= 0.5
+        }
+        return x < 0 ? -rest : rest
+    }
+}
+
 pub fun mod(x: f64, y: f64) -> f64 { // floating-point remainder
-    return c_fmod(x, y)
+    when build.os == "web" {
+        return web_mod(x, y)
+    } else {
+        return c_fmod(x, y)
+    }
 }
 
 pub fun mod(x: f32, y: f32) -> f32 {
-    return fmodf(x, y)
+    when build.os == "web" {
+        return f32(web_mod(f64(x), f64(y)))
+    } else {
+        return fmodf(x, y)
+    }
 }
 
 // Numeric operations
@@ -347981,11 +348093,86 @@ static K_UNUSED void k_text_float32(k_Text *t, f32 v) {
         k_text_put(t, ".0", 2);
 }
 
+#if defined(__XCC) && defined(__wasm)
+// XCC's printf converts the integral part of %f to a machine integer.
+// Expand the exact binary value instead, then round once, ties to even.
+static K_UNUSED int k_web_fixed(char *out, f64 v, int prec) {
+    if (prec < 0 || prec > 99)
+        return -1;
+    u64 bits;
+    memcpy(&bits, &v, sizeof bits);
+    int e = (int)((bits >> 52) & 2047);
+    u64 m = bits & 0xfffffffffffffULL;
+    int n = 0;
+    if (bits >> 63)
+        out[n++] = '-';
+    if (e == 2047) {
+        memcpy(out + n, m ? "nan" : "inf", 3);
+        return n + 3;
+    }
+    if (e)
+        m |= 1ULL << 52;
+    int shift = (e ? e : 1) - 1075;
+    // For negative exponents m / 2^k = (m * 5^k) / 10^k. A subnormal
+    // needs at most 1074 fractional places plus a leading zero and carry.
+    u8 digit[1076] = {0};
+    int used = 0;
+    int scale = shift < 0 ? -shift : 0;
+    while (m) {
+        digit[used++] = (u8)(m % 10);
+        m /= 10;
+    }
+    int left = shift < 0 ? -shift : shift;
+    while (used && left) {
+        // Batch powers while keeping 9 * factor + carry within u32.
+        u32 factor = 1;
+        do {
+            factor *= shift < 0 ? 5 : 2;
+            left--;
+        } while (left && factor < 10000000);
+        u32 carry = 0;
+        for (int i = 0; i < used; i++) {
+            u32 x = digit[i] * factor + carry;
+            digit[i] = (u8)(x % 10);
+            carry = x / 10;
+        }
+        while (carry) {
+            digit[used++] = (u8)(carry % 10);
+            carry /= 10;
+        }
+    }
+    int cut = scale - prec;
+    if (cut > 0 && digit[cut - 1] >= 5) {
+        bool up = digit[cut - 1] > 5 || (digit[cut] & 1);
+        for (int i = cut - 2; !up && i >= 0; i--)
+            up = digit[i] != 0;
+        if (up) {
+            int i = cut;
+            while (digit[i] == 9)
+                digit[i++] = 0;
+            digit[i]++;
+            if (i >= used)
+                used = i + 1;
+        }
+    }
+    for (int i = used > scale ? used - 1 : scale; i >= cut; i--) {
+        if (i == scale - 1)
+            out[n++] = '.';
+        out[n++] = (char)('0' + (i < 0 ? 0 : digit[i]));
+    }
+    return n;
+}
+#endif
+
 // {x:.2}: a fraction with so many digits after the point
 static K_UNUSED void k_text_float_prec(k_Text *t, f64 v, int prec) {
     // sign + 309 integer digits + decimal point + up to 99 digits + NUL
     char b[1 + 309 + 1 + 99 + 1];
+#if defined(__XCC) && defined(__wasm)
+    int n = k_web_fixed(b, v, prec);
+#else
     int n = snprintf(b, sizeof b, "%.*f", prec, v);
+#endif
     if (n < 0 || (size_t)n >= sizeof b)
         k_die("float formatting failed");
     k_text_put(t, b, (size_t)n);
