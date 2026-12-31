@@ -623,15 +623,25 @@ fun blocks(lines: &list[string], level: int, paragraph_tags: bool, out: *string,
         }
         if code_indent(lines[at]) != 0 {
             put(*out, "<pre><code>", bounds)?
+            // Blank lines belong to the block only if more code follows.
+            pending := at
             for at < lines.len {
-                remove := code_indent(lines[at])
-                if remove != 0 {
-                    escaped(*out, lines[at][remove..], bounds)?
-                } else if strings.trim(lines[at]).len != 0 {
+                if strings.trim(lines[at]).len == 0 {
+                    at += 1
+                    continue
+                }
+                if code_indent(lines[at]) == 0 {
                     break
                 }
-                put(*out, "\n", bounds)?
+                for row in pending..at + 1 {
+                    remove := code_indent(lines[row])
+                    if remove != 0 {
+                        escaped(*out, lines[row][remove..], bounds)?
+                    }
+                    put(*out, "\n", bounds)?
+                }
                 at += 1
+                pending = at
             }
             put(*out, "</code></pre>\n", bounds)?
             continue

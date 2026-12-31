@@ -6,6 +6,8 @@
 //   x := rand.range(*r, 0, 100)
 package rand
 
+import "std:math"
+
 pub struct Rand {
     state, inc: u64
 }
@@ -33,9 +35,10 @@ pub fun range(r: *Rand, lo: int, hi: int) -> int {
     if hi <= lo {
         return lo
     }
-    n := u64(hi - lo)
+    // The full signed interval can be wider than INT_MAX.
+    n := (hi as u64) -% (lo as u64)
     v := (u64(next(*r)) << 32) | u64(next(*r))
-    return lo + int(v % n)
+    return ((lo as u64) +% (v % n)) as int
 }
 
 // Floating-point number in [0, 1).
@@ -46,7 +49,7 @@ pub fun float(r: *Rand) -> f64 {
 
 // Floating-point number between lo and hi.
 pub fun float_range(r: *Rand, lo: f64, hi: f64) -> f64 {
-    return lo + (hi - lo) * float(*r)
+    return math.lerp(lo, hi, float(*r))
 }
 
 // Return true with probability p, e.g. 0.25 for one chance in four.

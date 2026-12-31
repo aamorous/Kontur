@@ -7,7 +7,7 @@ fun cg_plain_text(tx: &string, a: int, value: &string) -> string {
     if tc_aggregate_format(t) {
         return "{cp_printer(t, kc_tc_source_package(a))}(&{tx}, {value})"
     }
-    if t == builtins.f32_id || tc_half(t) {
+    if tc_single(t) || tc_half(t) {
         return "k_text_float32(&{tx}, {cp_float_value(t, value)})"
     }
     if t == builtins.rune_id {

@@ -73,7 +73,10 @@ when build.os != "web" {
             cli_write("  {s.passed_label}   {name}\n")
         } else {
             s.failed += 1
-            cli_write("  {s.failed_label} {name}{reason}")
+            message := text_replace(reason, "\0", "\\0")
+            message = text_replace(&message, "\x1e", "")
+            message = text_replace(&message, "\x1f", "")
+            cli_write("  {s.failed_label} {name}{message}")
             if newline {
                 cli_write("\n")
             }

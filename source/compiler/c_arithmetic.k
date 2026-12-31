@@ -146,7 +146,7 @@ fun cg_int_operation(op: LexKind, type_id: int, a, b: &string, position: int) ->
 
 fun cg_float(e, type_id: int) -> string {
     real := kc_cv_expression_real(e)
-    single := type_id == builtins.f32_id
+    single := tc_single(type_id)
     half := tc_half(type_id)
     rounded := single || half ? f64(f32(real)) : real
     bits := kc_cv_float_bits(rounded)

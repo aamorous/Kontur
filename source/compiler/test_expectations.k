@@ -44,27 +44,29 @@ when build.os != "web" {
     fun suite_expectation(source: &string) -> TestExpectation {
         expect: TestExpectation
         stream := TestStream.None
-        first := 0
-        for i in 0..source.len + 1 {
-            if i < source.len && source[i] != '\n' {
-                continue
+        // Only standalone line comments can be directives. Reuse the
+        // formatter's token boundaries for block comments and quoted text.
+        doc := KfDocument{source: source.clone()}
+        lines := kf_lines(*doc)
+        for item in &lines {
+            token := doc.tokens[item.tokens[0]]
+            if item.blank != 0 {
+                stream = TestStream.None
             }
-            end := i < source.len && i > first && source[i - 1] == '\r' ? i - 1 : i
-            raw := &source[first..end]
-            first = i + 1
-            start := 0
-            for start < raw.len && (raw[start] == ' ' || raw[start] == '\t' || raw[start] == '\r') {
-                start += 1
-            }
-            if !sh_starts(raw[start..], "//") {
+            if token.kind != 'C' || !kf_prefix(source, token.first, "//") {
                 stream = TestStream.None
                 continue
             }
-            body := start + 2
+            end := token.last
+            if end < source.len && source[end - 1] == '\r' {
+                end -= 1
+            }
+            raw := &source[token.first..end]
+            body := 2
             if body < raw.len && raw[body] == ' ' {
                 body += 1
             }
-            line := sh_trim(raw[start..])
+            line := sh_trim(raw)
             if stream != TestStream.Errors && (line == "// В stderr:" || line == "// в stderr:" || line == "// stderr:") {
                 stream = TestStream.Errors
                 expect.has_err = true
@@ -154,24 +156,36 @@ when build.os != "web" {
         assert(suite_diagnostic("C:\\my src\\test.k:2:3: error: wrong type\n", "wrong type", false))
         assert(suite_diagnostic("a.k:1:5: ошибка: тип\n", "тип", false))
         assert(!suite_diagnostic("a.k:2:3: error: bool\n    x = true // string\n", "string", false))
-        assert(!suite_diagnostic("panic: bad.k:1:2: boom\n  stack\n", "bad", true))
-        assert(suite_diagnostic("panic: bad.k:1:2: boom\n", "boom", true))
-        assert(suite_diagnostic("panic: no site\n", "no site", true))
-        assert(!suite_diagnostic("debug: boom\n", "boom", true))
+        assert(suite_expectation("/*\n// error: hidden\n*/\n").errors.len == 0)
+        assert(suite_expectation("x := \"/*\"\n// error: visible\n").errors.len == 1)
+        assert(suite_expectation("// output:\n// ok\n\n// unrelated\n").output == "ok\n")
+        panic_text := "panic: first\npanic: bad.k:1:2: \x1eboom\nsecond\x1f\n  stack\n"
+        assert(suite_diagnostic(&panic_text, "boom", true))
+        assert(suite_diagnostic(&panic_text, "second", true))
+        assert(!suite_diagnostic(&panic_text, "first", true))
+        assert(!suite_diagnostic(&panic_text, "bad.k", true))
+        assert(!suite_diagnostic(&panic_text, "stack", true))
+        assert(!suite_diagnostic("panic: boom\n", "boom", true))
+        output := suite_expectation("// output:\n// actual\n")
+        assert(suite_main(&output, CliProcess{output: "actual\n\0rest\n"}).len != 0)
     }
 
-    // Only match the message. A file name, source excerpt or stack frame
-    // may contain the expected words even when the test failed differently.
+    // Test binaries frame the runtime message independently of stderr
+    // lines, so debug output and stack frames cannot satisfy a panic.
     fun suite_diagnostic(text, reason: &string, runtime: bool) -> bool {
+        if runtime {
+            first := text_find(text, "\x1e", 0)
+            if first < 0 {
+                return false
+            }
+            last := text_find(text, "\x1f", first + 1)
+            return last > first && kb_contains(text[first + 1..last], reason)
+        }
         for line in library_split(text, u8('\n')) {
             if line.len == 0 || sh_space(line[0]) {
                 continue
             }
-            if runtime && !sh_starts(&line, "panic: ") {
-                continue
-            }
-            start := runtime ? 7 : 0
-            for i in start..line.len {
+            for i in 0..line.len {
                 if line[i] != ':' {
                     continue
                 }
@@ -183,19 +197,10 @@ when build.os != "web" {
                 if col == row + 1 {
                     continue
                 }
-                if runtime && kf_prefix(&line, col, ": ") {
-                    start = col + 2
-                    break
+                marker := kf_prefix(&line, col, ": error: ") ? ": error: " : ": ошибка: "
+                if kf_prefix(&line, col, &marker) && kb_contains(line[col + marker.len..], reason) {
+                    return true
                 }
-                if !runtime {
-                    marker := kf_prefix(&line, col, ": error: ") ? ": error: " : ": ошибка: "
-                    if kf_prefix(&line, col, &marker) && kb_contains(line[col + marker.len..], reason) {
-                        return true
-                    }
-                }
-            }
-            if runtime {
-                return kb_contains(line[start..], reason)
             }
         }
         return false

@@ -218,6 +218,9 @@ fun cp_features(output: int, web: bool) {
     if cp_flag(CpFlag.Trace) {
         cp_put(output, "#define K_TRACE 1\n")
     }
+    if cp_flag(CpFlag.Tests) {
+        cp_put(output, "#define K_TEST_PANICS 1\n")
+    }
 }
 
 fun cp_runtime(output: int, target: &string) {

@@ -236,6 +236,10 @@ fun tc_half(type_id: int) -> bool {
     return type_id != 0 && tc_kind(type_id) == TcTypeKind.Float && kc_tc_type(type_id, 14) == 16
 }
 
+fun tc_single(type_id: int) -> bool {
+    return type_id != 0 && tc_kind(type_id) == TcTypeKind.Float && kc_tc_type(type_id, 14) == 32
+}
+
 fun tc_boxed(type_id: int) -> bool {
     return type_id != 0 && (tc_kind(type_id) == TcTypeKind.Box || tc_kind(type_id) == TcTypeKind.Shared || tc_kind(type_id) == TcTypeKind.View)
 }

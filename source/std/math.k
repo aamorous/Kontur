@@ -315,13 +315,13 @@ fun interpolate[T](a, b, t: &T) -> T {
 fun interpolate(a, b, t: simd f32[4]) -> simd f32[4] {
     weight := splat(f32(1))
     value := a * (weight - t) + b * t
-    return k_simd_f32x4_select(t == splat(f32(0)), a, k_simd_f32x4_select(t == weight, b, value))
+    return k_simd_f32x4_select(t == splat(f32(0)), a, k_simd_f32x4_select(t == weight, b, k_simd_f32x4_select(a == b, a, value)))
 }
 
 fun interpolate(a, b, t: simd f64[2]) -> simd f64[2] {
     weight := splat(f64(1))
     value := a * (weight - t) + b * t
-    return k_simd_f64x2_select(t == splat(f64(0)), a, k_simd_f64x2_select(t == weight, b, value))
+    return k_simd_f64x2_select(t == splat(f64(0)), a, k_simd_f64x2_select(t == weight, b, k_simd_f64x2_select(a == b, a, value)))
 }
 
 // Select endpoints before subtracting, including mixed lanes. Even an
@@ -344,6 +344,22 @@ fun interpolate(a, b, t: simd u64[2]) -> simd u64[2] {
     return start + (end - start) * t
 }
 
+// Multiply the weight on the right. Keep all terms wide so even a
+// difference larger than FLT_MAX can be multiplied by zero or a fraction.
+fun matrix_interpolate[T](a, b, t: &T, size: int) -> T {
+    out: T
+    for col in 0..size {
+        for row in 0..size {
+            value := f64(a[col][row])
+            for k in 0..size {
+                value += (f64(b[k][row]) - f64(a[k][row])) * f64(t[col][k])
+            }
+            out[col][row] = f32(value)
+        }
+    }
+    return out
+}
+
 // Matrix and quaternion weights multiply on the right. Their endpoint
 // weights are the zero and identity elements, not a scalar per component.
 fun interpolate(a, b, t: &mat2) -> mat2 {
@@ -353,7 +369,7 @@ fun interpolate(a, b, t: &mat2) -> mat2 {
     if t == mat2{{1, 0}, {0, 1}} {
         return b
     }
-    return a + (b - a) * t
+    return matrix_interpolate(a, b, t, 2)
 }
 
 fun interpolate(a, b, t: &mat3) -> mat3 {
@@ -363,7 +379,7 @@ fun interpolate(a, b, t: &mat3) -> mat3 {
     if t == identity3() {
         return b
     }
-    return a + (b - a) * t
+    return matrix_interpolate(a, b, t, 3)
 }
 
 fun interpolate(a, b, t: &mat4) -> mat4 {
@@ -373,7 +389,7 @@ fun interpolate(a, b, t: &mat4) -> mat4 {
     if t == identity4() {
         return b
     }
-    return a + (b - a) * t
+    return matrix_interpolate(a, b, t, 4)
 }
 
 fun interpolate(a, b, t: &quat) -> quat {
@@ -504,10 +520,96 @@ pub fun wrap(x: f64, lo: f64, hi: f64) -> f64 {
 }
 
 pub fun wrap(x: f32, lo: f32, hi: f32) -> f32 {
-    return lo > hi ? -wrap_forward(-x, -lo, -hi) : wrap_forward(x, lo, hi)
+    if x == hi || lo == hi {
+        return lo
+    }
+    if (lo < hi && x >= lo && x < hi) || (lo > hi && x <= lo && x > hi) {
+        return x
+    }
+    value := f32(wrap(f64(x), f64(lo), f64(hi)))
+    return value == hi ? lo : value
 }
 
-fun wrap_forward[T](x, lo, hi: T) -> T {
+// On the slow paths for wrap and determinant, accumulate nonoverlapping
+// f64 parts in increasing order. Even 24 determinant terms split into
+// four products each fit on the stack.
+struct ExactSum {
+    parts: f64[96]
+    count: int
+}
+
+fun add_term(sum: *ExactSum, value: f64) {
+    if value == 0 {
+        return
+    }
+    high := value
+    n := 0
+    for i in 0..sum.count {
+        x := sum.parts[i]
+        total := high + x
+        low := sum_error(high, x, total)
+        if low != 0 {
+            sum.parts[n] = low
+            n += 1
+        }
+        high = total
+    }
+    if high != 0 {
+        sum.parts[n] = high
+        n += 1
+    }
+    sum.count = n
+}
+
+fun leading(value: &ExactSum) -> f64 = value.count == 0 ? 0 : value.parts[value.count - 1]
+
+// When hi - lo rounds, fmod(x, period) discards the low part once per
+// turn. Reduce by powers of two of the exact period instead. Subtract
+// from |x| first so even the distance from x to lo need not fit in f64.
+fun wrap_inexact(x, lo, hi, period, tail: f64) -> f64 {
+    r: ExactSum
+    add_term(*r, abs(x))
+    high := period
+    low := tail
+    for high <= abs(x) * 0.5 {
+        high += high
+        low += low
+    }
+    for {
+        if leading(&r) >= high {
+            add_term(*r, -high)
+            add_term(*r, -low)
+            if leading(&r) < 0 {
+                add_term(*r, low)
+                add_term(*r, high)
+            }
+        }
+        if high == period {
+            break
+        }
+        high *= 0.5
+        low *= 0.5
+    }
+    if x < 0 {
+        for i in 0..r.count {
+            r.parts[i] = -r.parts[i]
+        }
+    }
+    // A rounded width implies opposite signs or a ratio above two,
+    // so the target interval is at most two periods from the origin.
+    for leading(&r) < lo {
+        add_term(*r, period)
+        add_term(*r, tail)
+    }
+    for leading(&r) >= hi {
+        add_term(*r, -period)
+        add_term(*r, -tail)
+    }
+    value := leading(&r)
+    return value < lo || value >= hi ? lo : value
+}
+
+fun wrap_forward(x, lo, hi: f64) -> f64 {
     if lo == hi || x == hi {
         return lo
     }
@@ -521,10 +623,14 @@ fun wrap_forward[T](x, lo, hi: T) -> T {
         return value >= hi || value < lo ? lo : value
     }
     // Most inputs are at most one period outside the interval.
-    once := x < lo ? x + period : x - period
+    tail := sum_error(hi, -lo, period)
+    once := x < lo ? (x + period) + tail : (x - period) - tail
     // Rounding onto lo can hide a value just below the boundary.
     if once > lo && once < hi {
         return once
+    }
+    if tail != 0 && !is_nan(period) && !is_inf(x) && !is_nan(x) {
+        return wrap_inexact(x, lo, hi, period, tail)
     }
     // Take remainders first. Subtracting lo from x can lose low bits
     // or overflow even when the period itself is finite.
@@ -758,15 +864,19 @@ pub fun normalize(v: &vec3) -> vec3 = unit_vector(v, v)
 
 pub fun normalize(v: &vec4) -> vec4 = unit_vector(v, v)
 
+// Each product of two finite f32 values is exact in f64. In particular,
+// FMA cannot leave a rounding residual when the products are identical.
+fun minor2(a, b, c, d: f32) -> f64 = f64(a) * f64(d) - f64(b) * f64(c)
+
 // Right-handed cross product. For vec2 the scalar result is positive when b lies to the left of a.
 pub fun cross(a: &vec3, b: &vec3) -> vec3 {
     return vec3{
-        a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x
+        f32(minor2(a.y, a.z, b.y, b.z)), f32(minor2(a.z, a.x, b.z, b.x)), f32(minor2(a.x, a.y, b.x, b.y))
     }
 }
 
 pub fun cross(a: &vec2, b: &vec2) -> f32 {
-    return a.x * b.y - a.y * b.x
+    return f32(minor2(a.x, a.y, b.x, b.y))
 }
 
 // Perpendicular in the plane, rotated 90 degrees counterclockwise.
@@ -780,7 +890,19 @@ pub fun perp(v: &vec2) -> vec2 {
 // Keep the scale factor wide until it has been applied to each component.
 fun wide_dot(a, b: &vec2) -> f64 = f64(a.x) * f64(b.x) + f64(a.y) * f64(b.y)
 
-fun wide_dot(a, b: &vec3) -> f64 = f64(a.x) * f64(b.x) + f64(a.y) * f64(b.y) + f64(a.z) * f64(b.z)
+// TwoSum recovers the low part rounded out of a + b. Keep it until
+// after any large terms of opposite sign have cancelled.
+fun sum_error(a, b, total: f64) -> f64 {
+    part := total - a
+    return (a - (total - part)) + (b - part)
+}
+
+fun sum3(a, b, c: f64) -> f64 {
+    ab := a + b
+    return (ab + c) + sum_error(a, b, ab)
+}
+
+fun wide_dot(a, b: &vec3) -> f64 = sum3(f64(a.x) * f64(b.x), f64(a.y) * f64(b.y), f64(a.z) * f64(b.z))
 
 // Reflect off a surface with unit normal n, like a ball bouncing off a wall.
 pub fun reflect(v: &vec2, n: &vec2) -> vec2 {
@@ -822,23 +944,27 @@ pub fun angle_between(a: &vec2, b: &vec2) -> f32 = vector_angle(a, b)
 
 pub fun angle_between(a: &vec3, b: &vec3) -> f32 = vector_angle(a, b)
 
-// Move at most step toward the target. When even the distance overflows,
-// a quarter-scale difference fits for both two and three dimensions.
-fun vector_step[T](from, to: &T, step: f32) -> T {
-    d := to - from
-    n := length(d)
-    if is_inf(f64(n)) {
-        d = to * f32(0.25) - from * f32(0.25)
-        n = length(d)
-    } else if n <= step || n == 0 {
-        return to
-    }
-    return from + d / n * step
+// Differences and squared lengths of finite f32 coordinates fit in f64.
+// Apply the fraction of the segment before narrowing any coordinate.
+fun step_fraction(x, y, z: f64, step: f32) -> f64 {
+    distance := sqrt(x * x + y * y + z * z)
+    return distance == 0 || distance <= f64(step) ? 1 : f64(step) / distance
 }
 
-pub fun move_toward(from: &vec2, to: &vec2, step: f32) -> vec2 = vector_step(from, to, step)
+pub fun move_toward(from: &vec2, to: &vec2, step: f32) -> vec2 {
+    x := f64(to.x) - f64(from.x)
+    y := f64(to.y) - f64(from.y)
+    t := step_fraction(x, y, 0, step)
+    return t == 1 ? to : vec2{f32(f64(from.x) + x * t), f32(f64(from.y) + y * t)}
+}
 
-pub fun move_toward(from: &vec3, to: &vec3, step: f32) -> vec3 = vector_step(from, to, step)
+pub fun move_toward(from: &vec3, to: &vec3, step: f32) -> vec3 {
+    x := f64(to.x) - f64(from.x)
+    y := f64(to.y) - f64(from.y)
+    z := f64(to.z) - f64(from.z)
+    t := step_fraction(x, y, z, step)
+    return t == 1 ? to : vec3{f32(f64(from.x) + x * t), f32(f64(from.y) + y * t), f32(f64(from.z) + z * t)}
+}
 
 // Component-wise minimum, maximum, absolute value, floor, ceiling and clamp.
 pub fun min(a: &vec2, b: &vec2) -> vec2 {
@@ -1195,76 +1321,116 @@ pub fun transpose(m: &mat4) -> mat4 {
     }
 }
 
-pub fun determinant(m: &mat3) -> f32 {
-    return dot(m.x, cross(m.y, m.z))
+// Recompute nearly cancelled determinants without treating small values
+// as zero. The magnitude threshold only selects the calculation method.
+fun det_product(sum: *ExactSum, x, y: f64) {
+    if x == 0 || y == 0 {
+        return
+    }
+    // Both factors are products of two f32s, at most 48 significant bits.
+    // Split each into two 24-bit pieces, without relying on hardware FMA.
+    a := from_bits(bits(x) & u64(0xffffffffe0000000))
+    b := from_bits(bits(y) & u64(0xffffffffe0000000))
+    add_term(*sum, a * b)
+    add_term(*sum, (x - a) * b)
+    add_term(*sum, a * (y - b))
+    add_term(*sum, (x - a) * (y - b))
 }
 
-pub fun determinant(m: &mat4) -> f32 {
+fun det_terms(sum: *ExactSum, scale: f64, a, b, c: &vec3) {
+    for i in 0..3 {
+        j := (i + 1) % 3
+        k := (i + 2) % 3
+        factor := scale * f64(a[i])
+        det_product(*sum, factor, f64(b[j]) * f64(c[k]))
+        det_product(*sum, -factor, f64(b[k]) * f64(c[j]))
+    }
+}
+
+fun det_exact(a, b, c: &vec3) -> f64 {
+    sum: ExactSum
+    det_terms(*sum, 1, a, b, c)
+    return leading(&sum)
+}
+
+fun det_exact(m: &mat4) -> f64 {
+    sum: ExactSum
+    det_terms(*sum, f64(m.x.x), m.y.yzw, m.z.yzw, m.w.yzw)
+    det_terms(*sum, -f64(m.x.y), m.y.xzw, m.z.xzw, m.w.xzw)
+    det_terms(*sum, f64(m.x.z), m.y.xyw, m.z.xyw, m.w.xyw)
+    det_terms(*sum, -f64(m.x.w), m.y.xyz, m.z.xyz, m.w.xyz)
+    return leading(&sum)
+}
+
+fun wide_det(m: &mat3) -> f64 {
     a := m.x
     b := m.y
     c := m.z
-    d := m.w
-    s0 := a.x * b.y - b.x * a.y
-    s1 := a.x * b.z - b.x * a.z
-    s2 := a.x * b.w - b.x * a.w
-    s3 := a.y * b.z - b.y * a.z
-    s4 := a.y * b.w - b.y * a.w
-    s5 := a.z * b.w - b.z * a.w
-    c5 := c.z * d.w - d.z * c.w
-    c4 := c.y * d.w - d.y * c.w
-    c3 := c.y * d.z - d.y * c.z
-    c2 := c.x * d.w - d.x * c.w
-    c1 := c.x * d.z - d.x * c.z
-    c0 := c.x * d.y - d.x * c.y
-    return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
+    d := f64(a.x) * minor2(b.y, b.z, c.y, c.z) + f64(a.y) * minor2(b.z, b.x, c.z, c.x) + f64(a.z) * minor2(b.x, b.y, c.x, c.y)
+    bound := f64(largest_axis(a)) * f64(largest_axis(b)) * f64(largest_axis(c))
+    return abs(d) < bound * 1e-8 ? det_exact(a, b, c) : d
+}
+
+struct Minors {
+    p0, p1, p2, p3, p4, p5: f64
+}
+
+fun minors(a, b: &vec4) -> Minors {
+    return {
+        minor2(a.x, a.y, b.x, b.y), minor2(a.x, a.z, b.x, b.z), minor2(a.x, a.w, b.x, b.w),
+        minor2(a.y, a.z, b.y, b.z), minor2(a.y, a.w, b.y, b.w), minor2(a.z, a.w, b.z, b.w)
+    }
+}
+
+fun wide_det(m: &mat4, s, c: &Minors) -> f64 {
+    d := s.p0 * c.p5 - s.p1 * c.p4 + s.p2 * c.p3 + s.p3 * c.p2 - s.p4 * c.p1 + s.p5 * c.p0
+    bound := f64(largest_axis(m.x)) * f64(largest_axis(m.y)) * f64(largest_axis(m.z)) * f64(largest_axis(m.w))
+    return abs(d) < bound * 1e-8 ? det_exact(m) : d
+}
+
+pub fun determinant(m: &mat3) -> f32 = f32(wide_det(m))
+
+pub fun determinant(m: &mat4) -> f32 = f32(wide_det(m, minors(m.x, m.y), minors(m.z, m.w)))
+
+fun scaled_cross(a, b: &vec3, k: f64) -> vec3 {
+    return vec3{f32(minor2(a.y, a.z, b.y, b.z) * k), f32(minor2(a.z, a.x, b.z, b.x) * k), f32(minor2(a.x, a.y, b.x, b.y) * k)}
 }
 
 // m * inverse(m) is the identity. A singular matrix has determinant zero and returns none.
 //   inv := math.inverse(&m) or math.identity4()
 pub fun inverse(m: &mat3) -> mat3? {
-    d := determinant(m)
-    if d == 0 {
+    det := wide_det(m)
+    if det == 0 {
         return none
     }
-    return transpose(mat3{cross(m.y, m.z) / d, cross(m.z, m.x) / d, cross(m.x, m.y) / d})
+    k := 1 / det
+    return transpose(mat3{scaled_cross(m.y, m.z, k), scaled_cross(m.z, m.x, k), scaled_cross(m.x, m.y, k)})
 }
 
 pub fun inverse(m: &mat4) -> mat4? {
-    // Cofactors and the determinant can exceed f32 in either direction
-    // while every entry of both the matrix and its inverse still fits.
     a := m.x
     b := m.y
     c := m.z
     d := m.w
-    s0 := f64(a.x) * f64(b.y) - f64(b.x) * f64(a.y)
-    s1 := f64(a.x) * f64(b.z) - f64(b.x) * f64(a.z)
-    s2 := f64(a.x) * f64(b.w) - f64(b.x) * f64(a.w)
-    s3 := f64(a.y) * f64(b.z) - f64(b.y) * f64(a.z)
-    s4 := f64(a.y) * f64(b.w) - f64(b.y) * f64(a.w)
-    s5 := f64(a.z) * f64(b.w) - f64(b.z) * f64(a.w)
-    c5 := f64(c.z) * f64(d.w) - f64(d.z) * f64(c.w)
-    c4 := f64(c.y) * f64(d.w) - f64(d.y) * f64(c.w)
-    c3 := f64(c.y) * f64(d.z) - f64(d.y) * f64(c.z)
-    c2 := f64(c.x) * f64(d.w) - f64(d.x) * f64(c.w)
-    c1 := f64(c.x) * f64(d.z) - f64(d.x) * f64(c.z)
-    c0 := f64(c.x) * f64(d.y) - f64(d.x) * f64(c.y)
-    det := s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
+    s := minors(a, b)
+    r := minors(c, d)
+    det := wide_det(m, s, r)
     if det == 0 {
         return none
     }
     k := 1 / det
     return mat4{
         {
-            f32((f64(b.y) * c5 - f64(b.z) * c4 + f64(b.w) * c3) * k), f32((-f64(a.y) * c5 + f64(a.z) * c4 - f64(a.w) * c3) * k), f32((f64(d.y) * s5 - f64(d.z) * s4 + f64(d.w) * s3) * k), f32((-f64(c.y) * s5 + f64(c.z) * s4 - f64(c.w) * s3) * k)
+            f32((f64(b.y) * r.p5 - f64(b.z) * r.p4 + f64(b.w) * r.p3) * k), f32((-f64(a.y) * r.p5 + f64(a.z) * r.p4 - f64(a.w) * r.p3) * k), f32((f64(d.y) * s.p5 - f64(d.z) * s.p4 + f64(d.w) * s.p3) * k), f32((-f64(c.y) * s.p5 + f64(c.z) * s.p4 - f64(c.w) * s.p3) * k)
         },
         {
-            f32((-f64(b.x) * c5 + f64(b.z) * c2 - f64(b.w) * c1) * k), f32((f64(a.x) * c5 - f64(a.z) * c2 + f64(a.w) * c1) * k), f32((-f64(d.x) * s5 + f64(d.z) * s2 - f64(d.w) * s1) * k), f32((f64(c.x) * s5 - f64(c.z) * s2 + f64(c.w) * s1) * k)
+            f32((-f64(b.x) * r.p5 + f64(b.z) * r.p2 - f64(b.w) * r.p1) * k), f32((f64(a.x) * r.p5 - f64(a.z) * r.p2 + f64(a.w) * r.p1) * k), f32((-f64(d.x) * s.p5 + f64(d.z) * s.p2 - f64(d.w) * s.p1) * k), f32((f64(c.x) * s.p5 - f64(c.z) * s.p2 + f64(c.w) * s.p1) * k)
         },
         {
-            f32((f64(b.x) * c4 - f64(b.y) * c2 + f64(b.w) * c0) * k), f32((-f64(a.x) * c4 + f64(a.y) * c2 - f64(a.w) * c0) * k), f32((f64(d.x) * s4 - f64(d.y) * s2 + f64(d.w) * s0) * k), f32((-f64(c.x) * s4 + f64(c.y) * s2 - f64(c.w) * s0) * k)
+            f32((f64(b.x) * r.p4 - f64(b.y) * r.p2 + f64(b.w) * r.p0) * k), f32((-f64(a.x) * r.p4 + f64(a.y) * r.p2 - f64(a.w) * r.p0) * k), f32((f64(d.x) * s.p4 - f64(d.y) * s.p2 + f64(d.w) * s.p0) * k), f32((-f64(c.x) * s.p4 + f64(c.y) * s.p2 - f64(c.w) * s.p0) * k)
         },
         {
-            f32((-f64(b.x) * c3 + f64(b.y) * c1 - f64(b.z) * c0) * k), f32((f64(a.x) * c3 - f64(a.y) * c1 + f64(a.z) * c0) * k), f32((-f64(d.x) * s3 + f64(d.y) * s1 - f64(d.z) * s0) * k), f32((f64(c.x) * s3 - f64(c.y) * s1 + f64(c.z) * s0) * k)
+            f32((-f64(b.x) * r.p3 + f64(b.y) * r.p1 - f64(b.z) * r.p0) * k), f32((f64(a.x) * r.p3 - f64(a.y) * r.p1 + f64(a.z) * r.p0) * k), f32((-f64(d.x) * s.p3 + f64(d.y) * s.p1 - f64(d.z) * s.p0) * k), f32((f64(c.x) * s.p3 - f64(c.y) * s.p1 + f64(c.z) * s.p0) * k)
         }
     }
 }
@@ -1357,13 +1523,17 @@ pub fun trs(t: &vec3, r: &quat, s: &vec3) -> mat4 {
 
 // Place the camera at eye facing target. The up vector is usually {0, 1, 0}.
 pub fun look_at(eye: &vec3, target: &vec3, up: &vec3) -> mat4 {
-    f := normalize(target - eye)
+    x := f64(target.x) - f64(eye.x)
+    y := f64(target.y) - f64(eye.y)
+    z := f64(target.z) - f64(eye.z)
+    distance := sqrt(x * x + y * y + z * z)
+    f := distance == 0 ? vec3{} : vec3{f32(x / distance), f32(y / distance), f32(z / distance)}
     s := normalize(cross(f, up))
     u := cross(s, f)
     return mat4{
         {
             s.x, u.x, -f.x, 0
-        }, {s.y, u.y, -f.y, 0}, {s.z, u.z, -f.z, 0}, {-dot(s, eye), -dot(u, eye), dot(f, eye), 1}
+        }, {s.y, u.y, -f.y, 0}, {s.z, u.z, -f.z, 0}, {-f32(wide_dot(s, eye)), -f32(wide_dot(u, eye)), f32(wide_dot(f, eye)), 1}
     }
 }
 
@@ -1392,10 +1562,26 @@ pub fun ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32)
     }
 }
 
-// Transform a point and divide by w after projection. Transform directions without translation.
+fun point_row(a, b, c, d: f32, p: &vec3) -> f64 {
+    x := f64(a) * f64(p.x)
+    y := f64(b) * f64(p.y)
+    z := f64(c) * f64(p.z)
+    xy := x + y
+    zw := z + f64(d)
+    return (xy + zw) + (sum_error(x, y, xy) + sum_error(z, f64(d), zw))
+}
+
+// Narrow only after the perspective divide. A finite point can have
+// homogeneous coordinates outside the range of f32.
 pub fun transform_point(m: &mat4, p: &vec3) -> vec3 {
-    r := m * vec4{p.x, p.y, p.z, 1}
-    return r.w == 0 || r.w == 1 ? r.xyz : r.xyz / r.w
+    x := point_row(m.x.x, m.y.x, m.z.x, m.w.x, p)
+    y := point_row(m.x.y, m.y.y, m.z.y, m.w.y, p)
+    z := point_row(m.x.z, m.y.z, m.z.z, m.w.z, p)
+    w := point_row(m.x.w, m.y.w, m.z.w, m.w.w, p)
+    if w == 0 || w == 1 {
+        return vec3{f32(x), f32(y), f32(z)}
+    }
+    return vec3{f32(x / w), f32(y / w), f32(z / w)}
 }
 
 pub fun transform_dir(m: &mat4, d: &vec3) -> vec3 {

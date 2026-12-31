@@ -670,10 +670,29 @@ fun write_node(d: &Doc, i: int, out: *string, skip: &map[int, bool], marked: *bo
     n := &d.nodes[i]
     switch n.kind {
     case Text:
+        // After edits two text nodes can touch. Preserve the original
+        // spelling except where XML would fold CR + LF or reject "]]>".
+        value := &text(d, n.raw_ok ? n.raw : n.text)
+        start := 0
+        end := out.len
+        if end > 0 && value.len > 0 {
+            if out[end - 1] == '\r' && value[0] == '\n' {
+                out.push("&#xa;")
+                start = 1
+            } else if n.raw_ok && out[end - 1] == ']' {
+                if value[0] == '>' && end >= 2 && out[end - 2] == ']' {
+                    out.push("&gt;")
+                    start = 1
+                } else if value[0] == ']' && value.len >= 2 && value[1] == '>' {
+                    out.push("]&gt;")
+                    start = 2
+                }
+            }
+        }
         if n.raw_ok {
-            out.push(text(d, n.raw))
+            out.push(value[start..])
         } else {
-            escape(text(d, n.text), false, *out)
+            escape(value[start..], false, *out)
         }
     case CData:
         if n.raw_ok {
@@ -908,6 +927,10 @@ pub fun append_element(d: *Doc, parent: int, tag: &string) -> int {
 
 pub fun set_text(d: *Doc, n: int, value: &string) {
     d.changes += 1
+    for i in 0..d.nodes[n].children.len {
+        child := d.nodes[n].children[i]
+        d.nodes[child].parent = -1
+    }
     d.nodes[n].children.clear()
     if value.len == 0 {
         return
@@ -1033,12 +1056,14 @@ pub fun detach(d: *Doc, n: int) -> Detached {
         }
         result.at = i
         _ = d.nodes[parent].children.remove(i)
+        d.nodes[n].parent = -1
         if i > 0 {
             prev := d.nodes[parent].children[i - 1]
             if d.nodes[prev].kind == Kind.Text && strings.trim(text(d, d.nodes[prev].text)) == "" {
                 result.whitespace = prev
                 result.at -= 1
                 _ = d.nodes[parent].children.remove(i - 1)
+                d.nodes[prev].parent = -1
             }
         }
         d.changes += 1

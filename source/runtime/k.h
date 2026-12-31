@@ -385,14 +385,22 @@ extern void kconsole_capture_begin(int level, const char *bytes, size_t length);
 extern void kconsole_capture_end(void);
 #endif
 
-static K_NORETURN K_UNUSED void k_die(const char *text) {
+static K_NORETURN K_UNUSED void k_die_at(const char *text, size_t prefix) {
     fflush(stdout);
 #ifdef KONTUR_LOG_CAPTURE
     char message[2304];
     snprintf(message, sizeof message, "panic: %s\n", text);
     kconsole_capture_begin(3, message, strlen(message));
 #endif
+#ifdef K_TEST_PANICS
+    // Delimit only the message for the test runner. Neither a source
+    // location, user output nor a stack frame is part of the expectation.
+    if (prefix > strlen(text)) prefix = strlen(text);
+    fprintf(stderr, "panic: %.*s\036%s\037\n", (int)prefix, text, text + prefix);
+#else
+    (void)prefix;
     fprintf(stderr, "panic: %s\n", text);
+#endif
     k_trace();
 #ifdef KONTUR_LOG_CAPTURE
     fflush(stderr);
@@ -423,17 +431,21 @@ static K_NORETURN K_UNUSED void k_die(const char *text) {
     _Exit(2);
 }
 
+static K_NORETURN K_UNUSED void k_die(const char *text) {
+    k_die_at(text, 0);
+}
+
 static K_NORETURN K_UNUSED void k_panic(const char *where, const char *msg) {
     char t[512];
     snprintf(t, sizeof t, "%s: %s", where, msg);
-    k_die(t);
+    k_die_at(t, strlen(where) + 2);
 }
 
 // panic("...") with the program's own text (not 0-ended).
 static K_NORETURN K_UNUSED void k_panic_str(const char *where, const u8 *msg, int64_t len) {
     char t[512];
     snprintf(t, sizeof t, "%s: %.*s", where, (int)len, (const char *)msg);
-    k_die(t);
+    k_die_at(t, strlen(where) + 2);
 }
 
 #ifdef K_KONTUR_PROFILE
