@@ -7,7 +7,8 @@
         <link rel="alternate" hreflang="ru" href="ru.html" />
         <title>Контур · Язык, примеры и документация</title>
         <meta name="theme-color" content="#191c22" />
-        <link rel="icon" type="image/svg+xml" href="assets/kontur-mascot.svg" />
+        <link rel="icon" type="image/png" href="assets/kontur-mascot.png" />
+        <link rel="icon" type="image/png" href="assets/kontur-mascot-light.png" media="(prefers-color-scheme: light)" />
         <meta
             name="description"
             content="Практическое руководство по языку Контур с примерами. Редактируйте код, запускайте программы и разбирайте ошибки компилятора."
@@ -1542,7 +1543,8 @@
                 font-size: 21px;
                 letter-spacing: -0.03em;
             }
-            .brand svg { color: var(--accent); }
+            .docs-topbar strong { display: inline-flex; align-items: center; gap: 7px; }
+            .brand img, .docs-topbar strong img { flex: none; }
             .side-caption {
                 position: absolute;
                 left: 139px;
@@ -1902,10 +1904,7 @@
         <aside class="side" id="side">
             <div class="side-head">
                 <a class="brand" href="#top" aria-label="Kontur, к началу книги">
-                    <svg width="27" height="27" viewBox="0 0 28 28" aria-hidden="true">
-                        <path d="M4 3v22m18-22L10 15m5-4 9 14" fill="none" stroke="currentColor" stroke-width="3.6"/>
-                        <path d="M19 3h5v5" fill="none" stroke="currentColor" stroke-width="2"/>
-                    </svg>
+                    <img src="assets/kontur-mascot.png" width="36" height="36" alt="" />
                     Kontur
                 </a>
                 <div class="book-languages" role="group" aria-label="Язык книги">
@@ -2144,7 +2143,7 @@
                         stroke-linecap="round"
                     /></svg
             ></label>
-            <strong>Kontur</strong>
+            <strong><img src="assets/kontur-mascot.png" width="28" height="28" alt="" />Kontur</strong>
             <div class="book-languages" role="group" aria-label="Язык книги">
                     <a lang="en" hreflang="en" href="en.html">English</a>
                     <span aria-hidden="true">/</span>

@@ -1,8 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1254 1254" role="img" aria-labelledby="title">
   <title id="title">Kontur</title>
-  <rect width="1254" height="1254" fill="#181B25"/>
-  <g stroke="#FEF2DF" fill="none" stroke-width="18" stroke-linejoin="miter" stroke-miterlimit="8" stroke-linecap="butt">
-    <g id="plumage" fill="#FEF2DF" stroke="none">
+  <style>
+    :root { color: #FEF2DF; }
+    @media (prefers-color-scheme: light) { :root { color: #181B25; } }
+  </style>
+  <g stroke="currentColor" fill="none" stroke-width="18" stroke-linejoin="miter" stroke-miterlimit="8" stroke-linecap="butt">
+    <g id="plumage" fill="currentColor" stroke="none">
       <path d="M587 108 502 178 507 239 519 262 438 254 353 331 435 309
         367 388 300 509 365 468 338 590 267 675 365 642 388 621
         375 688 211 847 189 958 414 795 472 688 434 584 411 522 407 436
@@ -17,7 +20,7 @@
       M775 375 792 419 788 451 773 479 736 508 724 455 736 412Z"/>
     <path id="beak" stroke-width="22.5" d="M576 588 648 706 800.791 993.794 769 747 745 547"/>
   </g>
-  <g fill="#FEF2DF" id="pupils">
+  <g fill="currentColor" id="pupils">
     <circle cx="506" cy="496" r="10"/>
     <circle cx="760" cy="432" r="10"/>
   </g>
