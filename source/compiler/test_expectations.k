@@ -1,7 +1,7 @@
 when build.os != "web" {
     struct TestExpectation {
-        output, err_output, panic, copies, seed, locale: string
-        has_out, has_err, has_copies: bool
+        output, err_output, panic, copies, seed, locale, exit_code: string
+        has_out, has_err, has_copies, checked_panic: bool
         errors, excluded, variables, headers, programs: list[string]
     }
 
@@ -49,7 +49,8 @@ when build.os != "web" {
             if i < source.len && source[i] != '\n' {
                 continue
             }
-            raw := &source[first..i]
+            end := i < source.len && i > first && source[i - 1] == '\r' ? i - 1 : i
+            raw := &source[first..end]
             first = i + 1
             start := 0
             for start < raw.len && (raw[start] == ' ' || raw[start] == '\t' || raw[start] == '\r') {
@@ -89,8 +90,11 @@ when build.os != "web" {
                 case "// ошибка", "// error":
                     expect.locale = line[..colon] == "// error" ? "en" : "ru"
                     expect.errors.push(sh_trim(value))
-                case "// паника", "// panic":
+                case "// паника", "// panic", "// checked panic", "// паника с проверками":
+                    expect.checked_panic = line[..colon] == "// checked panic" || line[..colon] == "// паника с проверками"
                     expect.panic = sh_trim(value)
+                case "// код выхода", "// exit":
+                    expect.exit_code = sh_trim(value)
                 case "// зерно", "// seed":
                     expect.seed = sh_trim(value)
                 case "// копии", "// copies":
@@ -140,7 +144,60 @@ when build.os != "web" {
         return result
     }
 
-    fun suite_checked_only(reason: &string) -> bool =
-    kb_contains(reason, "переполнение") || kb_contains(reason, "не помещается в") ||
-    kb_contains(reason, "режет букву") || kb_contains(reason, "сдвиг: число разрядов")
+    fun verify_test_expectations() {
+        assert(ed_probe("// Test the package helpers.\npackage calc\n").name == "calc")
+        assert(ed_probe("// package ignored\nfun main() {{}}").name.len == 0)
+        expected := suite_expectation("// output:\r\n// Ready  \r\n//\r\n")
+        assert(expected.output == "Ready  \n\n")
+        assert(!suite_expectation("// паника: переполнение").checked_panic)
+        assert(suite_expectation("// checked panic: overflow").checked_panic)
+        assert(suite_diagnostic("C:\\my src\\test.k:2:3: error: wrong type\n", "wrong type", false))
+        assert(suite_diagnostic("a.k:1:5: ошибка: тип\n", "тип", false))
+        assert(!suite_diagnostic("a.k:2:3: error: bool\n    x = true // string\n", "string", false))
+        assert(!suite_diagnostic("panic: bad.k:1:2: boom\n  stack\n", "bad", true))
+        assert(suite_diagnostic("panic: bad.k:1:2: boom\n", "boom", true))
+        assert(suite_diagnostic("panic: no site\n", "no site", true))
+        assert(!suite_diagnostic("debug: boom\n", "boom", true))
+    }
+
+    // Only match the message. A file name, source excerpt or stack frame
+    // may contain the expected words even when the test failed differently.
+    fun suite_diagnostic(text, reason: &string, runtime: bool) -> bool {
+        for line in library_split(text, u8('\n')) {
+            if line.len == 0 || sh_space(line[0]) {
+                continue
+            }
+            if runtime && !sh_starts(&line, "panic: ") {
+                continue
+            }
+            start := runtime ? 7 : 0
+            for i in start..line.len {
+                if line[i] != ':' {
+                    continue
+                }
+                row := toc_digits(&line, i + 1)
+                if row == i + 1 || row >= line.len || line[row] != ':' {
+                    continue
+                }
+                col := toc_digits(&line, row + 1)
+                if col == row + 1 {
+                    continue
+                }
+                if runtime && kf_prefix(&line, col, ": ") {
+                    start = col + 2
+                    break
+                }
+                if !runtime {
+                    marker := kf_prefix(&line, col, ": error: ") ? ": error: " : ": ошибка: "
+                    if kf_prefix(&line, col, &marker) && kb_contains(line[col + marker.len..], reason) {
+                        return true
+                    }
+                }
+            }
+            if runtime {
+                return kb_contains(line[start..], reason)
+            }
+        }
+        return false
+    }
 }

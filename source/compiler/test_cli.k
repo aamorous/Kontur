@@ -21,35 +21,12 @@ when build.os != "web" {
             if kc_directory_entry(files, i, true) != 0 || !path_suffix(tr_text(name), ".k") {
                 continue
             }
-            input := cli_text(kc_path_join(path, name))
-            if input.data == 0 || input.nul {
-                return false
-            }
-            source := tr_text(input.data)
-            start := -1
-            for n in 0..source.len {
-                if source[n] == 'p' && sh_starts(source[n..], "package ") {
-                    if n == 0 || source[n - 1] == '\n' {
-                        start = n + 8
-                    }
-                    break
-                }
-            }
-            if start < 0 {
-                return false
-            }
-            for start < source.len && source[start] <= ' ' {
-                start += 1
-            }
-            end := start
-            for end < source.len && source[end] > ' ' {
-                end += 1
-            }
-            if end == start || (package_name.len != 0 && package_name != source[start..end]) {
+            entry := ed_entry(kc_path_join(path, name))
+            if entry.name.len == 0 || (package_name.len != 0 && package_name != entry.name) {
                 return false
             }
             if package_name.len == 0 {
-                package_name = source[start..end].clone()
+                package_name = entry.name.take()
             }
         }
         return package_name.len != 0
@@ -132,9 +109,6 @@ when build.os != "web" {
                 return (kc_english() ? "unavailable on {os}" : "не для {os}").clone()
             }
         }
-        if s.plain && suite_checked_only(&expect.panic) {
-            return (kc_english() ? "panic requires checked mode. Omit --plain" : "паника только с проверками: без --plain").clone()
-        }
         for name in &expect.variables {
             if cli_env(name).len == 0 {
                 return (kc_english() ? "missing {name}" : "нет {name}").clone()
@@ -191,7 +165,7 @@ when build.os != "web" {
                 return (kc_english() ? "compiler exited with code {built.code} while checking an expected error:\n{built.errors}" : "компилятор завершился с кодом {built.code} при проверке ожидаемой ошибки:\n{built.errors}").clone()
             }
             for reason in &expect.errors {
-                if !kb_contains(&built.errors, reason) {
+                if !suite_diagnostic(&built.errors, reason, false) {
                     return (kc_english() ? "missing expected error '{reason}'. Received:\n{built.errors}" : "нет ошибки «{reason}»; было:\n{built.errors}").clone()
                 }
             }
@@ -229,10 +203,12 @@ when build.os != "web" {
             if result.code == 0 {
                 return (kc_english() ? "expected a panic, but the program exited normally" : "должна была быть паника, а программа завершилась").clone()
             }
-            if !kb_contains(&result.errors, &expect.panic) {
+            if result.code != 2 || !suite_diagnostic(&result.errors, &expect.panic, true) {
                 return (kc_english() ? "missing expected panic '{expect.panic}'. Received:\n{result.errors}" : "нет паники «{expect.panic}»; было:\n{result.errors}").clone()
             }
-        } else if result.code != 0 {
+        } else if expect.exit_code.len != 0 && expect.exit_code != "{result.code}" {
+            return (kc_english() ? "expected exit code {expect.exit_code}, got {result.code}" : "ожидался код выхода {expect.exit_code}, получен {result.code}").clone()
+        } else if expect.exit_code.len == 0 && result.code != 0 {
             return (kc_english() ? "program failed (exit code {result.code}):\n{result.output}{result.errors}" : "программа упала (код {result.code}):\n{result.output}{result.errors}").clone()
         } else if expect.has_out && result.output != expect.output {
             return (kc_english() ? "stdout mismatch.\nExpected:\n{expect.output}Received:\n{result.output}" : "вывод не тот.\nожидалось:\n{expect.output}было:\n{result.output}").clone()
@@ -296,14 +272,16 @@ when build.os != "web" {
             }
         }
         environment := tc_native_text(&prefix)
-        if expect.has_out || expect.has_err || expect.panic.len != 0 || names.len == 0 {
+        if s.plain && expect.checked_panic {
+            cli_write(kc_english() ? "  --   {name} (main requires checked mode)\n" : "  --   {name} (main только с проверками)\n")
+        } else if expect.has_out || expect.has_err || expect.panic.len != 0 || expect.exit_code.len != 0 || names.len == 0 {
             result := cli_capture(suite_command(s, bin), environment)
             why := suite_main(expect, &result)
             if why.len != 0 {
                 suite_report(*s, name, ": {why}")
-                return
+            } else {
+                suite_report(*s, name, "")
             }
-            suite_report(*s, name, "")
         }
         // A failing @test must not prevent later tests from executing.
         for entry in &names {

@@ -35,5 +35,6 @@
         kc_verify_formatter()
         kc_verify_lsp_text()
         verify_toolchain()
+        verify_test_expectations()
         return 0
     }

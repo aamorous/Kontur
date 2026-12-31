@@ -185,6 +185,10 @@ fun ed_members(items: *EdItems, file, input, symbol: int) {
     kind := tc_kind(type_id)
     if kind == TcTypeKind.Struct || kind == TcTypeKind.Tuple {
         for i in 0..kc_tc_type(type_id, 23) {
+            if kind == TcTypeKind.Struct && !tc_algebra(type_id) &&
+            !kc_typecheck_seen(kc_tc_type(type_id, 24), kc_tc_field(type_id, i, 1) != 0, kc_call_source(file, 0)) {
+                continue
+            }
             ed_item(*items, tc_text(15, type_id, i), ed_type(kc_tc_field(type_id, i, 0)))
         }
     }
@@ -200,7 +204,15 @@ fun ed_local(items: *EdItems, symbol: int) {
     }
 }
 
-fun ed_local_names(items: *EdItems, procedure, line: int) {
+fun ed_reached(pos, line, column: int) -> bool {
+    row := kc_vs_read(4, pos, 1)
+    return row > 0 && (row < line || (row == line && kc_vs_read(4, pos, 2) <= column))
+}
+
+fun ed_in_block(body, line, column: int) -> bool =
+body != 0 && ed_reached(kc_sc_position(1, body), line, column) && !ed_reached(kc_sc_position(3, body), line, column)
+
+fun ed_local_names(items: *EdItems, procedure, line, column: int) {
     for i in 0..kc_tc_proc(procedure, 6) {
         ed_item(*items, ed_parameter_name(procedure, i), ed_type(kc_tc_parameter(procedure, i, 0)))
     }
@@ -208,16 +220,20 @@ fun ed_local_names(items: *EdItems, procedure, line: int) {
     pending.push(kc_tc_proc(procedure, 17))
     for pending.len > 0 {
         node := pending.pop() or break
-        if node == 0 || kc_vs_read(4, kc_sc_position(1, node), 1) > line {
+        if node == 0 || !ed_reached(kc_sc_position(1, node), line, column) {
             continue
         }
         kind := StmtKind(kc_sc_statement(node, 0))
+        if kind == StmtKind.Block && !ed_in_block(node, line, column) {
+            continue
+        }
         if kind == StmtKind.Variable {
             for i in 0..kc_bnd_statement(node, 3) {
                 ed_local(*items, kc_bnd_item(2, node, i))
             }
         }
-        if kind == StmtKind.Range {
+        if kind == StmtKind.Range && ed_in_block(kc_sc_statement(node, 2), line, column) {
+            ed_local(*items, kc_bnd_statement(node, 31))
             ed_local(*items, kc_bnd_statement(node, 30))
         }
         for i in 0..kc_sc_statement(node, 18) {
@@ -232,7 +248,7 @@ fun ed_local_names(items: *EdItems, procedure, line: int) {
     }
 }
 
-fun ed_names(output, owner, procedure, file, line: int) {
+fun ed_names(output, owner, procedure, file, line, column: int) {
     items := EdItems{output: output}
     cp_put(output, ",\"items\":[")
     ed_item(*items, "asm", (kc_english() ? "asm(a, out b) {{ … }} — native instructions inside unsafe" : "asm(a, out b) {{ … }} — нативные инструкции внутри unsafe"))
@@ -246,7 +262,7 @@ fun ed_names(output, owner, procedure, file, line: int) {
     }
     ed_package_items(*items, owner, file, false)
     if procedure != 0 {
-        ed_local_names(*items, procedure, line)
+        ed_local_names(*items, procedure, line, column)
     }
     cp_put(output, "]")
 }

@@ -98,20 +98,16 @@ export fun kc_editor_target(file: int) -> int {
             return file
         }
     }
-    if !entry.main {
-        dir := folder
-        for _ in 0..5 {
-            if tr_text(dir).len == 0 {
-                break
-            }
-            if ed_has_main(dir) {
-                return dir
-            }
-            up := kc_path_parent(dir)
-            if path_same(up, dir) {
-                break
-            }
-            dir = up
+    // A parent project only compiles its own directory and its scripts/.
+    // An unrelated ancestor main.k must never replace the requested input.
+    if kind == 1 && ed_has_main(folder) {
+        return folder
+    }
+    if kind == 1 && path_leaf(tr_text(folder)) == "scripts" {
+        root := kc_path_parent(folder)
+        main := package_child(root, "main.k")
+        if path_file(main) && (manifest_project(root) || kc_scope_game_call(main)) {
+            return root
         }
     }
     if kind == 2 || entry.name.len == 0 || entry.name == "main" ||

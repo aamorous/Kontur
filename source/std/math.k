@@ -287,31 +287,91 @@ fun interpolate(a, b, t: simd f64[2]) -> simd f64[2] {
     return k_simd_f64x2_select(t == splat(f64(0)), a, k_simd_f64x2_select(t == weight, b, value))
 }
 
-fun interpolate(a, b, t: simd i32[4]) -> simd i32[4] = a + (b - a) * t
+// Select endpoints before subtracting, including mixed lanes. Even an
+// unused difference such as INT_MIN - INT_MAX traps in checked builds.
+fun interpolate(a, b, t: simd i32[4]) -> simd i32[4] {
+    start := k_simd_i32x4_select(t == splat(i32(1)), b, a)
+    end := k_simd_i32x4_select(t == splat(i32(0)), a, b)
+    return start + (end - start) * t
+}
 
-fun interpolate(a, b, t: simd u32[4]) -> simd u32[4] = a + (b - a) * t
+fun interpolate(a, b, t: simd u32[4]) -> simd u32[4] {
+    start := k_simd_u32x4_select(t == splat(u32(1)), b, a)
+    end := k_simd_u32x4_select(t == splat(u32(0)), a, b)
+    return start + (end - start) * t
+}
 
-fun interpolate(a, b, t: simd u64[2]) -> simd u64[2] = a + (b - a) * t
+fun interpolate(a, b, t: simd u64[2]) -> simd u64[2] {
+    start := k_simd_u64x2_select(t == splat(u64(1)), b, a)
+    end := k_simd_u64x2_select(t == splat(u64(0)), a, b)
+    return start + (end - start) * t
+}
 
-fun interpolate(a, b, t: &mat2) -> mat2 = a + (b - a) * t
+// Matrix and quaternion weights multiply on the right. Their endpoint
+// weights are the zero and identity elements, not a scalar per component.
+fun interpolate(a, b, t: &mat2) -> mat2 {
+    if t == mat2{} {
+        return a
+    }
+    if t == mat2{{1, 0}, {0, 1}} {
+        return b
+    }
+    return a + (b - a) * t
+}
 
-fun interpolate(a, b, t: &mat3) -> mat3 = a + (b - a) * t
+fun interpolate(a, b, t: &mat3) -> mat3 {
+    if t == mat3{} {
+        return a
+    }
+    if t == identity3() {
+        return b
+    }
+    return a + (b - a) * t
+}
 
-fun interpolate(a, b, t: &mat4) -> mat4 = a + (b - a) * t
+fun interpolate(a, b, t: &mat4) -> mat4 {
+    if t == mat4{} {
+        return a
+    }
+    if t == identity4() {
+        return b
+    }
+    return a + (b - a) * t
+}
 
-fun interpolate(a, b, t: &quat) -> quat = a + (b - a) * t
+fun interpolate(a, b, t: &quat) -> quat {
+    if t == quat{} {
+        return a
+    }
+    if t == identity_quat() {
+        return b
+    }
+    return a + (b - a) * t
+}
 
-fun interpolate(a, b, t: &ivec2) -> ivec2 = a + (b - a) * t
+fun interpolate(a, b, t: &ivec2) -> ivec2 {
+    return ivec2{interpolate(a.x, b.x, t.x), interpolate(a.y, b.y, t.y)}
+}
 
-fun interpolate(a, b, t: &ivec3) -> ivec3 = a + (b - a) * t
+fun interpolate(a, b, t: &ivec3) -> ivec3 {
+    return ivec3{interpolate(a.x, b.x, t.x), interpolate(a.y, b.y, t.y), interpolate(a.z, b.z, t.z)}
+}
 
-fun interpolate(a, b, t: &ivec4) -> ivec4 = a + (b - a) * t
+fun interpolate(a, b, t: &ivec4) -> ivec4 {
+    return ivec4{interpolate(a.x, b.x, t.x), interpolate(a.y, b.y, t.y), interpolate(a.z, b.z, t.z), interpolate(a.w, b.w, t.w)}
+}
 
-fun interpolate(a, b, t: &vec2) -> vec2 = a * (vec2{1, 1} - t) + b * t
+fun interpolate(a, b, t: &vec2) -> vec2 {
+    return vec2{interpolate(a.x, b.x, t.x), interpolate(a.y, b.y, t.y)}
+}
 
-fun interpolate(a, b, t: &vec3) -> vec3 = a * (vec3{1, 1, 1} - t) + b * t
+fun interpolate(a, b, t: &vec3) -> vec3 {
+    return vec3{interpolate(a.x, b.x, t.x), interpolate(a.y, b.y, t.y), interpolate(a.z, b.z, t.z)}
+}
 
-fun interpolate(a, b, t: &vec4) -> vec4 = a * (vec4{1, 1, 1, 1} - t) + b * t
+fun interpolate(a, b, t: &vec4) -> vec4 {
+    return vec4{interpolate(a.x, b.x, t.x), interpolate(a.y, b.y, t.y), interpolate(a.z, b.z, t.z), interpolate(a.w, b.w, t.w)}
+}
 
 // Interpolation and angles
 
@@ -425,7 +485,8 @@ fun wrap_forward[T](x, lo, hi: T) -> T {
     }
     // Most inputs are at most one period outside the interval.
     once := x < lo ? x + period : x - period
-    if once >= lo && once < hi {
+    // Rounding onto lo can hide a value just below the boundary.
+    if once > lo && once < hi {
         return once
     }
     // Take remainders first. Subtracting lo from x can lose low bits
@@ -448,20 +509,28 @@ fun wrap_forward[T](x, lo, hi: T) -> T {
 
 // Shortest signed turn from a to b in radians, in [-PI, PI]. For example, angle_diff(0.1, 6.2) < 0.
 pub fun angle_diff(a: f64, b: f64) -> f64 {
-    return wrap(b - a, -PI, PI)
+    turn := b - a
+    if is_inf(f64(turn)) {
+        turn = mod(b, TAU) - mod(a, TAU)
+    }
+    return wrap(turn, -PI, PI)
 }
 
 pub fun angle_diff(a: f32, b: f32) -> f32 {
-    return wrap(b - a, -f32(PI), f32(PI))
+    turn := b - a
+    if is_inf(f64(turn)) {
+        turn = mod(b, f32(TAU)) - mod(a, f32(TAU))
+    }
+    return wrap(turn, -f32(PI), f32(PI))
 }
 
 // Interpolate from angle a to b along the shortest arc for t in [0, 1].
 pub fun lerp_angle(a: f64, b: f64, t: f64) -> f64 {
-    return a + angle_diff(a, b) * t
+    return t == 0 ? a : a + angle_diff(a, b) * t
 }
 
 pub fun lerp_angle(a: f32, b: f32, t: f32) -> f32 {
-    return a + angle_diff(a, b) * t
+    return t == 0 ? a : a + angle_diff(a, b) * t
 }
 
 // Approximately equal if |a - b| <= eps.
@@ -670,49 +739,69 @@ pub fun perp(v: &vec2) -> vec2 {
     }
 }
 
+// Products of finite f32 components and squared lengths fit in f64.
+// Keep the scale factor wide until it has been applied to each component.
+fun wide_dot(a, b: &vec2) -> f64 = f64(a.x) * f64(b.x) + f64(a.y) * f64(b.y)
+
+fun wide_dot(a, b: &vec3) -> f64 = f64(a.x) * f64(b.x) + f64(a.y) * f64(b.y) + f64(a.z) * f64(b.z)
+
 // Reflect off a surface with unit normal n, like a ball bouncing off a wall.
 pub fun reflect(v: &vec2, n: &vec2) -> vec2 {
-    return v - n * (2 * dot(v, n))
+    k := 2 * wide_dot(v, n)
+    return vec2{f32(f64(v.x) - f64(n.x) * k), f32(f64(v.y) - f64(n.y) * k)}
 }
 
 pub fun reflect(v: &vec3, n: &vec3) -> vec3 {
-    return v - n * (2 * dot(v, n))
+    k := 2 * wide_dot(v, n)
+    return vec3{f32(f64(v.x) - f64(n.x) * k), f32(f64(v.y) - f64(n.y) * k), f32(f64(v.z) - f64(n.z) * k)}
 }
 
 // Component of a along b.
 pub fun project(a: &vec2, b: &vec2) -> vec2 {
-    d := dot(b, b)
-    return d == 0 ? vec2{} : b * (dot(a, b) / d)
+    d := wide_dot(b, b)
+    if d == 0 {
+        return vec2{}
+    }
+    k := wide_dot(a, b) / d
+    return vec2{f32(f64(b.x) * k), f32(f64(b.y) * k)}
 }
 
 pub fun project(a: &vec3, b: &vec3) -> vec3 {
-    d := dot(b, b)
-    return d == 0 ? vec3{} : b * (dot(a, b) / d)
+    d := wide_dot(b, b)
+    if d == 0 {
+        return vec3{}
+    }
+    k := wide_dot(a, b) / d
+    return vec3{f32(f64(b.x) * k), f32(f64(b.y) * k), f32(f64(b.z) * k)}
 }
 
 // Angle between the vectors in radians, in [0, PI].
-pub fun angle_between(a: &vec2, b: &vec2) -> f32 {
-    d := length(a) * length(b)
-    return d == 0 ? 0 : acosf(clamp(dot(a, b) / d, -1, 1))
+fun vector_angle[T](a, b: &T) -> f32 {
+    d := sqrt(wide_dot(a, a) * wide_dot(b, b))
+    return d == 0 ? 0 : f32(acos(clamp(wide_dot(a, b) / d, -1, 1)))
 }
 
-pub fun angle_between(a: &vec3, b: &vec3) -> f32 {
-    d := length(a) * length(b)
-    return d == 0 ? 0 : acosf(clamp(dot(a, b) / d, -1, 1))
-}
+pub fun angle_between(a: &vec2, b: &vec2) -> f32 = vector_angle(a, b)
 
-// Move at most step toward the target.
-pub fun move_toward(from: &vec2, to: &vec2, step: f32) -> vec2 {
+pub fun angle_between(a: &vec3, b: &vec3) -> f32 = vector_angle(a, b)
+
+// Move at most step toward the target. When even the distance overflows,
+// a quarter-scale difference fits for both two and three dimensions.
+fun vector_step[T](from, to: &T, step: f32) -> T {
     d := to - from
     n := length(d)
-    return n <= step || n == 0 ? to : from + d / n * step
+    if is_inf(f64(n)) {
+        d = to * f32(0.25) - from * f32(0.25)
+        n = length(d)
+    } else if n <= step || n == 0 {
+        return to
+    }
+    return from + d / n * step
 }
 
-pub fun move_toward(from: &vec3, to: &vec3, step: f32) -> vec3 {
-    d := to - from
-    n := length(d)
-    return n <= step || n == 0 ? to : from + d / n * step
-}
+pub fun move_toward(from: &vec2, to: &vec2, step: f32) -> vec2 = vector_step(from, to, step)
+
+pub fun move_toward(from: &vec3, to: &vec3, step: f32) -> vec3 = vector_step(from, to, step)
 
 // Component-wise minimum, maximum, absolute value, floor, ceiling and clamp.
 pub fun min(a: &vec2, b: &vec2) -> vec2 {
@@ -824,24 +913,17 @@ pub fun clamp(v: &vec4, lo: &vec4, hi: &vec4) -> vec4 {
 }
 
 // Interpolate from a at t = 0 to b at t = 1.
-fun interpolate_vector[T](a, b: &T, t: f32) -> T {
-    if t == 0 {
-        return a
-    }
-    if t == 1 {
-        return b
-    }
-    if t > 0 && t < 1 {
-        return a * (1 - t) + b * t
-    }
-    return a + (b - a) * t
+pub fun lerp(a: &vec2, b: &vec2, t: f32) -> vec2 {
+    return vec2{interpolate(a.x, b.x, t), interpolate(a.y, b.y, t)}
 }
 
-pub fun lerp(a: &vec2, b: &vec2, t: f32) -> vec2 = interpolate_vector(a, b, t)
+pub fun lerp(a: &vec3, b: &vec3, t: f32) -> vec3 {
+    return vec3{interpolate(a.x, b.x, t), interpolate(a.y, b.y, t), interpolate(a.z, b.z, t)}
+}
 
-pub fun lerp(a: &vec3, b: &vec3, t: f32) -> vec3 = interpolate_vector(a, b, t)
-
-pub fun lerp(a: &vec4, b: &vec4, t: f32) -> vec4 = interpolate_vector(a, b, t)
+pub fun lerp(a: &vec4, b: &vec4, t: f32) -> vec4 {
+    return vec4{interpolate(a.x, b.x, t), interpolate(a.y, b.y, t), interpolate(a.z, b.z, t), interpolate(a.w, b.w, t)}
+}
 
 // Vector angle from the x-axis in radians and a unit vector at that angle.
 pub fun angle(v: &vec2) -> f32 {
@@ -1111,22 +1193,24 @@ pub fun inverse(m: &mat3) -> mat3? {
 }
 
 pub fun inverse(m: &mat4) -> mat4? {
+    // Cofactors and the determinant can exceed f32 in either direction
+    // while every entry of both the matrix and its inverse still fits.
     a := m.x
     b := m.y
     c := m.z
     d := m.w
-    s0 := a.x * b.y - b.x * a.y
-    s1 := a.x * b.z - b.x * a.z
-    s2 := a.x * b.w - b.x * a.w
-    s3 := a.y * b.z - b.y * a.z
-    s4 := a.y * b.w - b.y * a.w
-    s5 := a.z * b.w - b.z * a.w
-    c5 := c.z * d.w - d.z * c.w
-    c4 := c.y * d.w - d.y * c.w
-    c3 := c.y * d.z - d.y * c.z
-    c2 := c.x * d.w - d.x * c.w
-    c1 := c.x * d.z - d.x * c.z
-    c0 := c.x * d.y - d.x * c.y
+    s0 := f64(a.x) * f64(b.y) - f64(b.x) * f64(a.y)
+    s1 := f64(a.x) * f64(b.z) - f64(b.x) * f64(a.z)
+    s2 := f64(a.x) * f64(b.w) - f64(b.x) * f64(a.w)
+    s3 := f64(a.y) * f64(b.z) - f64(b.y) * f64(a.z)
+    s4 := f64(a.y) * f64(b.w) - f64(b.y) * f64(a.w)
+    s5 := f64(a.z) * f64(b.w) - f64(b.z) * f64(a.w)
+    c5 := f64(c.z) * f64(d.w) - f64(d.z) * f64(c.w)
+    c4 := f64(c.y) * f64(d.w) - f64(d.y) * f64(c.w)
+    c3 := f64(c.y) * f64(d.z) - f64(d.y) * f64(c.z)
+    c2 := f64(c.x) * f64(d.w) - f64(d.x) * f64(c.w)
+    c1 := f64(c.x) * f64(d.z) - f64(d.x) * f64(c.z)
+    c0 := f64(c.x) * f64(d.y) - f64(d.x) * f64(c.y)
     det := s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0
     if det == 0 {
         return none
@@ -1134,16 +1218,16 @@ pub fun inverse(m: &mat4) -> mat4? {
     k := 1 / det
     return mat4{
         {
-            (b.y * c5 - b.z * c4 + b.w * c3) * k, (-a.y * c5 + a.z * c4 - a.w * c3) * k, (d.y * s5 - d.z * s4 + d.w * s3) * k, (-c.y * s5 + c.z * s4 - c.w * s3) * k
+            f32((f64(b.y) * c5 - f64(b.z) * c4 + f64(b.w) * c3) * k), f32((-f64(a.y) * c5 + f64(a.z) * c4 - f64(a.w) * c3) * k), f32((f64(d.y) * s5 - f64(d.z) * s4 + f64(d.w) * s3) * k), f32((-f64(c.y) * s5 + f64(c.z) * s4 - f64(c.w) * s3) * k)
         },
         {
-            (-b.x * c5 + b.z * c2 - b.w * c1) * k, (a.x * c5 - a.z * c2 + a.w * c1) * k, (-d.x * s5 + d.z * s2 - d.w * s1) * k, (c.x * s5 - c.z * s2 + c.w * s1) * k
+            f32((-f64(b.x) * c5 + f64(b.z) * c2 - f64(b.w) * c1) * k), f32((f64(a.x) * c5 - f64(a.z) * c2 + f64(a.w) * c1) * k), f32((-f64(d.x) * s5 + f64(d.z) * s2 - f64(d.w) * s1) * k), f32((f64(c.x) * s5 - f64(c.z) * s2 + f64(c.w) * s1) * k)
         },
         {
-            (b.x * c4 - b.y * c2 + b.w * c0) * k, (-a.x * c4 + a.y * c2 - a.w * c0) * k, (d.x * s4 - d.y * s2 + d.w * s0) * k, (-c.x * s4 + c.y * s2 - c.w * s0) * k
+            f32((f64(b.x) * c4 - f64(b.y) * c2 + f64(b.w) * c0) * k), f32((-f64(a.x) * c4 + f64(a.y) * c2 - f64(a.w) * c0) * k), f32((f64(d.x) * s4 - f64(d.y) * s2 + f64(d.w) * s0) * k), f32((-f64(c.x) * s4 + f64(c.y) * s2 - f64(c.w) * s0) * k)
         },
         {
-            (-b.x * c3 + b.y * c1 - b.z * c0) * k, (a.x * c3 - a.y * c1 + a.z * c0) * k, (-d.x * s3 + d.y * s1 - d.z * s0) * k, (c.x * s3 - c.y * s1 + c.z * s0) * k
+            f32((-f64(b.x) * c3 + f64(b.y) * c1 - f64(b.z) * c0) * k), f32((f64(a.x) * c3 - f64(a.y) * c1 + f64(a.z) * c0) * k), f32((-f64(d.x) * s3 + f64(d.y) * s1 - f64(d.z) * s0) * k), f32((f64(c.x) * s3 - f64(c.y) * s1 + f64(c.z) * s0) * k)
         }
     }
 }
@@ -1250,28 +1334,24 @@ pub fun look_at(eye: &vec3, target: &vec3, up: &vec3) -> mat4 {
 // The near and far planes bound the visible range and map to depths 0 and 1.
 pub fun perspective(fovy: f32, aspect: f32, near: f32, far: f32) -> mat4 {
     t := 1 / tanf(fovy / 2)
+    depth := f64(far) / (f64(near) - f64(far))
     return mat4{
         {
             t / aspect, 0, 0, 0
-        }, {0, t, 0, 0}, {0, 0, far / (near - far), -1}, {0, 0, near * far / (near - far), 0}
+        }, {0, t, 0, 0}, {0, 0, f32(depth), -1}, {0, 0, f32(f64(near) * depth), 0}
     }
 }
 
 // Orthographic projection shows the box left..right, bottom..top, near..far with depth in [0, 1].
 pub fun ortho(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) -> mat4 {
+    width := f64(right) - f64(left)
+    height := f64(top) - f64(bottom)
+    depth := f64(near) - f64(far)
     return mat4{
-        {
-            2 / (right - left), 0, 0, 0
-        },
-        {
-            0, 2 / (top - bottom), 0, 0
-        },
-        {
-            0, 0, 1 / (near - far), 0
-        },
-        {
-            -(right + left) / (right - left), -(top + bottom) / (top - bottom), near / (near - far), 1
-        }
+        {f32(2 / width), 0, 0, 0},
+        {0, f32(2 / height), 0, 0},
+        {0, 0, f32(1 / depth), 0},
+        {f32(-(f64(right) + f64(left)) / width), f32(-(f64(top) + f64(bottom)) / height), f32(f64(near) / depth), 1}
     }
 }
 
@@ -1381,8 +1461,13 @@ pub fun conjugate(q: &quat) -> quat {
 
 pub fun inverse(q: &quat) -> quat {
     d := dot(q, q)
-    if d == 0 {
-        return identity_quat()
+    if rescale_square(d) {
+        size := largest_axis(q)
+        if size == 0 {
+            return identity_quat()
+        }
+        u := q / size
+        return conjugate(u) / dot(u, u) / size
     }
     return conjugate(q) / d
 }

@@ -2485,7 +2485,7 @@ fun main() {
 П.у.с.к.
 уровень 2!, 17, true
 [   5] [5   ] [0005] [3.14] [ff] [101]</pre></div></div></div>
-<p>Для русских имён — <code>strings.compare_ru(a, b)</code>: результат <code>-1</code>, <code>0</code> или <code>1</code>, регистр русских и латинских букв не учитывается, <code>ё</code> стоит после <code>е</code>. Операторы строк остаются побайтовыми. Это явное сравнение русского алфавита, без полной Unicode-нормализации и правил всех языков.</p>
+<p>Для русских имён — <code>strings.compare_ru(a, b)</code>: результат <code>-1</code>, <code>0</code> или <code>1</code>, регистр не учитывается для русского алфавита, ASCII и латинских пар, поддерживаемых <code>strings.to_lower</code>. Буква <code>ё</code> стоит после <code>е</code>. Операторы строк остаются побайтовыми. Это явное сравнение русского алфавита, без полной Unicode-нормализации и правил всех языков.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">import "std:fmt"
 import "std:strings"
 import "std:sort"
@@ -2639,7 +2639,7 @@ fun main() {
     c := a.clone()
     assert(a.value + b.value + c.value == 9)
 }</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ запустить</button><span class="took">Для запуска откройте HTML в браузере с JavaScript.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Вывод</div><pre>(ничего не напечатала)</pre></div></div></div>
-<p>Сам литерал не проверяет условие <code>value &gt; 0</code>: полное <code>Positive{value: -1}</code> внутри пакета допустимо. Для публичного типа поля оставляют без <code>pub</code>, а наружу дают проверяющий конструктор. Если есть закрытые поля, другой пакет не может создать структуру литералом, включая <code>{}</code> или частичный набор публичных полей. Пустые <code>list[Positive]</code>, <code>map[int, Positive]</code>, <code>pool[Positive]</code> и <code>Positive?</code> доступны без создания элемента, в том числе без явного инициализатора. Объявление <code>value: Positive</code> из другого пакета по-прежнему требует конструктора.</p>
+<p>Сам литерал не проверяет условие <code>value &gt; 0</code>: полное <code>Positive{value: -1}</code> внутри пакета допустимо. Для публичного типа поля оставляют без <code>pub</code>, а наружу дают проверяющий конструктор. Другой пакет может опустить закрытые поля, но не может задать их по имени или по позиции. Пустые <code>list[Positive]</code>, <code>map[int, Positive]</code>, <code>pool[Positive]</code> и <code>Positive?</code> доступны без создания элемента, в том числе без явного инициализатора. И <code>value: Positive</code>, и <code>Positive{}</code> создают нулевое значение без вызова конструктора. Учитывайте этот случай в операциях над <code>Positive</code>.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">struct Counter {
     value: int
 }
@@ -2655,7 +2655,7 @@ fun main() {
     c := Counter{value: 3}
     assert(current.value == 7 &amp;&amp; a.value == 7 &amp;&amp; b.value == 0 &amp;&amp; c.value == 3)
 }</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ запустить</button><span class="took">Для запуска откройте HTML в браузере с JavaScript.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Вывод</div><pre>(ничего не напечатала)</pre></div></div></div>
-<p><code>Counter{}</code> не вызывает <code>initial()</code>: у <code>b.value</code> будет 0. Чтобы получить 7, пишут <code>initial()</code> — так же и для поля, элемента массива или записи map. Незаданные поля и элементы массива получают структурные пустые значения; закрытый конструктор нельзя обойти через такие вложенные значения.</p>
+<p><code>Counter{}</code> не вызывает <code>initial()</code>: у <code>b.value</code> будет 0. Чтобы получить 7, пишут <code>initial()</code> — так же и для поля, элемента массива или записи map. Незаданные поля и элементы массива получают начальные значения своих типов. Это правило действует и для вложенных структур с закрытыми полями.</p>
 <div class="ex" data-verb="build"><div class="code"><span class="tag">не соберётся</span><pre class="k">fun main() {
     pending: int or string // нужно явно задать ok значение или fail ошибка
 }
@@ -4437,7 +4437,7 @@ fun main() {
     assert(copies == 1 &amp;&amp; copied_key.id == 7)
 }</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ запустить</button><span class="took">Для запуска откройте HTML в браузере с JavaScript.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Вывод</div><pre>(ничего не напечатала)</pre></div></div></div>
 <p><code>m[k]</code> без ключа — паника; мягко — <code>m.get(k)</code> (<code>V?</code>) или <code>m.has(k)</code>. <code>for v in m.get(k)</code> — ошибка: <code>get</code> ничего не меняет, цикл бы не кончился; одно значение — <code>if v := m.get(k)</code>.</p>
-<p>Изменение через <code>m[k]</code> создаёт отсутствующую запись с пустым значением типа, как <code>V{}</code>: <code>m[k].push(x)</code>, <code>m[k].field = v</code>, <code>f(*m[k])</code>, вложенное <code>m[a][b].push(x)</code> — как <code>m[k] += 1</code>. Для enum это может быть первый объявленный вариант, а не число 0. Создание такого значения должно быть разрешено в текущем пакете: закрытый конструктор нельзя обойти через отсутствующий ключ. Можно явно вставить готовое <code>m[k] = create_value()</code>. Чтение ключ не создаёт. Существующие ограничения заимствования действуют и при таком добавлении: пока идёт обход map или живёт вид на его элемент, вставка запрещена.</p>
+<p>Изменение через <code>m[k]</code> создаёт отсутствующую запись с пустым значением типа, как <code>V{}</code>: <code>m[k].push(x)</code>, <code>m[k].field = v</code>, <code>f(*m[k])</code>, вложенное <code>m[a][b].push(x)</code> — как <code>m[k] += 1</code>. Для enum это может быть первый объявленный вариант, а не число 0. У структуры закрытые поля получают начальные значения без вызова конструктора. Можно явно вставить готовое <code>m[k] = create_value()</code>. Чтение ключ не создаёт. Существующие ограничения заимствования действуют и при таком добавлении: пока идёт обход map или живёт вид на его элемент, вставка запрещена.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">import "std:fmt"
 
 struct Cell {
@@ -5277,7 +5277,7 @@ pub fun rect(w: f64, h: f64) -&gt; Rect {
 fun check(r: &amp;Rect) -&gt; bool {     // внутренняя
     return r.cache &gt; 0
 }</pre></div>
-<p>Снаружи: <code>geom.rect(2, 3)</code>, <code>r.w</code>, <code>geom.made</code>, <code>geom.Format.A3</code> — можно; <code>geom.check(r)</code>, <code>r.cache</code>, <code>geom.made = 0</code> — ошибки компилятора. У <code>Rect</code> есть закрытое поле, поэтому все её литералы снаружи запрещены: <code>geom.Rect{}</code>, <code>geom.Rect{w: 2, h: 3}</code> и <code>geom.Rect{2, 3, 6}</code>. Проверяющий конструктор <code>geom.rect(...)</code> создаёт значение внутри пакета.</p>
+<p>Снаружи: <code>geom.rect(2, 3)</code>, <code>r.w</code>, <code>geom.made</code>, <code>geom.Format.A3</code> — можно; <code>geom.check(r)</code>, <code>r.cache</code>, <code>geom.made = 0</code> — ошибки компилятора. В другом пакете можно написать <code>geom.Rect{}</code> или <code>geom.Rect{w: 2, h: 3}</code>. Пропущенное поле <code>cache</code> получит ноль. Запись <code>geom.Rect{2, 3, 6}</code> запрещена, поскольку третье значение задаёт закрытое поле. Вызывайте <code>geom.rect(2, 3)</code>, если нужно вычислить площадь и увеличить <code>geom.made</code>.</p>
 <ul>
 <li>Так тип сам решает, что в нём трогать: у <code>net.Conn</code> соединение внутри не тронуть — только их процедуры.</li>
 <li>Обобщённая процедура пакета видит и то, что даёт её тип: <code>coll.names(s)</code> зовёт <code>name(x)</code> у типа программы, хоть та без <code>pub</code>. Закрытые функции своего пакета ей также доступны. Явное <code>foreign.helper(...)</code> из другого пакета требует <code>pub</code>, в том числе внутри обобщённой процедуры.</li>
@@ -9003,7 +9003,7 @@ fun add(a: int, b: int) -&gt; int {
 <div class="code"><pre>$ kontur test math.k
 ok math.k adds
 ok math.k parses</pre></div>
-<p>Тест-программа — файл с ожидаемым в комментариях в конце: <code>// Вывод:</code> и строки вывода, <code>// ошибка: …</code> (не должна собраться), <code>// паника: …</code>. Примеры находятся в <code>tests/regressions</code>. По умолчанию <code>kontur test</code> запускает ASan и UBSan. В Linux проверка утечек включена, а на macOS отключена для совместимости с Apple Clang. Можно задать свои <code>ASAN_OPTIONS</code>. Флаг <code>--plain</code> отключает санитайзеры.</p>
+<p>Тест-программа — файл с ожидаемым в комментариях в конце: <code>// Вывод:</code> и строки вывода, <code>// ошибка: …</code> (не должна собраться), <code>// паника: …</code>. Для паники, которая возникает только при включённых проверках, укажите <code>// паника с проверками: …</code>. Тогда <code>--plain</code> пропустит запуск <code>main</code> и выполнит соседние <code>@test</code>. Обычное завершение с кодом 1 проверяйте через <code>// код выхода: 1</code>. Примеры находятся в <code>tests/regressions</code>. По умолчанию <code>kontur test</code> запускает ASan и UBSan. В Linux проверка утечек включена, а на macOS отключена для совместимости с Apple Clang. Можно задать свои <code>ASAN_OPTIONS</code>. Флаг <code>--plain</code> отключает санитайзеры.</p>
 <p><b>Задачи — в одном порядке.</b> Обычно задачи идут на нескольких потоках, и порядок у них каждый раз свой: тест, который иногда падает, не повторить. <code>kontur test --seed 7</code> (или <code class="wrap">KONTUR_SEED=7 ./программа</code>) — все задачи по одной, на главном потоке, пока он ждёт; какая из готовых идёт первой, решает зерно. Одно зерно — один и тот же порядок при каждом прогоне, другое зерно — другой порядок: прогнать тест с зёрнами 1..100 — проверить сто порядков, а упавший повторить своим зерном. В самом тесте — строка <code>// зерно: 7</code>. Зерно не трогает потоки <code>thread f(x)</code>, сеть и таймеры: их время — не от планировщика.</p>
 <div class="native-example"><div class="code"><pre class="k">import "std:fmt"
 

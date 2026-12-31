@@ -48,7 +48,7 @@ fun check(r: &Rect) -> bool {     // internal
 }
 ```
 
-Other packages can use `geom.rect(2, 3)`, `r.w`, `geom.made` and `geom.Format.A3`. Calls to `geom.check(r)`, access to `r.cache` and writes to `geom.made` are rejected. Since `Rect` has a private field, outside code cannot construct it with a literal, even `geom.Rect{}` or a partial initializer. Call the checked factory `geom.rect(...)`.
+Other packages can use `geom.rect(2, 3)`, `r.w`, `geom.made` and `geom.Format.A3`. Calls to `geom.check(r)`, access to `r.cache` and writes to `geom.made` are rejected. Both `geom.Rect{}` and `geom.Rect{w: 2, h: 3}` leave `cache` at zero. `geom.Rect{2, 3, 6}` fails because its third argument sets the private field. Use `geom.rect(2, 3)` to compute the area and increment `geom.made`.
 
 - A package controls access to its implementation. For example, callers use the functions provided for `net.Conn` to work with a connection.
 - A generic function can call operations supplied by its type argument. For example, `coll.names(s)` can resolve a local `name(x)` supplied by the program. It may also use private functions of its own package. An explicit reference to `foreign.helper(...)` still requires `pub`.

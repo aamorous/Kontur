@@ -172,7 +172,7 @@ fun main() {
 }
 ```
 
-Use `strings.compare_ru(a, b)` to sort Russian names. It returns `-1`, `0` or `1`, ignores the case of Russian and Latin letters and places `ё` after `е`. It implements Russian alphabetical ordering with limited normalization. Ordinary operators continue to compare bytes.
+Use `strings.compare_ru(a, b)` to sort Russian names. It returns `-1`, `0` or `1`, places `ё` after `е` and ignores case for the Russian alphabet, ASCII and the Latin pairs supported by `strings.to_lower`. It implements Russian alphabetical ordering with limited normalization. Ordinary operators continue to compare bytes.
 
 ```k run
 import "std:fmt"
@@ -348,7 +348,7 @@ fun main() {
 }
 ```
 
-A struct literal alone does not enforce `value > 0`. Code inside the package can still write `Positive{value: -1}`. For a public type, keep the fields private and expose a checked constructor. Other packages cannot use `{}` or a partial literal to bypass private fields. They can create empty `list[Positive]`, `map[int, Positive]`, `pool[Positive]` and `Positive?` values. Creating a `Positive` still requires the constructor.
+A struct literal alone does not enforce `value > 0`. Code inside the package can still write `Positive{value: -1}`. For a public type, keep the fields private and expose a checked constructor. Other packages can omit private fields but cannot set them by name or position. They can create empty `list[Positive]`, `map[int, Positive]`, `pool[Positive]` and `Positive?` values. Both `value: Positive` and `Positive{}` create a zero value without calling the constructor. Account for this case in operations on `Positive`.
 
 ```k run
 struct Counter {
@@ -368,7 +368,7 @@ fun main() {
 }
 ```
 
-`Counter{}` sets `b.value` to zero. To obtain 7, call `initial()` explicitly, including for struct fields, array elements or map entries. Nested default values respect private constructors.
+`Counter{}` sets `b.value` to zero. To obtain 7, call `initial()` explicitly, including for struct fields, array elements or map entries. Nested structs also receive their default values, including private fields.
 
 **Expected compile error**
 

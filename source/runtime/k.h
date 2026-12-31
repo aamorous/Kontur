@@ -2075,9 +2075,12 @@ static K_UNUSED void k_text_float32(k_Text *t, f32 v) {
 
 // {x:.2}: a fraction with so many digits after the point
 static K_UNUSED void k_text_float_prec(k_Text *t, f64 v, int prec) {
-    char b[400];
+    // sign + 309 integer digits + decimal point + up to 99 digits + NUL
+    char b[1 + 309 + 1 + 99 + 1];
     int n = snprintf(b, sizeof b, "%.*f", prec, v);
-    k_text_put(t, b, (size_t)(n < (int)sizeof b ? n : (int)sizeof b - 1));
+    if (n < 0 || (size_t)n >= sizeof b)
+        k_die("float formatting failed");
+    k_text_put(t, b, (size_t)n);
 }
 
 // {n:x}, {n:X}, {n:b}, {n:o}: an integer in base 16, 2 or 8 (a negative one: -, then its size)
@@ -9679,8 +9682,8 @@ static k_rune k_ru_weight(k_rune r) {
         r += 0x20;
     if (r == 0x401)
         r = 0x451;
-    if (r >= 'A' && r <= 'Z')
-        r += 'a' - 'A';
+    if (r < 128 || (r >= 0xc0 && r <= 0x17e))
+        r = (k_rune)k_case_pair((unsigned)r, false);
     if (r == 0x451)
         return 0x435 * 2 + 1;
     return r * 2;
@@ -9863,7 +9866,7 @@ static K_UNUSED int k_json_hex4(k_Json *j) {
 
 // Find the next escape, quote or control byte. Only read full words inside
 // the supplied span. A candidate word is checked bytewise, in input order.
-static inline const u8 *k_json_plain_end(const u8 *p, const u8 *end) {
+static inline const u8 *k_json_plain_end(const u8 *p, const u8 *end, bool validate) {
     const u64 ones = 0x0101010101010101ULL;
     while (end - p >= 8) {
         u64 x;
@@ -9871,12 +9874,26 @@ static inline const u8 *k_json_plain_end(const u8 *p, const u8 *end) {
         u64 quote = x ^ (ones * '"'), slash = x ^ (ones * '\\');
         u64 candidates = ((quote - ones) & ~quote) | ((slash - ones) & ~slash) |
                          ((x - 32 * ones) & ~x);
+        if (validate)
+            candidates |= x;
         if (candidates & (ones * 128))
             break;
         p += 8;
     }
-    while (p < end && *p >= 0x20 && *p != '"' && *p != '\\')
-        p++;
+    while (p < end && *p >= 0x20 && *p != '"' && *p != '\\') {
+        if (validate && *p >= 128) {
+            // Invalid UTF-8 consumes only its first byte. Stop at that byte
+            // so the diagnostic points to the start of the broken sequence.
+            k_int width = 0;
+            k_str tail = {p, end - p};
+            k_str_next_rune(tail, &width);
+            if (width == 1)
+                break;
+            p += width;
+        } else {
+            p++;
+        }
+    }
     return p;
 }
 
@@ -9892,7 +9909,12 @@ static K_UNUSED bool k_json_read_string(k_Json *j, k_String *out, bool borrow) {
     k_String s = {0};
     for (;;) {
         const u8 *start = j->p;
-        j->p = k_json_plain_end(start, j->end);
+        j->p = k_json_plain_end(start, j->end, true);
+        if (j->p < j->end && *j->p >= 128) {
+            k_String_drop(&s);
+            k_json_fail(j, "invalid UTF-8");
+            return false;
+        }
         k_str run = {start, j->p - start};
         if (j->p < j->end && *j->p == '"' && !s.len) {
             s = borrow ? k_String_lit(run) : k_String_from(run);
@@ -10316,7 +10338,7 @@ static K_UNUSED void k_json_put_str(k_Text *t, k_str s) {
     k_int from = 0;
     while (from < s.len) {
         const u8 *end = s.ptr + s.len;
-        const u8 *next = k_json_plain_end(s.ptr + from, end);
+        const u8 *next = k_json_plain_end(s.ptr + from, end, false);
         k_text_put(t, s.ptr + from, (size_t)(next - (s.ptr + from)));
         if (next == end)
             break;

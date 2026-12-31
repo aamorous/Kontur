@@ -272,7 +272,7 @@ fun main() {
 
 Reading `m[k]` panics if the key is absent. Use `m.get(k)` for `V?` or `m.has(k)` to test membership. Write `if v := m.get(k)` to inspect one value. The compiler rejects `for v in m.get(k)` because the call never advances.
 
-Mutation through `m[k]` creates a missing entry with the initial value of `V`. This includes `m[k].push(x)`, `m[k].field = v`, `f(*m[k])` and `m[a][b].push(x)`. For an enum the initial value may be the first declared variant. The current package must be able to construct the value, so private constructors remain protected. Insert a ready value with `m[k] = create_value()`. Reads never create entries. Insertion is forbidden during iteration or while an element remains borrowed.
+Mutation through `m[k]` creates a missing entry with the initial value of `V`. This includes `m[k].push(x)`, `m[k].field = v`, `f(*m[k])` and `m[a][b].push(x)`. For an enum the initial value may be the first declared variant. Private fields receive their default values without a constructor call. Insert a ready value with `m[k] = create_value()`. Reads never create entries. Insertion is forbidden during iteration or while an element remains borrowed.
 
 ```k run
 import "std:fmt"

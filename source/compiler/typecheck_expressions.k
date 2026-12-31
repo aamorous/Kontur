@@ -528,6 +528,14 @@ fun tc_expect_assignable(expression, target: int) {
     }
 }
 
+// Round to the destination format just as constant evaluation does. A
+// decimal slightly above the largest finite value may still round to it.
+fun tc_float_overflow(expression, type_id: int) -> bool {
+    value := tc_expr_kind(expression) == ExprKind.Integer ? f64(kc_tc_expr(expression, 17) as u64) : kc_cv_expression_real(expression)
+    rounded := ce_round(type_id, value)
+    return rounded > 1.7976931348623157e308 || rounded < -1.7976931348623157e308
+}
+
 fun tc_fits(expression, type_id: int) {
     negative := tc_context(5) == expression
     value := kc_tc_expr(expression, 17) as u64
@@ -588,6 +596,10 @@ fun kc_typecheck_expr(expression, wanted: int) -> int {
         type_id = builtins.int_id
     }
     kc_tc_expr_set(expression, 2, type_id)
+    if tc_kind(type_id) == TcTypeKind.Float && (tc_expr_kind(expression) == ExprKind.Float ||
+        (tc_expr_kind(expression) == ExprKind.Integer && tc_half(type_id))) && tc_float_overflow(expression, type_id) {
+        tc_error(expression, kc_english() ? "numeric literal is out of range for {tc_name(type_id)}" : "числовой литерал не помещается в {tc_name(type_id)}")
+    }
     if context != 0 && kc_tc_type(context, 5) != 0 && kc_tc_type(type_id, 5) == 0 &&
     (type_id == kc_tc_type(context, 1) || (tc_literal(expression) && tc_numeric(type_id))) {
         if tc_literal(expression) {
@@ -1496,7 +1508,19 @@ fun tc_check_convert(expression, target: int) -> int {
     }
     argument := kc_tc_item(0, expression, 0)
     fractional := tc_literal(argument) && tc_has_float(argument)
-    source := kc_typecheck_expr(argument, tc_numeric(target) && !(tc_integer(target) && fractional) ? target : 0)
+    wanted := tc_numeric(target) && !(tc_integer(target) && fractional) ? target : 0
+    // An explicit narrowing conversion may intentionally produce infinity.
+    // Type its operand at full precision if it does not fit directly.
+    if tc_kind(target) == TcTypeKind.Float && kc_tc_type(target, 14) < 64 && tc_literal(argument) {
+        number := argument
+        for tc_expr_kind(number) == ExprKind.Unary {
+            number = kc_tc_expr(number, 3)
+        }
+        if (tc_expr_kind(number) == ExprKind.Integer || tc_expr_kind(number) == ExprKind.Float) && tc_float_overflow(number, target) {
+            wanted = builtins.f64_id
+        }
+    }
+    source := kc_typecheck_expr(argument, wanted)
     kc_use_value(argument, target == source && target != builtins.string_id)
     from := tc_kind(source)
     to := tc_kind(target)

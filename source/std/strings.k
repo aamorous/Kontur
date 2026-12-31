@@ -383,7 +383,9 @@ pub fun parse_int(s: &string) -> int or string {
     }
 }
 
-// Compare in Russian alphabetical order, ignoring case and placing ё after е. Ordinary operators compare bytes.
+// Russian alphabetical order with ё after е. Ignore case for the Russian
+// alphabet and the Latin pairs handled by to_lower. Other characters keep
+// their code-point order. Ordinary operators compare bytes.
 pub fun compare_ru(a, b: &string) -> int {
     return k_strings_compare_ru(a, b)
 }

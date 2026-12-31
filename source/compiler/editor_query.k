@@ -352,7 +352,7 @@ fun ed_help_output(output: int, help: &EdHelp) {
     }
 }
 
-fun ed_owner_at(file, line: int) -> int {
+fun ed_owner_at(file, line, column: int) -> int {
     best, start := 0, 0
     if file != 0 {
         for i in 0..kc_sp_count(3, file) {
@@ -362,7 +362,7 @@ fun ed_owner_at(file, line: int) -> int {
             }
             procedure := kc_sp_decl(decl, 5)
             at := kc_sp_proc(procedure, 5)
-            if kc_tc_proc(procedure, 17) != 0 && at <= line && at > start {
+            if at > start && ed_in_block(kc_tc_proc(procedure, 17), line, column) {
                 best = procedure
                 start = at
             }
@@ -374,7 +374,7 @@ fun ed_owner_at(file, line: int) -> int {
 fun kc_editor_query(output, packages, source, line, column, mode: int) {
     file := ed_file(packages, source)
     if mode == 'n' {
-        ed_names(output, file.owner, ed_owner_at(file.node, line), source, line)
+        ed_names(output, file.owner, ed_owner_at(file.node, line, column), source, line, column)
         return
     }
     query := EdQuery{source: source, line: line, column: column, completion: mode == 'c'}

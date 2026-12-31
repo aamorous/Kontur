@@ -444,6 +444,23 @@ fun indent(text: &string) -> int {
     return at
 }
 
+// A leading tab reaches the next four-column stop. Return the number of
+// bytes to strip, preserving tabs and spaces inside the code itself.
+fun code_indent(text: &string) -> int {
+    for i in 0..4 {
+        if i >= text.len {
+            return 0
+        }
+        if text[i] == '\t' {
+            return i + 1
+        }
+        if text[i] != ' ' {
+            return 0
+        }
+    }
+    return 4
+}
+
 fun marker(text: &string) -> Marker {
     at := indent(text)
     if at > 3 || at == text.len {
@@ -604,11 +621,14 @@ fun blocks(lines: &list[string], level: int, paragraph_tags: bool, out: *string,
             put(*out, "</code></pre>\n", bounds)?
             continue
         }
-        if indent(lines[at]) >= 4 {
+        if code_indent(lines[at]) != 0 {
             put(*out, "<pre><code>", bounds)?
-            for at < lines.len && (indent(lines[at]) >= 4 || strings.trim(lines[at]).len == 0) {
-                if lines[at].len >= 4 {
-                    escaped(*out, lines[at][4..], bounds)?
+            for at < lines.len {
+                remove := code_indent(lines[at])
+                if remove != 0 {
+                    escaped(*out, lines[at][remove..], bounds)?
+                } else if strings.trim(lines[at]).len != 0 {
+                    break
                 }
                 put(*out, "\n", bounds)?
                 at += 1
@@ -793,6 +813,11 @@ pub fun render(text: &string, max_input: int = 16777216, max_output: int = 67108
 pub fun inline(text: &string, max_input: int = 16777216, max_output: int = 67108864, max_depth: int = 64) -> string or string {
     bounds := prepare(text, max_input, max_output, max_depth)?
     out: string
-    inline_text(text, 0, text.len, 0, true, *out, *bounds)?
+    if strings.contains(text, "\r") {
+        normalized := strings.replace(strings.replace(text, "\r\n", "\n"), "\r", "\n")
+        inline_text(&normalized, 0, normalized.len, 0, true, *out, *bounds)?
+    } else {
+        inline_text(text, 0, text.len, 0, true, *out, *bounds)?
+    }
     return ok out
 }

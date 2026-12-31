@@ -2498,7 +2498,7 @@ fun main() {
 П.у.с.к.
 level 2!, 8, true
 [   5] [5   ] [0005] [3.14] [ff] [101]</pre></div></div></div>
-<p>Use <code>strings.compare_ru(a, b)</code> to sort Russian names. It returns <code>-1</code>, <code>0</code> or <code>1</code>, ignores the case of Russian and Latin letters and places <code>ё</code> after <code>е</code>. It implements Russian alphabetical ordering with limited normalization. Ordinary operators continue to compare bytes.</p>
+<p>Use <code>strings.compare_ru(a, b)</code> to sort Russian names. It returns <code>-1</code>, <code>0</code> or <code>1</code>, places <code>ё</code> after <code>е</code> and ignores case for the Russian alphabet, ASCII and the Latin pairs supported by <code>strings.to_lower</code>. It implements Russian alphabetical ordering with limited normalization. Ordinary operators continue to compare bytes.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">program</span><pre class="k">import "std:fmt"
 import "std:strings"
 import "std:sort"
@@ -2654,7 +2654,7 @@ fun main() {
     c := a.clone()
     assert(a.value + b.value + c.value == 9)
 }</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ run</button><span class="took">To run this example, open the HTML in a browser with JavaScript enabled.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Output</div><pre>(no output)</pre></div></div></div>
-<p>A struct literal alone does not enforce <code>value &gt; 0</code>. Code inside the package can still write <code>Positive{value: -1}</code>. For a public type, keep the fields private and expose a checked constructor. Other packages cannot use <code>{}</code> or a partial literal to bypass private fields. They can create empty <code>list[Positive]</code>, <code>map[int, Positive]</code>, <code>pool[Positive]</code> and <code>Positive?</code> values. Creating a <code>Positive</code> still requires the constructor.</p>
+<p>A struct literal alone does not enforce <code>value &gt; 0</code>. Code inside the package can still write <code>Positive{value: -1}</code>. For a public type, keep the fields private and expose a checked constructor. Other packages can omit private fields but cannot set them by name or position. They can create empty <code>list[Positive]</code>, <code>map[int, Positive]</code>, <code>pool[Positive]</code> and <code>Positive?</code> values. Both <code>value: Positive</code> and <code>Positive{}</code> create a zero value without calling the constructor. Account for this case in operations on <code>Positive</code>.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">program</span><pre class="k">struct Counter {
     value: int
 }
@@ -2670,7 +2670,7 @@ fun main() {
     c := Counter{value: 3}
     assert(current.value == 7 &amp;&amp; a.value == 7 &amp;&amp; b.value == 0 &amp;&amp; c.value == 3)
 }</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ run</button><span class="took">To run this example, open the HTML in a browser with JavaScript enabled.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Output</div><pre>(no output)</pre></div></div></div>
-<p><code>Counter{}</code> sets <code>b.value</code> to zero. To obtain 7, call <code>initial()</code> explicitly, including for struct fields, array elements or map entries. Nested default values respect private constructors.</p>
+<p><code>Counter{}</code> sets <code>b.value</code> to zero. To obtain 7, call <code>initial()</code> explicitly, including for struct fields, array elements or map entries. Nested structs also receive their default values, including private fields.</p>
 <div class="ex" data-verb="build"><div class="code"><span class="tag">will not compile</span><pre class="k">fun main() {
     pending: int or string // pending must be initialized with ok or fail
 }
@@ -4457,7 +4457,7 @@ fun main() {
     assert(copies == 1 &amp;&amp; copied_key.id == 7)
 }</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ run</button><span class="took">To run this example, open the HTML in a browser with JavaScript enabled.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Output</div><pre>(no output)</pre></div></div></div>
 <p>Reading <code>m[k]</code> panics if the key is absent. Use <code>m.get(k)</code> for <code>V?</code> or <code>m.has(k)</code> to test membership. Write <code>if v := m.get(k)</code> to inspect one value. The compiler rejects <code>for v in m.get(k)</code> because the call never advances.</p>
-<p>Mutation through <code>m[k]</code> creates a missing entry with the initial value of <code>V</code>. This includes <code>m[k].push(x)</code>, <code>m[k].field = v</code>, <code>f(*m[k])</code> and <code>m[a][b].push(x)</code>. For an enum the initial value may be the first declared variant. The current package must be able to construct the value, so private constructors remain protected. Insert a ready value with <code>m[k] = create_value()</code>. Reads never create entries. Insertion is forbidden during iteration or while an element remains borrowed.</p>
+<p>Mutation through <code>m[k]</code> creates a missing entry with the initial value of <code>V</code>. This includes <code>m[k].push(x)</code>, <code>m[k].field = v</code>, <code>f(*m[k])</code> and <code>m[a][b].push(x)</code>. For an enum the initial value may be the first declared variant. Private fields receive their default values without a constructor call. Insert a ready value with <code>m[k] = create_value()</code>. Reads never create entries. Insertion is forbidden during iteration or while an element remains borrowed.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">program</span><pre class="k">import "std:fmt"
 
 struct Cell {
@@ -5299,7 +5299,7 @@ pub fun rect(w: f64, h: f64) -&gt; Rect {
 fun check(r: &amp;Rect) -&gt; bool {     // internal
     return r.cache &gt; 0
 }</pre></div>
-<p>Other packages can use <code>geom.rect(2, 3)</code>, <code>r.w</code>, <code>geom.made</code> and <code>geom.Format.A3</code>. Calls to <code>geom.check(r)</code>, access to <code>r.cache</code> and writes to <code>geom.made</code> are rejected. Since <code>Rect</code> has a private field, outside code cannot construct it with a literal, even <code>geom.Rect{}</code> or a partial initializer. Call the checked factory <code>geom.rect(...)</code>.</p>
+<p>Other packages can use <code>geom.rect(2, 3)</code>, <code>r.w</code>, <code>geom.made</code> and <code>geom.Format.A3</code>. Calls to <code>geom.check(r)</code>, access to <code>r.cache</code> and writes to <code>geom.made</code> are rejected. Both <code>geom.Rect{}</code> and <code>geom.Rect{w: 2, h: 3}</code> leave <code>cache</code> at zero. <code>geom.Rect{2, 3, 6}</code> fails because its third argument sets the private field. Use <code>geom.rect(2, 3)</code> to compute the area and increment <code>geom.made</code>.</p>
 <ul>
 <li>A package controls access to its implementation. For example, callers use the functions provided for <code>net.Conn</code> to work with a connection.</li>
 <li>A generic function can call operations supplied by its type argument. For example, <code>coll.names(s)</code> can resolve a local <code>name(x)</code> supplied by the program. It may also use private functions of its own package. An explicit reference to <code>foreign.helper(...)</code> still requires <code>pub</code>.</li>
@@ -9049,7 +9049,7 @@ fun add(a: int, b: int) -&gt; int {
 <div class="code"><pre>$ kontur test math.k
 ok math.k adds
 ok math.k parses</pre></div>
-<p>A standalone test can declare expectations in trailing comments. Write <code>// output:</code> followed by comment lines with expected output, <code>// error: …</code> for an expected compile error, or <code>// panic: …</code> for a runtime panic. See <a href="https://github.com/aamorous/Kontur/tree/main/tests/diagnostics">diagnostic tests</a>. Russian markers are also supported. By default <code>kontur test</code> uses ASan and UBSan. Leak checks are enabled on Linux and disabled by default on macOS for Apple Clang compatibility. You can set <code>ASAN_OPTIONS</code> yourself or pass <code>--plain</code> to disable sanitizers.</p>
+<p>A standalone test can declare expectations in trailing comments. Write <code>// output:</code> followed by comment lines with expected output, <code>// error: …</code> for an expected compile error, or <code>// panic: …</code> for a runtime panic. Use <code>// checked panic: …</code> when a panic requires runtime checks. In <code>--plain</code> mode the runner then skips <code>main</code> and runs the other <code>@test</code> functions. Use <code>// exit: 1</code> to check an ordinary exit with status 1. See <a href="https://github.com/aamorous/Kontur/tree/main/tests/diagnostics">diagnostic tests</a>. Russian markers are also supported. By default <code>kontur test</code> uses ASan and UBSan. Leak checks are enabled on Linux and disabled by default on macOS for Apple Clang compatibility. You can set <code>ASAN_OPTIONS</code> yourself or pass <code>--plain</code> to disable sanitizers.</p>
 <p><b>Reproducible task scheduling.</b> Normally tasks run on several worker threads in an order that can vary between runs. With <code>kontur test --seed 7</code> or <code>KONTUR_SEED=7 ./program</code>, the scheduler runs tasks one at a time on the main thread while it waits. The seed selects which ready task runs next. Repeat a failing test with the same seed or try a range of seeds to explore other schedules. Put <code>// seed: 7</code> in the test to keep a particular seed. This does not control OS threads started with <code>thread f(x)</code>, network timing or timers.</p>
 <div class="native-example"><div class="code"><pre class="k">import "std:fmt"
 
