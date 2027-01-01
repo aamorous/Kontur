@@ -235,6 +235,9 @@ const server = http.createServer((request, response) => {
         const tupleOrder = fs.readFileSync(path.join(fixtures, "../regressions/502_tuple_order.k"), "utf8").replace(/@test\s+fun/g, "fun");
         await run(tupleOrder + "\nfun main() {\n    tuple_return_reads_each_member_in_source_order()\n    tuple_return_preserves_conditional_evaluation()\n}\n", "");
         cases.push("WASM returns tuple members in source order");
+        const arenaOrder = fs.readFileSync(path.join(fixtures, "../regressions/504_arena_order.k"), "utf8").replace(/@test\s+fun/g, "fun");
+        await run(arenaOrder + "\nfun main() {\n    arena_record_initializes_fields_in_source_order()\n    arena_record_preserves_named_argument_order()\n    arena_record_saves_fields_before_formatting()\n    arena_record_releases_partial_values_on_error()\n}\n", "");
+        cases.push("WASM initializes arena-backed records in source order");
         const bound = fs.readFileSync(path.join(fixtures, "e_constant_bound_overflow.k"), "utf8");
         const overflow = JSON.parse((await check(bound)).out).diagnostics;
         assert.equal(overflow.length, 1, JSON.stringify(overflow));

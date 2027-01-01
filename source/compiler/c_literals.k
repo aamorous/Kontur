@@ -135,7 +135,7 @@ fun cg_arena_record(e, t: int) -> string {
             if cg_full(e, j) != arg {
                 continue
             }
-            if cg_hoists(arg) {
+            if cg_hoists(arg) || kc_expression_has_effect(arg) {
                 cg_flush()
                 for k in 0..steps.len {
                     cg_line("{steps[k]};")
@@ -160,6 +160,24 @@ fun cg_arena_record(e, t: int) -> string {
     return "({cg_join(&steps)})"
 }
 
+fun cg_ordered_c_array(e, t: int, steps: *list[string], later_exit: bool) -> int {
+    ordered := kc_cg_copy_arguments(e, true)
+    count := cg_args(e)
+    last_hoisted := -1
+    for i in 0..count {
+        if cg_hoists(cg_arg(e, i)) {
+            last_hoisted = i
+        }
+    }
+    element := cg_elem(t)
+    for i in 0..count {
+        value := cg_sequence_typed(cg_arg(e, i), element, *steps,
+            (later_exit || i < last_hoisted) && kc_tc_type(element, 12) != 0)
+        kc_ds_argument(ordered, i, value)
+    }
+    return ordered
+}
+
 fun cg_ordered_literal(e, t: int) -> string {
     ordered := kc_cg_copy_arguments(e, true)
     steps: list[string]
@@ -178,14 +196,17 @@ fun cg_ordered_literal(e, t: int) -> string {
     for i in 0..count {
         arg := cg_arg(e, i)
         want := tc_kind(t) == TcTypeKind.List || tc_kind(t) == TcTypeKind.Array ? cg_elem(t) : cg_type(arg)
+        c_array := false
         for j in 0..cg_full_count(e) {
             if cg_full(e, j) == arg {
                 want = cg_field_type(t, j)
+                c_array = cg_field_recast(t, j) && tc_kind(want) == TcTypeKind.Array && tc_expr_kind(arg) == ExprKind.Literal
             }
         }
         // A later field can leave the function before assembly. Retain ownership
         // of earlier values until the last such field has succeeded.
-        value := cg_sequence_typed(arg, want, *steps, i < last_hoisted && kc_tc_type(want, 12) != 0)
+        value := c_array ? cg_ordered_c_array(arg, want, *steps, i < last_hoisted) :
+        cg_sequence_typed(arg, want, *steps, i < last_hoisted && kc_tc_type(want, 12) != 0)
         kc_ds_argument(ordered, i, value)
         for j in 0..cg_full_count(e) {
             if cg_full(e, j) == arg {
@@ -272,3 +293,4 @@ fun cg_variadic(e, t: int) -> string {
     }
     return result
 }
+
