@@ -1,7 +1,7 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/kontur-logo-cream.png">
-    <img src="docs/assets/kontur-logo-ink.png" width="196" alt="Kontur">
+    <img src="docs/assets/kontur-logo-ink.png" width="320" alt="Kontur">
   </picture>
 
   **Язык для приложений, игр и серверов. Компилируется в C. Без сборщика мусора.**

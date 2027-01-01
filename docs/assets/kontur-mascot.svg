@@ -1,27 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1254 1254" role="img" aria-labelledby="title">
-  <title id="title">Kontur</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="512" height="512" role="img" aria-label="Kontur">
+  <title>Kontur</title>
   <style>
     :root { color: #FEF2DF; }
     @media (prefers-color-scheme: light) { :root { color: #181B25; } }
   </style>
-  <g stroke="currentColor" fill="none" stroke-width="18" stroke-linejoin="miter" stroke-miterlimit="8" stroke-linecap="butt">
-    <g id="plumage" fill="currentColor" stroke="none">
-      <path d="M587 108 502 178 507 239 519 262 438 254 353 331 435 309
-        367 388 300 509 365 468 338 590 267 675 365 642 388 621
-        375 688 211 847 189 958 414 795 472 688 434 584 411 522 407 436
-        494 323 660 277 769 312 830 404 846 519 868 597 883 651
-        823 609 874 783 1055 1000 1035 857 917 704 1017 731
-        941 625 880 489 901 501 970 509 822 309 897 332 784 243
-        636 239 743 158 618 183 561 251 551 207Z"/>
-      <path d="M519 677 505 795 289 964 277 1135 512 879 411 1096 544 1021 714 1123 613 869 609 999 569 949 567 795Z"/>
-      <path d="M878 854 892 978 868 1135 965 981Z"/>
-    </g>
-    <path id="eyes" d="M458 451 510 460 539 482 559 513 565 550 514 542 485 521 465 491Z
-      M775 375 792 419 788 451 773 479 736 508 724 455 736 412Z"/>
-    <path id="beak" stroke-width="22.5" d="M576 588 648 706 800.791 993.794 769 747 745 547"/>
-  </g>
-  <g fill="currentColor" id="pupils">
-    <circle cx="506" cy="496" r="10"/>
-    <circle cx="760" cy="432" r="10"/>
-  </g>
+  <path fill="currentColor" fill-rule="evenodd"
+    d="M644 38 506 136 506 183 520 233 410 229 278 373 389 349
+       221 594 334 561 188 811 330 770 195 991 184 1175 394 1028
+       350 1214 589 1100 825 1215 895 1072 1017 1150 1026 940
+       934 854 1090 890 905 575 1010 578 882 354 944 368 817 235
+       683 226 814 116 639 160 579 218 578 175 Z
+       M431 470 Q562 466 590 584 Q450 605 431 470 Z
+       M808 375 Q842 487 723 541 Q690 426 808 375 Z
+       M574 628 746 575 814 1169 Z"/>
 </svg>

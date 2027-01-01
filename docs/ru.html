@@ -7,8 +7,8 @@
         <link rel="alternate" hreflang="ru" href="ru.html" />
         <title>Контур · Язык, примеры и документация</title>
         <meta name="theme-color" content="#181b21" />
-        <link rel="icon" type="image/png" href="assets/kontur-mascot.png" />
-        <link rel="icon" type="image/png" href="assets/kontur-mascot-light.png" media="(prefers-color-scheme: light)" />
+        <link rel="icon" type="image/png" href="assets/kontur-mascot.png?v=3" />
+        <link rel="icon" type="image/png" href="assets/kontur-mascot-light.png?v=3" media="(prefers-color-scheme: light)" />
         <meta
             name="description"
             content="Практическое руководство по языку Контур с примерами. Редактируйте код, запускайте программы и разбирайте ошибки компилятора."
@@ -1538,13 +1538,14 @@
             .brand {
                 display: inline-flex;
                 align-items: center;
-                gap: 10px;
+                min-width: 0;
+                justify-self: start;
                 color: var(--head);
                 font-size: 21px;
                 letter-spacing: -0.03em;
             }
-            .docs-topbar strong { display: inline-flex; align-items: center; gap: 7px; }
-            .brand img, .docs-topbar strong img { flex: none; }
+            .docs-topbar strong { display: inline-flex; align-items: center; min-width: 0; }
+            .brand img, .docs-topbar strong img { max-width: 100%; height: auto; }
             .side-caption {
                 position: absolute;
                 left: 139px;
@@ -1554,7 +1555,14 @@
                 line-height: 1.15;
                 margin: 0;
             }
-            .side-head { padding: 18px 18px 16px; }
+            .side-head {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                column-gap: 8px;
+                align-items: center;
+                padding: 18px 18px 16px;
+            }
+            .side-head .search-field, .side-head .search-status { grid-column: 1 / -1; }
             .search { background: var(--bg); padding-left: 35px; border-radius: 7px; height: 40px; }
             .search-field svg { position: absolute; top: 11px; left: 11px; color: var(--muted); pointer-events: none; }
             .search-field kbd {
@@ -1733,7 +1741,6 @@
             .book-languages [aria-hidden] { color: var(--muted); opacity: .75; }
             .book-languages a { color: var(--accent); text-decoration: none; padding: 9px 0; }
             .book-languages a:hover { text-decoration: underline; }
-            .side-head .book-languages { float: right; margin-top: -2px; }
             .docs-topbar .book-languages { margin-left: auto; }
             .docs-topbar .book-languages span { font-size: inherit; }
             @media (max-width: 900px) {
@@ -1904,8 +1911,7 @@
         <aside class="side" id="side">
             <div class="side-head">
                 <a class="brand" href="#top" aria-label="Kontur, к началу книги">
-                    <img src="assets/kontur-mascot.png" width="36" height="36" alt="" />
-                    <img src="assets/kontur-wordmark.svg?v=2" width="76" height="18" alt="Kontur" />
+                    <img src="assets/kontur-logo.svg" width="128" height="30" alt="Kontur" />
                 </a>
                 <div class="book-languages" role="group" aria-label="Язык книги">
                     <a lang="en" hreflang="en" href="en.html">English</a>
@@ -2144,8 +2150,7 @@
                     /></svg
             ></label>
             <strong>
-                <img src="assets/kontur-mascot.png" width="28" height="28" alt="" />
-                <img src="assets/kontur-wordmark.svg?v=2" width="63" height="15" alt="Kontur" />
+                <img src="assets/kontur-logo.svg" width="112" height="27" alt="Kontur" />
             </strong>
             <div class="book-languages" role="group" aria-label="Язык книги">
                     <a lang="en" hreflang="en" href="en.html">English</a>
