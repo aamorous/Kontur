@@ -63342,7 +63342,13 @@ fun cp_holder_support(output, type_id, element: int, name, item: &string) {
     case TcTypeKind.Channel:
         option := cp_option(element)
         cp_put(output, "static {name} {name}_new(k_int cap, const char *where) {{ return ({name}){{k_chan_new(sizeof({item}), cap, where)}}; }}\n")
-        cp_put(output, "static void {name}_send({name} ch, {item} v, const char *where) {{\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tk_chan_send(ch.p, &v, where);\n}}\n")
+        cp_put(output, "static void {name}_send({name} ch, {item} v, const char *where) {{\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n")
+        if owns {
+            cp_put(output, "\tif (!k_chan_send(ch.p, &v, where)) {cp_drop(element)}(&v);\n")
+        } else {
+            cp_put(output, "\t(void)k_chan_send(ch.p, &v, where);\n")
+        }
+        cp_put(output, "}}\n")
         cp_put(output, "static {option} {name}_recv({name} ch, const char *where) {{\n\t{option} r = {{0}};\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tr.ok = k_chan_recv(ch.p, &r.value, where);\n\treturn r;\n}}\n")
         cp_put(output, "static void {name}_close({name} ch, const char *where) {{\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tif (k_chan_closed(ch.p)) k_panic(where, \"close у закрытого канала: закрывает один — тот, кто шлёт\");\n\tk_chan_close(ch.p);\n}}\n")
         cp_put(output, "static {option} {name}_try_recv({name} ch, const char *where) {{\n\t{option} r = {{0}};\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tr.ok = k_chan_try_recv(ch.p, &r.value);\n\treturn r;\n}}\n")
@@ -71286,7 +71292,7 @@ fun cg_multi_assign(s: int, targets: *list[int]) {
         } else {
             held := cg_fresh("assign")
             cg_line("{cp_type(cg_type(dest))} {held} = {x};")
-            values.push(held)
+            values.push(da_discard(dest) ? held : cg_hoisted(&held, cg_type(dest)))
         }
     }
     for i in 0..targets.len {
@@ -71897,6 +71903,9 @@ fun cg_frame_send(call: int, sel: &string) {
     }
     cg_line("{sel}[0] = (k_Sel){{.ch = ({ch}).p, .val = (void *)&{source}, .send = true}};")
     cg_wait(sel, cg_position(call))
+    if kc_tc_type(elem, 12) != 0 {
+        cg_line("if (!{sel}[0].ok) {cp_drop(elem)}(&{source});")
+    }
 }
 
 fun cg_frame_receive(s: int, sel: &string) -> bool {
@@ -72137,14 +72146,14 @@ fun cg_return_value(s, t, count: int) -> string {
     parts: list[string]
     last := -1
     for i in 0..count {
-        if cg_hoists(kc_sc_item(0, s, i)) {
+        if cg_hoists(kc_sc_item(0, s, i)) || kc_expression_has_effect(kc_sc_item(0, s, i)) {
             last = i
         }
     }
     for i in 0..count {
         field := cg_field_type(t, i)
         value := cg_value(kc_sc_item(0, s, i), field)
-        if i < last && kc_tc_type(field, 12) != 0 {
+        if i < last {
             value = cg_hoisted(cg_save(cp_type(field), &value), field)
         }
         parts.push(value)
@@ -72337,7 +72346,7 @@ fun cg_local_storage(s, symbol, t: int, name: &string) {
     }
 }
 
-fun cg_local_cleanup(symbol: int) {
+fun cg_local_cleanup(symbol, scope: int) {
     if kc_tc_symbol(symbol, 4) == 0 || tc_text(4, symbol) == "_" {
         return
     }
@@ -72357,9 +72366,9 @@ fun cg_local_cleanup(symbol: int) {
         cleanup.push(" k_small_put({rows}.data, (size_t){rows}.cap * sizeof(*{rows}.data));")
     }
     if cleanup.len != 0 {
-        cg_cleanup(&cleanup)
+        cg_scopes[scope - 1].items.push(CgAction{text: cleanup.take()})
     } else {
-        cg_own(cg_at(cg_scope_count() - 1), symbol)
+        cg_own(scope, symbol)
     }
 }
 
@@ -72441,17 +72450,17 @@ fun cg_variables(s: int) {
             } else {
                 cg_line("{cp_type(field)} {cg_name(symbol)} = {part};")
             }
+            cg_local_cleanup(symbol, temps - 1)
         }
     } else {
         for i in 0..count {
-            cg_variable(s, cg_declaration(s, i), i)
+            symbol := cg_declaration(s, i)
+            cg_variable(s, symbol, i)
+            cg_local_cleanup(symbol, temps - 1)
         }
     }
     // Variables outlive their initializer temporaries.
     cg_end_scope(temps)
-    for i in 0..count {
-        cg_local_cleanup(cg_declaration(s, i))
-    }
 }
 //@end
 
@@ -91503,854 +91512,854 @@ when build.os != "web" {
  *
  * Language implementation
  *
- * 1  Foundations ............................................... 92541
- *   1.1    Arena allocation .................................... 92548
- *   1.2    Dynamic arrays ...................................... 92676
- *   1.3    Strings ............................................. 92713
- *   1.4    Text buffers ........................................ 92805
- *   1.5    Hash tables ......................................... 92878
- *   1.6    Filesystem .......................................... 92959
- *   1.7    Subprocesses ........................................ 93254
+ * 1  Foundations ............................................... 92550
+ *   1.1    Arena allocation .................................... 92557
+ *   1.2    Dynamic arrays ...................................... 92685
+ *   1.3    Strings ............................................. 92722
+ *   1.4    Text buffers ........................................ 92814
+ *   1.5    Hash tables ......................................... 92887
+ *   1.6    Filesystem .......................................... 92968
+ *   1.7    Subprocesses ........................................ 93263
  *
- * 2  Diagnostics ............................................... 93415
+ * 2  Diagnostics ............................................... 93424
  *
- * 3  Lexer ..................................................... 93546
+ * 3  Lexer ..................................................... 93555
  *
- * 4  Syntax tree ............................................... 93670
- *   4.1    Expressions ......................................... 93967
- *   4.2    Statements .......................................... 94057
- *   4.3    Syntax tree cloning ................................. 94224
+ * 4  Syntax tree ............................................... 93679
+ *   4.1    Expressions ......................................... 93976
+ *   4.2    Statements .......................................... 94066
+ *   4.3    Syntax tree cloning ................................. 94233
  *
- * 5  Parser .................................................... 94360
- *   5.1    Compile-time when ................................... 94426
- *   5.2    Statements .......................................... 94470
- *   5.3    Expressions ......................................... 94484
+ * 5  Parser .................................................... 94369
+ *   5.1    Compile-time when ................................... 94435
+ *   5.2    Statements .......................................... 94479
+ *   5.3    Expressions ......................................... 94493
  *
- * 6  Types ..................................................... 95325
+ * 6  Types ..................................................... 95334
  *
- * 7  Type checking ............................................. 95491
- *   7.1    Types ............................................... 95882
- *   7.2    Constants and globals ............................... 96172
- *   7.3    Constant functions .................................. 96221
- *   7.4    Procedure bodies .................................... 96317
- *   7.5    Expressions ......................................... 96552
- *   7.6    Calls ............................................... 97206
- *   7.7    Effect resolution ................................... 97231
- *   7.8    Generic instantiation ............................... 97775
- *   7.9    Unions .............................................. 97927
- *   7.10   Threads ............................................. 97929
- *   7.11   Package checking .................................... 97935
+ * 7  Type checking ............................................. 95500
+ *   7.1    Types ............................................... 95891
+ *   7.2    Constants and globals ............................... 96181
+ *   7.3    Constant functions .................................. 96230
+ *   7.4    Procedure bodies .................................... 96326
+ *   7.5    Expressions ......................................... 96561
+ *   7.6    Calls ............................................... 97215
+ *   7.7    Effect resolution ................................... 97240
+ *   7.8    Generic instantiation ............................... 97784
+ *   7.9    Unions .............................................. 97936
+ *   7.10   Threads ............................................. 97938
+ *   7.11   Package checking .................................... 97944
  *
- * 8  Borrow checking ........................................... 98599
- *   8.1    Place paths ......................................... 98736
- *   8.2    Borrow checks ....................................... 98763
+ * 8  Borrow checking ........................................... 98608
+ *   8.1    Place paths ......................................... 98745
+ *   8.2    Borrow checks ....................................... 98772
  *
- * 9  C code generation ......................................... 98968
- *   9.1    Procedures .......................................... 98980
- *   9.2    Expressions ......................................... 99239
- *   9.3    JSON encoding and decoding .......................... 99261
- *   9.4    Binary codecs ....................................... 99263
- *   9.5    Task state machines ................................. 99265
+ * 9  C code generation ......................................... 98977
+ *   9.1    Procedures .......................................... 98989
+ *   9.2    Expressions ......................................... 99248
+ *   9.3    JSON encoding and decoding .......................... 99270
+ *   9.4    Binary codecs ....................................... 99272
+ *   9.5    Task state machines ................................. 99274
  *
  * Editor and command-line tools
  *
- * 10 Formatter ................................................. 99690
+ * 10 Formatter ................................................. 99699
  *
- * 11 Editor and LSP ............................................ 99788
- *   11.1   JSON messages ....................................... 99796
- *   11.2   kontur check ........................................ 99874
- *   11.3   kontur lsp .......................................... 100003
+ * 11 Editor and LSP ............................................ 99797
+ *   11.1   JSON messages ....................................... 99805
+ *   11.2   kontur check ........................................ 99883
+ *   11.3   kontur lsp .......................................... 100012
  *
- * 12 Compiler driver ........................................... 100532
- *   12.1   Packages ............................................ 100538
- *   12.2   Native requirements ................................. 100556
+ * 12 Compiler driver ........................................... 100541
+ *   12.1   Packages ............................................ 100547
+ *   12.2   Native requirements ................................. 100565
  *
- * 13 C bindings ................................................ 100592
- *   13.1   @wrap and @resource ................................. 100882
+ * 13 C bindings ................................................ 100601
+ *   13.1   @wrap and @resource ................................. 100891
  *
- * 14 Kontur IR and the C backend ............................... 101373
+ * 14 Kontur IR and the C backend ............................... 101382
  *
- * 15 Build, test, and CLI ...................................... 101474
- *   15.1   Native builds ....................................... 101479
- *   15.2   Test runner ......................................... 102351
- *   15.3   Temporary directories ............................... 102432
- *   15.4   Child processes and resource usage .................. 102476
- *   15.5   Bootstrap file I/O .................................. 102556
- *   15.6   CLI dispatch ........................................ 102639
+ * 15 Build, test, and CLI ...................................... 101483
+ *   15.1   Native builds ....................................... 101488
+ *   15.2   Test runner ......................................... 102360
+ *   15.3   Temporary directories ............................... 102441
+ *   15.4   Child processes and resource usage .................. 102485
+ *   15.5   Bootstrap file I/O .................................. 102565
+ *   15.6   CLI dispatch ........................................ 102648
  *
  * Embedded files and generated code
  *
- * 16 Embedded resource access .................................. 102996
- *   16.1   Loading embedded text ............................... 103009
- *   16.2   Resource lookup ..................................... 103107
+ * 16 Embedded resource access .................................. 103005
+ *   16.1   Loading embedded text ............................... 103018
+ *   16.2   Resource lookup ..................................... 103116
  *
- * 17 Program runtime ........................................... 103165
- *   17.1   runtime/smoke.k ..................................... 103173
- *   17.2   runtime/list_methods.k .............................. 103205
- *   17.3   std/runtime_task.k .................................. 103318
- *   17.4   runtime/k.h ......................................... 106322
- *   17.5   runtime/profile.h ................................... 121268
- *   17.6   runtime/lanes.h ..................................... 121380
- *   17.7   runtime/compute.h ................................... 121458
- *   17.8   runtime/client_api.h ................................ 121662
- *   17.9   runtime/client_web.h ................................ 121710
- *   17.10  runtime/client_windows.h ............................ 122151
- *   17.11  runtime/client_bridge.h ............................. 123787
- *   17.12  runtime/io.h ........................................ 123976
- *   17.13  runtime/process.h ................................... 124539
- *   17.14  runtime/simd.h ...................................... 125000
- *   17.15  runtime/xz.h ........................................ 127107
+ * 17 Program runtime ........................................... 103174
+ *   17.1   runtime/smoke.k ..................................... 103182
+ *   17.2   runtime/list_methods.k .............................. 103214
+ *   17.3   std/runtime_task.k .................................. 103327
+ *   17.4   runtime/k.h ......................................... 106332
+ *   17.5   runtime/profile.h ................................... 121280
+ *   17.6   runtime/lanes.h ..................................... 121392
+ *   17.7   runtime/compute.h ................................... 121470
+ *   17.8   runtime/client_api.h ................................ 121674
+ *   17.9   runtime/client_web.h ................................ 121722
+ *   17.10  runtime/client_windows.h ............................ 122163
+ *   17.11  runtime/client_bridge.h ............................. 123799
+ *   17.12  runtime/io.h ........................................ 123988
+ *   17.13  runtime/process.h ................................... 124551
+ *   17.14  runtime/simd.h ...................................... 125012
+ *   17.15  runtime/xz.h ........................................ 127119
  *
- * 18 Standard library packages ................................. 127404
- *   18.1   std/args.k .......................................... 127410
- *   18.2   std/binary.k ........................................ 127728
- *   18.3   std/cbor.k .......................................... 128133
- *   18.4   std/compute.k ....................................... 128615
- *   18.5   std/crypto.k ........................................ 128621
- *   18.6   std/csv.k ........................................... 128938
- *   18.7   std/datetime.k ...................................... 129109
- *   18.8   std/db.k ............................................ 129428
- *   18.9   std/dbadmin.k ....................................... 132303
- *   18.10  std/glob.k .......................................... 132474
- *   18.11  std/heap.k .......................................... 132600
- *   18.12  std/http.k .......................................... 132672
- *   18.13  std/iter.k .......................................... 134411
- *   18.14  std/jsonstream.k .................................... 134433
- *   18.15  std/markdown.k ...................................... 134975
- *   18.16  std/math.k .......................................... 135811
- *   18.17  std/net.k ........................................... 137779
- *   18.18  std/os.k ............................................ 138476
- *   18.19  std/process.k ....................................... 139080
- *   18.20  std/rand.k .......................................... 139191
- *   18.21  std/reflect.k ....................................... 139309
- *   18.22  std/regex.k ......................................... 139345
- *   18.23  std/rpc.k ........................................... 140233
- *   18.24  std/sort.k .......................................... 140497
- *   18.25  std/strings.k ....................................... 140825
- *   18.26  std/tar.k ........................................... 141236
- *   18.27  std/time.k .......................................... 141579
- *   18.28  std/serverops.k ..................................... 141611
- *   18.29  std/appclient.k ..................................... 141789
- *   18.30  std/url.k ........................................... 141848
- *   18.31  std/ws.k ............................................ 142401
- *   18.32  std/xml.k ........................................... 143470
- *   18.33  std/xz.k ............................................ 144818
- *   18.34  std/zip.k ........................................... 144835
+ * 18 Standard library packages ................................. 127416
+ *   18.1   std/args.k .......................................... 127422
+ *   18.2   std/binary.k ........................................ 127740
+ *   18.3   std/cbor.k .......................................... 128145
+ *   18.4   std/compute.k ....................................... 128627
+ *   18.5   std/crypto.k ........................................ 128633
+ *   18.6   std/csv.k ........................................... 128950
+ *   18.7   std/datetime.k ...................................... 129121
+ *   18.8   std/db.k ............................................ 129440
+ *   18.9   std/dbadmin.k ....................................... 132315
+ *   18.10  std/glob.k .......................................... 132486
+ *   18.11  std/heap.k .......................................... 132612
+ *   18.12  std/http.k .......................................... 132684
+ *   18.13  std/iter.k .......................................... 134423
+ *   18.14  std/jsonstream.k .................................... 134445
+ *   18.15  std/markdown.k ...................................... 134987
+ *   18.16  std/math.k .......................................... 135823
+ *   18.17  std/net.k ........................................... 137791
+ *   18.18  std/os.k ............................................ 138488
+ *   18.19  std/process.k ....................................... 139092
+ *   18.20  std/rand.k .......................................... 139203
+ *   18.21  std/reflect.k ....................................... 139321
+ *   18.22  std/regex.k ......................................... 139357
+ *   18.23  std/rpc.k ........................................... 140245
+ *   18.24  std/sort.k .......................................... 140509
+ *   18.25  std/strings.k ....................................... 140837
+ *   18.26  std/tar.k ........................................... 141248
+ *   18.27  std/time.k .......................................... 141591
+ *   18.28  std/serverops.k ..................................... 141623
+ *   18.29  std/appclient.k ..................................... 141801
+ *   18.30  std/url.k ........................................... 141860
+ *   18.31  std/ws.k ............................................ 142413
+ *   18.32  std/xml.k ........................................... 143482
+ *   18.33  std/xz.k ............................................ 144830
+ *   18.34  std/zip.k ........................................... 144847
  *
- * 19 Third-party sources ....................................... 145978
- *   19.1   vendor/xz/decoder.c ................................. 145986
- *   19.2   vendor/xz/COPYING ................................... 150264
+ * 19 Third-party sources ....................................... 145990
+ *   19.1   vendor/xz/decoder.c ................................. 145998
+ *   19.2   vendor/xz/COPYING ................................... 150276
  *
- * 20 Bundled development resources ............................. 150283
- *   20.1   runtime/kontur_gdb.py ............................... 150289
- *   20.2   tools/db.k .......................................... 150532
- *   20.3   tools/sdk.json ...................................... 150628
- *   20.4   tools/bootstrap.sh .................................. 150642
- *   20.5   tools/bootstrap.cmd ................................. 150666
+ * 20 Bundled development resources ............................. 150295
+ *   20.1   runtime/kontur_gdb.py ............................... 150301
+ *   20.2   tools/db.k .......................................... 150544
+ *   20.3   tools/sdk.json ...................................... 150640
+ *   20.4   tools/bootstrap.sh .................................. 150654
+ *   20.5   tools/bootstrap.cmd ................................. 150678
  *
- * 21 Project builder, engine and platform sources .............. 150696
- *   21.1   engine/assets/fonts/FiraMono-OFL.txt.base64 ......... 150756
- *   21.2   engine/assets/fonts/FiraMono-Regular-atlas.png.base64 ... 150808
- *   21.3   engine/assets/fonts/FiraMono-Regular-atlas.txt ...... 152689
- *   21.4   engine/assets/fonts/FiraMono-Regular.otf.base64 ..... 153204
- *   21.5   engine/assets/fonts/Inter-Medium-atlas.png.base64 ... 154603
- *   21.6   engine/assets/fonts/Inter-Medium-atlas.txt .......... 156764
- *   21.7   engine/assets/fonts/Inter-Medium.ttf.base64 ......... 157279
- *   21.8   engine/assets/fonts/Inter-OFL.txt.base64 ............ 157561
- *   21.9   engine/assets/fonts/Inter-Regular-atlas.png.base64 ... 157612
- *   21.10  engine/assets/fonts/Inter-Regular-atlas.txt ......... 159720
- *   21.11  engine/assets/fonts/Inter-Regular.ttf.base64 ........ 160235
- *   21.12  engine/assets/fonts/Mono-OFL.txt .................... 160517
- *   21.13  engine/assets/fonts/Mono.ttf.base64 ................. 160612
- *   21.14  engine/assets/fonts/OpenGost-OFL.txt.base64 ......... 163579
- *   21.15  engine/assets/fonts/opengost-type-a-upright.ttf.base64 ... 163631
- *   21.16  engine/assets/fonts/opengost-type-a.ttf.base64 ...... 164672
- *   21.17  engine/assets/images/ui/button_dark.png.base64 ...... 165793
- *   21.18  engine/assets/images/ui/button_light.png.base64 ..... 165797
- *   21.19  engine/assets/images/ui/panel_dark.png.base64 ....... 165801
- *   21.20  engine/assets/images/ui/panel_light.png.base64 ...... 165805
- *   21.21  engine/assets/shaders/model/composite.k ............. 165809
- *   21.22  engine/assets/shaders/model/surface.k ............... 166281
- *   21.23  engine/assets/shaders/model/visibility.k ............ 168088
- *   21.24  engine/assets/shaders/stream/canvas.k ............... 168124
- *   21.25  engine/assets/shaders/stream/effects.k .............. 168181
- *   21.26  engine/platform/android/AndroidManifest.xml.base64 ... 168628
- *   21.27  engine/platform/android/AudioQuick.java ............. 168657
- *   21.28  engine/platform/android/CanvasAccessibility.java .... 170010
- *   21.29  engine/platform/android/Device.java ................. 170328
- *   21.30  engine/platform/android/Documents.java .............. 171364
- *   21.31  engine/platform/android/Files.java .................. 171746
- *   21.32  engine/platform/android/KeyboardDiagnostics.java .... 172124
- *   21.33  engine/platform/android/Main.java ................... 172351
- *   21.34  engine/platform/android/MusicFile.java .............. 172497
- *   21.35  engine/platform/android/Notify.java ................. 172953
- *   21.36  engine/platform/android/Opener.java ................. 173053
- *   21.37  engine/platform/android/PackedMain.java ............. 173121
- *   21.38  engine/platform/android/TextBox.java ................ 173200
- *   21.39  engine/platform/android/compat.c .................... 174613
- *   21.40  engine/platform/android/dev/GoogleDeliveryTest.java ... 174631
- *   21.41  engine/platform/android/dev/NavigationInsetsTest.java ... 174725
- *   21.42  engine/platform/android/dev/ValuePromptTest.java .... 174782
- *   21.43  engine/platform/android/jni.c ....................... 174827
- *   21.44  engine/platform/android/jni.h ....................... 176505
- *   21.45  engine/platform/android/net_tls.c ................... 176576
- *   21.46  engine/platform/android/packed_main.c ............... 176751
- *   21.47  engine/platform/android/pay/Game.java ............... 176803
- *   21.48  engine/platform/android/pay/Pay.java ................ 176826
- *   21.49  engine/platform/android/pay/PayGoogle.java .......... 176968
- *   21.50  engine/platform/android/pay/PayHuawei.java .......... 177241
- *   21.51  engine/platform/android/pay/PayRuStore.java ......... 177456
- *   21.52  engine/platform/android/res/drawable/splash_blank.xml.base64 ... 177583
- *   21.53  engine/platform/android/res/values-v31/styles.xml.base64 ... 177589
- *   21.54  engine/platform/android/res/values/colors.xml.base64 ... 177605
- *   21.55  engine/platform/android/res/values/styles.xml.base64 ... 177610
- *   21.56  engine/platform/apple/gamepad_apple.m ............... 177624
- *   21.57  engine/platform/apple/system_apple.m ................ 177680
- *   21.58  engine/platform/audio_out/LICENSE.base64 ............ 177967
- *   21.59  engine/platform/audio_out/android.h ................. 177981
- *   21.60  engine/platform/audio_out/audio_out.c ............... 178420
- *   21.61  engine/platform/audio_out/audio_out.h ............... 180000
- *   21.62  engine/platform/ios/Info.plist ...................... 180049
- *   21.63  engine/platform/ios/net_ios.m ....................... 180105
- *   21.64  engine/platform/ios/pay_ios.m ....................... 180242
- *   21.65  engine/platform/web/engine.js ....................... 180441
- *   21.66  engine/platform/web/shell.html.base64 ............... 182251
- *   21.67  engine/platform/window/LICENSE.base64 ............... 182409
- *   21.68  engine/platform/window/window.c ..................... 182423
- *   21.69  engine/platform/window/window.h ..................... 183468
- *   21.70  engine/platform/window/window_android.c ............. 183798
- *   21.71  engine/platform/window/window_apple.m ............... 184757
- *   21.72  engine/platform/window/window_linux.c ............... 186036
- *   21.73  engine/platform/window/window_web.c ................. 188340
- *   21.74  engine/platform/window/window_win32.c ............... 189206
- *   21.75  engine/project.manifest ............................. 190282
- *   21.76  engine/src/audio/assets.k ........................... 190344
- *   21.77  engine/src/audio/audio.k ............................ 190413
- *   21.78  engine/src/audio/chimes/chimes.k .................... 191121
- *   21.79  engine/src/audio/chimes/chimes_test.k ............... 191177
- *   21.80  engine/src/audio/chimes/synth.k ..................... 191269
- *   21.81  engine/src/audio/device.k ........................... 191442
- *   21.82  engine/src/audio/empty.k ............................ 191628
- *   21.83  engine/src/audio/live.k ............................. 191636
- *   21.84  engine/src/audio/microphone/microphone.k ............ 191800
- *   21.85  engine/src/audio/microphone/microphone_test.k ....... 191901
- *   21.86  engine/src/audio/microphone/native.c ................ 191947
- *   21.87  engine/src/audio/microphone/native.h ................ 192031
- *   21.88  engine/src/audio/midi/clock.k ....................... 192040
- *   21.89  engine/src/audio/midi/file.k ........................ 192089
- *   21.90  engine/src/audio/midi/file_test.k ................... 192331
- *   21.91  engine/src/audio/midi/pitch.k ....................... 192539
- *   21.92  engine/src/audio/midi/timeline.k .................... 192618
- *   21.93  engine/src/audio/music.k ............................ 192826
- *   21.94  engine/src/audio/music/music.k ...................... 193153
- *   21.95  engine/src/audio/musicfile/android.inc .............. 193209
- *   21.96  engine/src/audio/musicfile/internal.h ............... 193356
- *   21.97  engine/src/audio/musicfile/linux.inc ................ 193395
- *   21.98  engine/src/audio/musicfile/musicfile.k .............. 193768
- *   21.99  engine/src/audio/musicfile/musicfile_test.k ......... 193976
- *   21.100  engine/src/audio/musicfile/native.c ................ 194161
- *   21.101  engine/src/audio/musicfile/native.h ................ 194247
- *   21.102  engine/src/audio/pcm/decode.c ...................... 194264
- *   21.103  engine/src/audio/pcm/decode.h ...................... 194366
- *   21.104  engine/src/audio/pcm/decode.k ...................... 194381
- *   21.105  engine/src/audio/quickcapture/dev/AudioQuickTest.java ... 194592
- *   21.106  engine/src/audio/quickcapture/native.c ............. 194803
- *   21.107  engine/src/audio/quickcapture/native.h ............. 194955
- *   21.108  engine/src/audio/quickcapture/quickcapture.k ....... 194971
- *   21.109  engine/src/audio/quickcapture/quickcapture_test.k ... 195140
- *   21.110  engine/src/audio/sound/sound.k ..................... 195206
- *   21.111  engine/src/audio/webaudio/empty.k .................. 195267
- *   21.112  engine/src/audio/webaudio/native.c ................. 195283
- *   21.113  engine/src/audio/webaudio/native.h ................. 195692
- *   21.114  engine/src/audio/webaudio/webaudio.k ............... 195725
- *   21.115  engine/src/backends/stream/context_android.h ....... 196104
- *   21.116  engine/src/backends/stream/context_web.h ........... 196292
- *   21.117  engine/src/backends/stream/context_windows.h ....... 196439
- *   21.118  engine/src/backends/stream/effects.k ............... 196673
- *   21.119  engine/src/backends/stream/native.c ................ 196711
- *   21.120  engine/src/backends/stream/native.h ................ 196874
- *   21.121  engine/src/backends/stream/native_auto.c ........... 196890
- *   21.122  engine/src/backends/stream/native_auto.h ........... 197002
- *   21.123  engine/src/backends/stream/native_gl_fallback.c .... 197018
- *   21.124  engine/src/backends/stream/native_gl_fallback.h .... 197023
- *   21.125  engine/src/backends/stream/native_legacy.c ......... 197042
- *   21.126  engine/src/backends/stream/native_legacy.h ......... 197046
- *   21.127  engine/src/backends/stream/native_portable.c ....... 197062
- *   21.128  engine/src/backends/stream/native_portable.h ....... 197135
- *   21.129  engine/src/backends/stream/native_vulkan.c ......... 197152
- *   21.130  engine/src/backends/stream/native_vulkan.h ......... 197207
- *   21.131  engine/src/backends/stream/native_webgpu.c ......... 197223
- *   21.132  engine/src/backends/stream/native_webgpu.h ......... 197298
- *   21.133  engine/src/backends/stream/native_windows.c ........ 197315
- *   21.134  engine/src/backends/stream/native_windows.h ........ 197446
- *   21.135  engine/src/backends/stream/passes.k ................ 197463
- *   21.136  engine/src/backends/stream/samplers.k .............. 197549
- *   21.137  engine/src/backends/stream/shaders.k ............... 197566
- *   21.138  engine/src/backends/stream/resume_test.k ........... 197648
- *   21.139  engine/src/backends/stream/stream.k ................ 197696
- *   21.140  engine/src/backends/stream/targets.k ............... 198400
- *   21.141  engine/src/backends/stream/window_depth_config.h ... 198493
- *   21.142  engine/src/core/config/config.k .................... 198539
- *   21.143  engine/src/core/console/console.k .................. 198644
- *   21.144  engine/src/core/console/native.c ................... 198942
- *   21.145  engine/src/core/console/native.h ................... 199290
- *   21.146  engine/src/core/crash/crash.k ...................... 199317
- *   21.147  engine/src/core/crash/native.c ..................... 199373
- *   21.148  engine/src/core/crash/native.h ..................... 199600
- *   21.149  engine/src/core/desktop/desktop.k .................. 199611
- *   21.150  engine/src/core/desktop/desktop_test.k ............. 200089
- *   21.151  engine/src/core/desktop/native.c ................... 200155
- *   21.152  engine/src/core/desktop/native.h ................... 200896
- *   21.153  engine/src/core/device/device.k .................... 200963
- *   21.154  engine/src/core/device/empty.k ..................... 201198
- *   21.155  engine/src/core/device/motion.k .................... 201205
- *   21.156  engine/src/core/device/native.c .................... 201259
- *   21.157  engine/src/core/device/native.h .................... 201580
- *   21.158  engine/src/core/device/native.m .................... 201600
- *   21.159  engine/src/core/device/web.c ....................... 201649
- *   21.160  engine/src/core/externalurl/externalurl.k .......... 201700
- *   21.161  engine/src/core/externalurl/native.c ............... 201754
- *   21.162  engine/src/core/externalurl/native.h ............... 201833
- *   21.163  engine/src/core/fuzzy/fuzzy.k ...................... 201840
- *   21.164  engine/src/core/fuzzy/fuzzy_test.k ................. 201956
- *   21.165  engine/src/core/hotreload/hotreload.k .............. 201966
- *   21.166  engine/src/core/hotreload/native.c ................. 202082
- *   21.167  engine/src/core/hotreload/native.h ................. 202800
- *   21.168  engine/src/core/lifecycle/empty.k .................. 202842
- *   21.169  engine/src/core/lifecycle/lifecycle.k .............. 202849
- *   21.170  engine/src/core/loader/empty.k ..................... 202928
- *   21.171  engine/src/core/loader/loader.k .................... 202935
- *   21.172  engine/src/core/pay/empty.k ........................ 203876
- *   21.173  engine/src/core/pay/native.c ....................... 203887
- *   21.174  engine/src/core/pay/native.h ....................... 203940
- *   21.175  engine/src/core/pay/native.m ....................... 203948
- *   21.176  engine/src/core/pay/pay.k .......................... 204021
- *   21.177  engine/src/core/pay/provider.k ..................... 204538
- *   21.178  engine/src/core/pay/web.c .......................... 204637
- *   21.179  engine/src/core/profile/overlay.k .................. 204666
- *   21.180  engine/src/core/profile/profile.k .................. 204913
- *   21.181  engine/src/core/project/project.k .................. 205284
- *   21.182  engine/src/core/scriptcompile/scriptcompile.k ...... 205379
- *   21.183  engine/src/core/services/empty.k ................... 205573
- *   21.184  engine/src/core/services/services.k ................ 205580
- *   21.185  engine/src/core/system/screen_edges.k .............. 205803
- *   21.186  engine/src/core/system/screen_edges_test.k ......... 205904
- *   21.187  engine/src/core/system/scripts.k ................... 205929
- *   21.188  engine/src/core/system/symbols.k ................... 205982
- *   21.189  engine/src/core/system/symbols_test.k .............. 206088
- *   21.190  engine/src/core/system/system.k .................... 206105
- *   21.191  engine/src/core/system/window.k .................... 207476
- *   21.192  engine/src/core/timer/empty.k ...................... 207654
- *   21.193  engine/src/core/timer/pacer.k ...................... 207661
- *   21.194  engine/src/core/timer/timer.k ...................... 207760
- *   21.195  engine/src/core/timer/wakeup.k ..................... 207841
- *   21.196  engine/src/formats/aseprite/aseprite.k ............. 207880
- *   21.197  engine/src/formats/assetjson/json.k ................ 208195
- *   21.198  engine/src/formats/compoundfile/read.k ............. 208299
- *   21.199  engine/src/formats/connectionfile/connectionfile.k ... 208489
- *   21.200  engine/src/formats/connectionfile/interop_test.k ... 208668
- *   21.201  engine/src/formats/connectionfile/native.c ......... 208702
- *   21.202  engine/src/formats/connectionfile/native.h ......... 208729
- *   21.203  engine/src/formats/connectionfile/vendor/monocypher-ed25519.c ... 208738
- *   21.204  engine/src/formats/connectionfile/vendor/monocypher-ed25519.h ... 209240
- *   21.205  engine/src/formats/connectionfile/vendor/monocypher.c ... 209382
- *   21.206  engine/src/formats/connectionfile/vendor/monocypher.h ... 212340
- *   21.207  engine/src/formats/meshfmt/attributes_test.k ....... 212663
- *   21.208  engine/src/formats/meshfmt/binary.k ................ 212720
- *   21.209  engine/src/formats/meshfmt/bind_test.k ............. 212761
- *   21.210  engine/src/formats/meshfmt/dxf3d.k ................. 212859
- *   21.211  engine/src/formats/meshfmt/glb.k ................... 213142
- *   21.212  engine/src/formats/meshfmt/glb_morph.k ............. 213463
- *   21.213  engine/src/formats/meshfmt/glb_morph_test.k ........ 213551
- *   21.214  engine/src/formats/meshfmt/glb_motion.k ............ 213660
- *   21.215  engine/src/formats/meshfmt/glb_skin.k .............. 213822
- *   21.216  engine/src/formats/meshfmt/glb_skin_test.k ......... 214077
- *   21.217  engine/src/formats/meshfmt/gltf.k .................. 214145
- *   21.218  engine/src/formats/meshfmt/model.k ................. 214847
- *   21.219  engine/src/formats/meshfmt/obj.k ................... 214982
- *   21.220  engine/src/formats/meshfmt/ply.k ................... 215159
- *   21.221  engine/src/formats/meshfmt/skin.k .................. 215633
- *   21.222  engine/src/formats/meshfmt/stl.k ................... 215812
- *   21.223  engine/src/formats/meshfmt/three_mf.k .............. 215917
- *   21.224  engine/src/formats/png/png.k ....................... 216181
- *   21.225  engine/src/formats/png/png_test.k .................. 216233
- *   21.226  engine/src/formats/spine/animation.k ............... 216263
- *   21.227  engine/src/formats/spine/atlas.k ................... 216686
- *   21.228  engine/src/formats/spine/draw.k .................... 216805
- *   21.229  engine/src/formats/spine/load.k .................... 216899
- *   21.230  engine/src/formats/spine/types.k ................... 217177
- *   21.231  engine/src/formats/syntaxtree/c.c .................. 217318
- *   21.232  engine/src/formats/syntaxtree/c.h .................. 217323
- *   21.233  engine/src/formats/syntaxtree/cpp.c ................ 217329
- *   21.234  engine/src/formats/syntaxtree/cpp.h ................ 217335
- *   21.235  engine/src/formats/syntaxtree/go.c ................. 217341
- *   21.236  engine/src/formats/syntaxtree/go.h ................. 217346
- *   21.237  engine/src/formats/syntaxtree/javascript.c ......... 217352
- *   21.238  engine/src/formats/syntaxtree/javascript.h ......... 217358
- *   21.239  engine/src/formats/syntaxtree/json.c ............... 217364
- *   21.240  engine/src/formats/syntaxtree/json.h ............... 217369
- *   21.241  engine/src/formats/syntaxtree/lua.c ................ 217375
- *   21.242  engine/src/formats/syntaxtree/lua.h ................ 217381
- *   21.243  engine/src/formats/syntaxtree/native.c ............. 217387
- *   21.244  engine/src/formats/syntaxtree/native.h ............. 217438
- *   21.245  engine/src/formats/syntaxtree/python.c ............. 217452
- *   21.246  engine/src/formats/syntaxtree/python.h ............. 217458
- *   21.247  engine/src/formats/syntaxtree/rust.c ............... 217464
- *   21.248  engine/src/formats/syntaxtree/rust.h ............... 217470
- *   21.249  engine/src/formats/syntaxtree/syntaxtree.k ......... 217476
- *   21.250  engine/src/formats/syntaxtree/syntaxtree_test.k .... 217571
- *   21.251  engine/src/formats/syntaxtree/tsx.c ................ 217589
- *   21.252  engine/src/formats/syntaxtree/tsx.h ................ 217595
- *   21.253  engine/src/formats/syntaxtree/typescript.c ......... 217601
- *   21.254  engine/src/formats/syntaxtree/typescript.h ......... 217607
- *   21.255  engine/src/formats/tiled/draw.k .................... 217613
- *   21.256  engine/src/formats/tiled/empty.k ................... 217906
- *   21.257  engine/src/formats/tiled/load.k .................... 217913
- *   21.258  engine/src/formats/tiled/model.k ................... 218297
- *   21.259  engine/src/formats/tiled/picture.k ................. 218427
- *   21.260  engine/src/formats/tiled/query.k ................... 218555
- *   21.261  engine/src/formats/tiled/source.k .................. 218834
- *   21.262  engine/src/graphics/animate/sequence.k ............. 218923
- *   21.263  engine/src/graphics/animate/tween.k ................ 219105
- *   21.264  engine/src/graphics/app3d/extension.k .............. 219288
- *   21.265  engine/src/graphics/app3d/run_script.k ............. 219317
- *   21.266  engine/src/graphics/atlas/atlas.k .................. 219399
- *   21.267  engine/src/graphics/camera/camera.k ................ 219559
- *   21.268  engine/src/graphics/camera/postprocess.k ........... 219720
- *   21.269  engine/src/graphics/canvas/canvas.k ................ 219774
- *   21.270  engine/src/graphics/compute/compute.k .............. 219821
- *   21.271  engine/src/graphics/effects/effects.k .............. 220498
- *   21.272  engine/src/graphics/effects/empty.k ................ 220589
- *   21.273  engine/src/graphics/effects/shaders.k .............. 220596
- *   21.274  engine/src/graphics/effects/targets_test.k ......... 221413
- *   21.275  engine/src/graphics/effects/world.k ................ 221432
- *   21.276  engine/src/graphics/framebudget/adaptive.k ......... 221658
- *   21.277  engine/src/graphics/framebudget/adaptive_test.k .... 221884
- *   21.278  engine/src/graphics/glass/compact.k ................ 221986
- *   21.279  engine/src/graphics/glass/glass.k .................. 222017
- *   21.280  engine/src/graphics/image/image.k .................. 222154
- *   21.281  engine/src/graphics/image/native.c ................. 222246
- *   21.282  engine/src/graphics/image/native.h ................. 222333
- *   21.283  engine/src/graphics/image/stb_alloc.h .............. 222342
- *   21.284  engine/src/graphics/iso/iso.k ...................... 222358
- *   21.285  engine/src/graphics/level/editor.k ................. 222433
- *   21.286  engine/src/graphics/level/empty.k .................. 222702
- *   21.287  engine/src/graphics/level/gui.k .................... 222709
- *   21.288  engine/src/graphics/level/level.k .................. 222902
- *   21.289  engine/src/graphics/light/empty.k .................. 223278
- *   21.290  engine/src/graphics/light/light.k .................. 223285
- *   21.291  engine/src/graphics/lightbake/bake.k ............... 223432
- *   21.292  engine/src/graphics/lightbake/bake_test.k .......... 223751
- *   21.293  engine/src/graphics/lightbake/bounds.k ............. 223815
- *   21.294  engine/src/graphics/lightfield/field.k ............. 223886
- *   21.295  engine/src/graphics/meshreduce/levels.k ............ 224079
- *   21.296  engine/src/graphics/meshreduce/reduce.k ............ 224162
- *   21.297  engine/src/graphics/meshreduce/reduce_test.k ....... 224587
- *   21.298  engine/src/graphics/meshwork/ambient.k ............. 224790
- *   21.299  engine/src/graphics/meshwork/detail_test.k ......... 224954
- *   21.300  engine/src/graphics/meshwork/diagonal.k ............ 224998
- *   21.301  engine/src/graphics/meshwork/diagonal_test.k ....... 225094
- *   21.302  engine/src/graphics/meshwork/meshwork_test.k ....... 225166
- *   21.303  engine/src/graphics/meshwork/relax.k ............... 225266
- *   21.304  engine/src/graphics/meshwork/solid.k ............... 225422
- *   21.305  engine/src/graphics/model/aperture.k ............... 225681
- *   21.306  engine/src/graphics/model/aperture_test.k .......... 225744
- *   21.307  engine/src/graphics/model/aspects.k ................ 225827
- *   21.308  engine/src/graphics/model/aspects_test.k ........... 226004
- *   21.309  engine/src/graphics/model/assembly.k ............... 226081
- *   21.310  engine/src/graphics/model/assembly_test.k .......... 226277
- *   21.311  engine/src/graphics/model/assets.k ................. 226305
- *   21.312  engine/src/graphics/model/atmosphere.k ............. 226461
- *   21.313  engine/src/graphics/model/automatic.k .............. 226591
- *   21.314  engine/src/graphics/model/automatic_test.k ......... 226662
- *   21.315  engine/src/graphics/model/batch.k .................. 226685
- *   21.316  engine/src/graphics/model/batch_test.k ............. 226891
- *   21.317  engine/src/graphics/model/billboards.k ............. 226989
- *   21.318  engine/src/graphics/model/billboards_test.k ........ 227081
- *   21.319  engine/src/graphics/model/coverage.k ............... 227201
- *   21.320  engine/src/graphics/model/detail_test.k ............ 227427
- *   21.321  engine/src/graphics/model/empty.k .................. 227566
- *   21.322  engine/src/graphics/model/faces.k .................. 227586
- *   21.323  engine/src/graphics/model/faces_test.k ............. 227770
- *   21.324  engine/src/graphics/model/light_focus.k ............ 227953
- *   21.325  engine/src/graphics/model/light_focus_test.k ....... 228029
- *   21.326  engine/src/graphics/model/lod.k .................... 228074
- *   21.327  engine/src/graphics/model/lod_test.k ............... 228205
- *   21.328  engine/src/graphics/model/magnifier.k .............. 228268
- *   21.329  engine/src/graphics/model/magnifier_inspect.k ...... 228450
- *   21.330  engine/src/graphics/model/math.k ................... 228471
- *   21.331  engine/src/graphics/model/mesh.k ................... 228641
- *   21.332  engine/src/graphics/model/baked.k .................. 229341
- *   21.333  engine/src/graphics/model/baked_test.k ............. 229593
- *   21.334  engine/src/graphics/model/meshlets.k ............... 229729
- *   21.335  engine/src/graphics/model/meshlets_test.k .......... 229928
- *   21.336  engine/src/graphics/model/miter.k .................. 230043
- *   21.337  engine/src/graphics/model/miter_test.k ............. 230094
- *   21.338  engine/src/graphics/model/prewarm_test.k ........... 230168
- *   21.339  engine/src/graphics/model/model.k .................. 230213
- *   21.340  engine/src/graphics/model/occlusion.k .............. 232007
- *   21.341  engine/src/graphics/model/order.k .................. 232147
- *   21.342  engine/src/graphics/model/primitives.k ............. 232262
- *   21.343  engine/src/graphics/model/projection_test.k ........ 232432
- *   21.344  engine/src/graphics/model/recess.k ................. 232491
- *   21.345  engine/src/graphics/model/recess_test.k ............ 232539
- *   21.346  engine/src/graphics/model/reduction.k .............. 232572
- *   21.347  engine/src/graphics/model/reduction_test.k ......... 232904
- *   21.348  engine/src/graphics/model/reflection.k ............. 233058
- *   21.349  engine/src/graphics/model/render_scale_test.k ...... 233372
- *   21.350  engine/src/graphics/model/rig.k .................... 233589
- *   21.351  engine/src/graphics/model/rig_test.k ............... 233649
- *   21.352  engine/src/graphics/model/scene.k .................. 233799
- *   21.353  engine/src/graphics/model/surfaces.k ............... 234039
- *   21.354  engine/src/graphics/model/surfaces_test.k .......... 234495
- *   21.355  engine/src/graphics/model/shaders.k ................ 234665
- *   21.356  engine/src/graphics/model/shadow.k ................. 234835
- *   21.357  engine/src/graphics/model/shadow_lod_test.k ........ 235040
- *   21.358  engine/src/graphics/model/shadow_math_test.k ....... 235127
- *   21.359  engine/src/graphics/model/strands.k ................ 235346
- *   21.360  engine/src/graphics/model/surface_grid.k ........... 235515
- *   21.361  engine/src/graphics/model/terrain_chart_test.k ..... 235525
- *   21.362  engine/src/graphics/model/traffic.k ................ 235613
- *   21.363  engine/src/graphics/model/traffic_test.k ........... 235940
- *   21.364  engine/src/graphics/model/water_test.k ............. 236251
- *   21.365  engine/src/graphics/particle/empty.k ............... 236331
- *   21.366  engine/src/graphics/particle/particle.k ............ 236338
- *   21.367  engine/src/graphics/pixels/empty.k ................. 236658
- *   21.368  engine/src/graphics/pixels/image.k ................. 236670
- *   21.369  engine/src/graphics/pixels/noise.k ................. 236823
- *   21.370  engine/src/graphics/pixels/texture.k ............... 236964
- *   21.371  engine/src/graphics/scene/context.k ................ 237035
- *   21.372  engine/src/graphics/scene/empty.k .................. 237230
- *   21.373  engine/src/graphics/scene/scene_script.k ........... 237237
- *   21.374  engine/src/graphics/scenery/scenery.k .............. 237753
- *   21.375  engine/src/graphics/shader/shader.k ................ 237879
- *   21.376  engine/src/graphics/shape/antialias.k .............. 237967
- *   21.377  engine/src/graphics/shape/backdrop.k ............... 238111
- *   21.378  engine/src/graphics/shape/curves.k ................. 238166
- *   21.379  engine/src/graphics/shape/effects.k ................ 238216
- *   21.380  engine/src/graphics/shape/ellipse_arc.k ............ 238277
- *   21.381  engine/src/graphics/shape/filter.k ................. 238333
- *   21.382  engine/src/graphics/shape/image_colors_test.k ...... 238346
- *   21.383  engine/src/graphics/shape/magnify.k ................ 238378
- *   21.384  engine/src/graphics/shape/mesh.k ................... 238462
- *   21.385  engine/src/graphics/shape/nine_slice.k ............. 238642
- *   21.386  engine/src/graphics/shape/path.k ................... 238792
- *   21.387  engine/src/graphics/shape/pixel.k .................. 239520
- *   21.388  engine/src/graphics/shape/primitives.k ............. 239541
- *   21.389  engine/src/graphics/shape/ring_aa_test.k ........... 239941
- *   21.390  engine/src/graphics/shape/round_stroke.k ........... 239981
- *   21.391  engine/src/graphics/shape/round_stroke_test.k ...... 240157
- *   21.392  engine/src/graphics/shape/rounded.k ................ 240235
- *   21.393  engine/src/graphics/shape/shape.k .................. 240559
- *   21.394  engine/src/graphics/shape/snapshot.k ............... 241069
- *   21.395  engine/src/graphics/shape/targets.k ................ 241185
- *   21.396  engine/src/graphics/sprite/animation.k ............. 241274
- *   21.397  engine/src/graphics/sprite/effects.k ............... 241518
- *   21.398  engine/src/graphics/sprite/empty.k ................. 241542
- *   21.399  engine/src/graphics/sprite/images.k ................ 241553
- *   21.400  engine/src/graphics/sprite/sprite.k ................ 241770
- *   21.401  engine/src/graphics/sprite/text.k .................. 242327
- *   21.402  engine/src/graphics/sprite/view.k .................. 242494
- *   21.403  engine/src/graphics/texmip/texmip.k ................ 242530
- *   21.404  engine/src/graphics/texmip/texmip_test.k ........... 242652
- *   21.405  engine/src/graphics/texmodel/texmodel.k ............ 242709
- *   21.406  engine/src/graphics/texstream/policy.k ............. 242735
- *   21.407  engine/src/graphics/texstream/service.k ............ 242902
- *   21.408  engine/src/graphics/texstream/texstream.k .......... 243278
- *   21.409  engine/src/graphics/viewport/viewport.k ............ 243638
- *   21.410  engine/src/input/action/action.k ................... 243706
- *   21.411  engine/src/input/empty.k ........................... 244080
- *   21.412  engine/src/input/frame.k ........................... 244095
- *   21.413  engine/src/input/gamepad.k ......................... 244172
- *   21.414  engine/src/input/gamepad/gamepad.k ................. 244245
- *   21.415  engine/src/input/gamepad/native.c .................. 244584
- *   21.416  engine/src/input/gamepad/native.h .................. 245084
- *   21.417  engine/src/input/gamepad/native.m .................. 245103
- *   21.418  engine/src/input/gestures.k ........................ 245151
- *   21.419  engine/src/input/gestures_test.k ................... 245257
- *   21.420  engine/src/input/input.k ........................... 245367
- *   21.421  engine/src/input/keys.k ............................ 245816
- *   21.422  engine/src/input/ordered_test.k .................... 246001
- *   21.423  engine/src/input/resume.k .......................... 246042
- *   21.424  engine/src/input/stylus_test.k ..................... 246095
- *   21.425  engine/src/input/textinput/edit_test.k ............. 246135
- *   21.426  engine/src/input/textinput/empty.k ................. 246193
- *   21.427  engine/src/input/textinput/native.c ................ 246202
- *   21.428  engine/src/input/textinput/native.h ................ 246522
- *   21.429  engine/src/input/textinput/privacy_test.k .......... 246546
- *   21.430  engine/src/input/textinput/textinput.k ............. 246580
- *   21.431  engine/src/internal/gfx/d3d11.c .................... 246818
- *   21.432  engine/src/internal/gfx/d3d11_diagnostics.h ........ 247586
- *   21.433  engine/src/internal/gfx/d3d11_dispatch.c ........... 247667
- *   21.434  engine/src/internal/gfx/d3d11_shader.h ............. 247672
- *   21.435  engine/src/internal/gfx/d3d12.c .................... 247835
- *   21.436  engine/src/internal/gfx/d3d12_dispatch.c ........... 249039
- *   21.437  engine/src/internal/gfx/dispatch.c ................. 249044
- *   21.438  engine/src/internal/gfx/dispatch_api.h ............. 249350
- *   21.439  engine/src/internal/gfx/dispatch_d3d11.h ........... 249486
- *   21.440  engine/src/internal/gfx/dispatch_d3d11_cpu.h ....... 249520
- *   21.441  engine/src/internal/gfx/dispatch_d3d12.h ........... 249546
- *   21.442  engine/src/internal/gfx/dispatch_d3d12_cpu.h ....... 249580
- *   21.443  engine/src/internal/gfx/dispatch_gl.h .............. 249606
- *   21.444  engine/src/internal/gfx/dispatch_gl2.h ............. 249633
- *   21.445  engine/src/internal/gfx/dispatch_gl2_cpu.h ......... 249660
- *   21.446  engine/src/internal/gfx/dispatch_gl_only.c ......... 249686
- *   21.447  engine/src/internal/gfx/dispatch_gles_only.c ....... 249690
- *   21.448  engine/src/internal/gfx/dispatch_vk.h .............. 249695
- *   21.449  engine/src/internal/gfx/dispatch_windows.c ......... 249722
- *   21.450  engine/src/internal/gfx/egl_storage.h .............. 249726
- *   21.451  engine/src/internal/gfx/empty.k .................... 249910
- *   21.452  engine/src/internal/gfx/gfx.k ...................... 249922
- *   21.453  engine/src/internal/gfx/gl.c ....................... 250772
- *   21.454  engine/src/internal/gfx/gl2.c ...................... 250777
- *   21.455  engine/src/internal/gfx/gl2_dispatch.c ............. 250781
- *   21.456  engine/src/internal/gfx/gl_dispatch.c .............. 250786
- *   21.457  engine/src/internal/gfx/gles.c ..................... 250790
- *   21.458  engine/src/internal/gfx/gles2.c .................... 250795
- *   21.459  engine/src/internal/gfx/gles2_dispatch.c ........... 250799
- *   21.460  engine/src/internal/gfx/gles_dispatch.c ............ 250804
- *   21.461  engine/src/internal/gfx/gpu_time.h ................. 250808
- *   21.462  engine/src/internal/gfx/implementation.h ........... 250828
- *   21.463  engine/src/internal/gfx/legacy_gl.h ................ 252717
- *   21.464  engine/src/internal/gfx/metal.m .................... 253687
- *   21.465  engine/src/internal/gfx/native.h ................... 254414
- *   21.466  engine/src/internal/gfx/native_surface.h ........... 254592
- *   21.467  engine/src/internal/gfx/native_surface_api.h ....... 254604
- *   21.468  engine/src/internal/gfx/noop.c ..................... 254669
- *   21.469  engine/src/internal/gfx/portable_api.h ............. 254674
- *   21.470  engine/src/internal/gfx/portable_cpu.h ............. 254956
- *   21.471  engine/src/internal/gfx/portable_state.h ........... 255019
- *   21.472  engine/src/internal/gfx/program_cache.h ............ 255065
- *   21.473  engine/src/internal/gfx/selection.h ................ 255249
- *   21.474  engine/src/internal/gfx/storage.h .................. 255273
- *   21.475  engine/src/internal/gfx/texture_upload.h ........... 255281
- *   21.476  engine/src/internal/gfx/vulkan.c ................... 255363
- *   21.477  engine/src/internal/gfx/vulkan_dispatch.c .......... 257606
- *   21.478  engine/src/internal/gfx/vulkan_loader.h ............ 257611
- *   21.479  engine/src/internal/gfx/vulkan_meshlets.h .......... 257763
- *   21.480  engine/src/internal/gfx/vulkan_surface.h ........... 257935
- *   21.481  engine/src/internal/gfx/webgpu.c ................... 257949
- *   21.482  engine/src/internal/gfx/webgpu.h ................... 258242
- *   21.483  engine/src/internal/gfx/webgpu_js.h ................ 258258
- *   21.484  engine/src/internal/gfx/windows_gl.h ............... 258642
- *   21.485  engine/src/internal/platform/bootstrap.c ........... 258851
- *   21.486  engine/src/internal/platform/bootstrap.h ........... 259827
- *   21.487  engine/src/internal/platform/documents.k ........... 259885
- *   21.488  engine/src/internal/platform/documents_test.k ...... 259944
- *   21.489  engine/src/internal/platform/libpack.c ............. 259959
- *   21.490  engine/src/internal/platform/libpack.h ............. 260144
- *   21.491  engine/src/internal/platform/platform.k ............ 260153
- *   21.492  engine/src/internal/render/compact.k ............... 260584
- *   21.493  engine/src/internal/render/effects.k ............... 260781
- *   21.494  engine/src/internal/render/render.k ................ 260827
- *   21.495  engine/src/internal/render/targets.k ............... 261331
- *   21.496  engine/src/network/arena/arena.k ................... 261412
- *   21.497  engine/src/network/arena/chat.k .................... 261583
- *   21.498  engine/src/network/arena/collection.k .............. 261627
- *   21.499  engine/src/network/arena/control_test.k ............ 261677
- *   21.500  engine/src/network/arena/party.k ................... 261708
- *   21.501  engine/src/network/arena/party_test.k .............. 261786
- *   21.502  engine/src/network/connectionfeed/connectionfeed.k ... 261807
- *   21.503  engine/src/network/connectionfeed/source.k ......... 261911
- *   21.504  engine/src/network/envelope/envelope.k ............. 261917
- *   21.505  engine/src/network/envelope/envelope_test.k ........ 261974
- *   21.506  engine/src/network/lan/lan.k ....................... 262022
- *   21.507  engine/src/network/lan/native.c .................... 262039
- *   21.508  engine/src/network/lan/native.h .................... 262073
- *   21.509  engine/src/network/matchhost/chat.k ................ 262079
- *   21.510  engine/src/network/matchhost/collection.k .......... 262115
- *   21.511  engine/src/network/matchhost/host.k ................ 262238
- *   21.512  engine/src/network/matchhost/host_test.k ........... 262664
- *   21.513  engine/src/network/matchhost/party.k ............... 262864
- *   21.514  engine/src/network/matchhost/profiles.k ............ 263125
- *   21.515  engine/src/network/matchhost/queue.k ............... 263311
- *   21.516  engine/src/network/matchlink/link.k ................ 263465
- *   21.517  engine/src/network/matchlink/link_test.k ........... 263907
- *   21.518  engine/src/network/matchlink/party.k ............... 263998
- *   21.519  engine/src/network/tls/apple.c ..................... 264051
- *   21.520  engine/src/network/tls/apple.h ..................... 264299
- *   21.521  engine/src/network/tls/kontur_mbedtls_config.h ..... 264306
- *   21.522  engine/src/network/tls/mbedtls.c ................... 264316
- *   21.523  engine/src/network/tls/provider.h .................. 264578
- *   21.524  engine/src/network/transfer/empty.k ................ 264602
- *   21.525  engine/src/network/transfer/native.c ............... 264614
- *   21.526  engine/src/network/transfer/native.h ............... 265370
- *   21.527  engine/src/network/transfer/transfer.k ............. 265390
- *   21.528  engine/src/physics/collide/collide.k ............... 265606
- *   21.529  engine/src/physics/collide/sprites.k ............... 265823
- *   21.530  engine/src/physics/path/path.k ..................... 265953
- *   21.531  engine/src/physics/path/path_test.k ................ 266097
- *   21.532  engine/src/storage/assets/assets.k ................. 266114
- *   21.533  engine/src/storage/assets/assets_test.k ............ 266176
- *   21.534  engine/src/storage/assets/catalog.k ................ 266429
- *   21.535  engine/src/storage/assets/native.c ................. 266613
- *   21.536  engine/src/storage/assets/native.h ................. 266949
- *   21.537  engine/src/storage/documents/android.c ............. 266958
- *   21.538  engine/src/storage/documents/android.h ............. 267040
- *   21.539  engine/src/storage/documents/documents.k ........... 267049
- *   21.540  engine/src/storage/documents/local.c ............... 267271
- *   21.541  engine/src/storage/documents/local.h ............... 267315
- *   21.542  engine/src/storage/documents/local.k ............... 267334
- *   21.543  engine/src/storage/native.c ........................ 267384
- *   21.544  engine/src/storage/native.h ........................ 268162
- *   21.545  engine/src/storage/sqliteread/android.inc .......... 268177
- *   21.546  engine/src/storage/sqliteread/reader.c ............. 268354
- *   21.547  engine/src/storage/sqliteread/reader.h ............. 268478
- *   21.548  engine/src/storage/sqliteread/reader.k ............. 268492
- *   21.549  engine/src/storage/sqliteread/reader_test.k ........ 268591
- *   21.550  engine/src/storage/storage.k ....................... 268668
- *   21.551  engine/src/ui/desktopui/desktopui.k ................ 268821
- *   21.552  engine/src/ui/font/diagnostic.k .................... 268979
- *   21.553  engine/src/ui/font/flow.k .......................... 269080
- *   21.554  engine/src/ui/font/font.k .......................... 269256
- *   21.555  engine/src/ui/font/font_test.k ..................... 270301
- *   21.556  engine/src/ui/font/native.c ........................ 270541
- *   21.557  engine/src/ui/font/native.h ........................ 271170
- *   21.558  engine/src/ui/font/vector.k ........................ 271211
- *   21.559  engine/src/ui/font/outline_cache.k ................. 271269
- *   21.560  engine/src/ui/font/symbol_test.k ................... 271357
- *   21.561  engine/src/ui/gamehud/gamehud.k .................... 271400
- *   21.562  engine/src/ui/gamehud/gesture_test.k ............... 271598
- *   21.563  engine/src/ui/gui/choice.k ......................... 271628
- *   21.564  engine/src/ui/gui/context.k ........................ 271833
- *   21.565  engine/src/ui/gui/empty.k .......................... 272395
- *   21.566  engine/src/ui/gui/focus.k .......................... 272407
- *   21.567  engine/src/ui/gui/game.k ........................... 272465
- *   21.568  engine/src/ui/gui/input.k .......................... 272600
- *   21.569  engine/src/ui/gui/layout.k ......................... 272902
- *   21.570  engine/src/ui/gui/paint.k .......................... 273232
- *   21.571  engine/src/ui/gui/text.k ........................... 273506
- *   21.572  engine/src/ui/gui/widgets.k ........................ 273810
- *   21.573  engine/src/ui/matchui/client.k ..................... 274422
- *   21.574  engine/src/ui/matchui/draw.k ....................... 274799
- *   21.575  engine/src/ui/matchui/entry.k ...................... 275015
- *   21.576  engine/src/ui/matchui/gallery_test.k ............... 275190
- *   21.577  engine/src/ui/matchui/layout.k ..................... 275207
- *   21.578  engine/src/ui/matchui/layout_test.k ................ 275470
- *   21.579  engine/src/ui/mobile/mobile.k ...................... 275606
- *   21.580  engine/src/ui/motion/motion.k ...................... 275814
- *   21.581  engine/src/ui/textedit/empty.k ..................... 275883
- *   21.582  engine/src/ui/textedit/shortcuts_test.k ............ 275890
- *   21.583  engine/src/ui/textedit/textedit.k .................. 275939
- *   21.584  engine/src/ui/textgrid/textgrid.k .................. 276326
- *   21.585  engine/src/ui/textgrid/textgrid_test.k ............. 276397
- *   21.586  engine/src/ui/touchlayout/placement.k .............. 276427
- *   21.587  engine/src/ui/touchlayout/placement_test.k ......... 276633
- *   21.588  engine/src/ui/ui.k ................................. 276718
- *   21.589  engine/tools/builder/android.k ..................... 277328
- *   21.590  engine/tools/builder/android_bundle.k .............. 277879
- *   21.591  engine/tools/builder/android_bundle_test.k ......... 277996
- *   21.592  engine/tools/builder/android_config_test.k ......... 278112
- *   21.593  engine/tools/builder/android_native.k .............. 278269
- *   21.594  engine/tools/builder/android_native_test.k ......... 278417
- *   21.595  engine/tools/builder/android_opens_test.k .......... 278589
- *   21.596  engine/tools/builder/android_runtime.k ............. 278649
- *   21.597  engine/tools/builder/android_signing.k ............. 278679
- *   21.598  engine/tools/builder/android_signing_test.k ........ 278795
- *   21.599  engine/tools/builder/app.k ......................... 278934
- *   21.600  engine/tools/builder/apple.k ....................... 279283
- *   21.601  engine/tools/builder/archive_io.k .................. 279388
- *   21.602  engine/tools/builder/archives.k .................... 279627
- *   21.603  engine/tools/builder/atlas.k ....................... 279862
- *   21.604  engine/tools/builder/atlas/native.c ................ 280483
- *   21.605  engine/tools/builder/atlas/native.h ................ 280577
- *   21.606  engine/tools/builder/builder_test.k ................ 280587
- *   21.607  engine/tools/builder/cache.k ....................... 281121
- *   21.608  engine/tools/builder/cache_test.k .................. 281170
- *   21.609  engine/tools/builder/embedded.k .................... 281275
- *   21.610  engine/tools/builder/embedded_test.k ............... 281467
- *   21.611  engine/tools/builder/game.k ........................ 281514
- *   21.612  engine/tools/builder/host.k ........................ 281712
- *   21.613  engine/tools/builder/host/native.c ................. 282191
- *   21.614  engine/tools/builder/host/native.h ................. 282954
- *   21.615  engine/tools/builder/install.k ..................... 283000
- *   21.616  engine/tools/builder/init.k ........................ 283092
- *   21.617  engine/tools/builder/init_test.k ................... 283168
- *   21.618  engine/tools/builder/main.k ........................ 283231
- *   21.619  engine/tools/builder/manifest.k .................... 283453
- *   21.620  engine/tools/builder/options.k ..................... 284228
- *   21.621  engine/tools/builder/package.k ..................... 284485
- *   21.622  engine/src/internal/palette/palette.k .............. 284572
- *   21.623  engine/tools/builder/project.k ..................... 284809
- *   21.624  engine/tools/builder/renderers.k ................... 285664
- *   21.625  engine/tools/builder/resource_catalog.k ............ 285770
- *   21.626  engine/tools/builder/resources.k ................... 285970
- *   21.627  engine/tools/builder/server.k ...................... 286314
- *   21.628  engine/tools/builder/server/native.c ............... 287320
- *   21.629  engine/tools/builder/server/native.h ............... 287398
- *   21.630  engine/tools/builder/shader_host_test.k ............ 287406
- *   21.631  engine/tools/builder/shader_setup.k ................ 287479
- *   21.632  engine/tools/builder/shader_tools_test.k ........... 287679
- *   21.633  engine/tools/builder/store.k ....................... 287946
- *   21.634  engine/tools/builder/store/SdkTool.java ............ 288325
- *   21.635  engine/tools/builder/store_test.k .................. 289776
- *   21.636  engine/tools/builder/tcc.k ......................... 289876
- *   21.637  engine/tools/builder/tests/cache_limits.c .......... 290300
- *   21.638  engine/tools/builder/tests/cache_limits.h .......... 290339
- *   21.639  engine/tools/builder/tls.k ......................... 290344
- *   21.640  engine/tools/builder/toml.k ........................ 290575
- *   21.641  engine/tools/builder/tools.k ....................... 290965
- *   21.642  engine/tools/builder/watch.k ....................... 291258
- *   21.643  engine/tools/builder/web_application.k ............. 291683
- *   21.644  engine/tools/builder/xz.k .......................... 291783
- *   21.645  engine/tools/builder/xz_test.k ..................... 291844
- *   21.646  engine/tools/project_cli.k ......................... 291947
- *   21.647  engine/tools/shaders/prebuilt/linux-x86_64.json .... 292001
- *   21.648  engine/tools/shaders/prebuilt/macos-arm64.json ..... 292119
- *   21.649  engine/tools/shaders/prebuilt/macos-x86_64.json .... 292288
- *   21.650  engine/tools/shaders/prebuilt/windows-x86_64.json ... 292457
- *   21.651  engine/vendor/nanosvg/LICENSE.txt .................. 292658
- *   21.652  engine/vendor/stb/src/stb_vorbis.c ................. 292678
- *   21.653  engine/vendor/stb/stb.c ............................ 298306
- *   21.654  engine/vendor/stb/stb_image.h ...................... 298330
- *   21.655  engine/vendor/stb/stb_image_write.h ................ 306314
- *   21.656  engine/vendor/stb/stb_truetype.h ................... 308040
- *   21.657  engine/vendor/vulkan/LICENSE.md.base64 ............. 313119
- *   21.658  engine/vendor/vulkan/LICENSES/Apache-2.0.txt.base64 ... 313127
- *   21.659  engine/vendor/vulkan/LICENSES/MIT.txt.base64 ....... 313256
- *   21.660  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std.h ... 313271
- *   21.661  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std_decode.h ... 313670
- *   21.662  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std_encode.h ... 313783
- *   21.663  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std.h ... 313930
- *   21.664  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std_decode.h ... 314249
- *   21.665  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std_encode.h ... 314330
- *   21.666  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std.h ... 314481
- *   21.667  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std_decode.h ... 314932
- *   21.668  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std_encode.h ... 315003
- *   21.669  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_vp9std.h ... 315164
- *   21.670  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_vp9std_decode.h ... 315320
- *   21.671  engine/vendor/vulkan/include/vk_video/vulkan_video_codecs_common.h ... 315392
- *   21.672  engine/vendor/vulkan/include/vulkan/vk_icd.h ....... 315430
- *   21.673  engine/vendor/vulkan/include/vulkan/vk_layer.h ..... 315676
- *   21.674  engine/vendor/vulkan/include/vulkan/vk_platform.h ... 315869
- *   21.675  engine/vendor/vulkan/include/vulkan/vulkan.h ....... 315954
- *   21.676  engine/vendor/vulkan/include/vulkan/vulkan_android.h ... 316064
- *   21.677  engine/vendor/vulkan/include/vulkan/vulkan_beta.h ... 316237
- *   21.678  engine/vendor/vulkan/include/vulkan/vulkan_core.h ... 316618
- *   21.679  engine/vendor/vulkan/include/vulkan/vulkan_directfb.h ... 344376
- *   21.680  engine/vendor/vulkan/include/vulkan/vulkan_fuchsia.h ... 344441
- *   21.681  engine/vendor/vulkan/include/vulkan/vulkan_ggp.h ... 344738
- *   21.682  engine/vendor/vulkan/include/vulkan/vulkan_ios.h ... 344809
- *   21.683  engine/vendor/vulkan/include/vulkan/vulkan_macos.h ... 344866
- *   21.684  engine/vendor/vulkan/include/vulkan/vulkan_metal.h ... 344923
- *   21.685  engine/vendor/vulkan/include/vulkan/vulkan_ohos.h ... 345177
- *   21.686  engine/vendor/vulkan/include/vulkan/vulkan_screen.h ... 345309
- *   21.687  engine/vendor/vulkan/include/vulkan/vulkan_ubm.h ... 345433
- *   21.688  engine/vendor/vulkan/include/vulkan/vulkan_vi.h .... 345498
- *   21.689  engine/vendor/vulkan/include/vulkan/vulkan_wayland.h ... 345555
- *   21.690  engine/vendor/vulkan/include/vulkan/vulkan_win32.h ... 345620
- *   21.691  engine/vendor/vulkan/include/vulkan/vulkan_xcb.h ... 346018
- *   21.692  engine/vendor/vulkan/include/vulkan/vulkan_xlib.h ... 346084
- *   21.693  engine/vendor/vulkan/include/vulkan/vulkan_xlib_xrandr.h ... 346150
- *   21.694  engine/src/formats/connectionfile/vendor/LICENCE.md.base64 ... 346204
- *   21.695  engine/tools/builder/testdata/argv.c ............... 346309
- *   21.696  engine/tools/builder/template/main.k ............... 346345
- *   21.697  engine/tools/builder/testdata/game.manifest ........ 346473
- *   21.698  engine/tools/builder/testdata/server_database/go.mod ... 346535
- *   21.699  engine/tools/builder/testdata/server_database/main.go ... 346540
- *   21.700  engine/tools/builder/testdata/server_database/queries.sql ... 346598
- *   21.701  engine/tools/builder/testdata/server_database/schema.sql ... 346605
- *   21.702  engine/tools/builder/testdata/server_database/sqlc.yaml ... 346611
+ * 21 Project builder, engine and platform sources .............. 150708
+ *   21.1   engine/assets/fonts/FiraMono-OFL.txt.base64 ......... 150768
+ *   21.2   engine/assets/fonts/FiraMono-Regular-atlas.png.base64 ... 150820
+ *   21.3   engine/assets/fonts/FiraMono-Regular-atlas.txt ...... 152701
+ *   21.4   engine/assets/fonts/FiraMono-Regular.otf.base64 ..... 153216
+ *   21.5   engine/assets/fonts/Inter-Medium-atlas.png.base64 ... 154615
+ *   21.6   engine/assets/fonts/Inter-Medium-atlas.txt .......... 156776
+ *   21.7   engine/assets/fonts/Inter-Medium.ttf.base64 ......... 157291
+ *   21.8   engine/assets/fonts/Inter-OFL.txt.base64 ............ 157573
+ *   21.9   engine/assets/fonts/Inter-Regular-atlas.png.base64 ... 157624
+ *   21.10  engine/assets/fonts/Inter-Regular-atlas.txt ......... 159732
+ *   21.11  engine/assets/fonts/Inter-Regular.ttf.base64 ........ 160247
+ *   21.12  engine/assets/fonts/Mono-OFL.txt .................... 160529
+ *   21.13  engine/assets/fonts/Mono.ttf.base64 ................. 160624
+ *   21.14  engine/assets/fonts/OpenGost-OFL.txt.base64 ......... 163591
+ *   21.15  engine/assets/fonts/opengost-type-a-upright.ttf.base64 ... 163643
+ *   21.16  engine/assets/fonts/opengost-type-a.ttf.base64 ...... 164684
+ *   21.17  engine/assets/images/ui/button_dark.png.base64 ...... 165805
+ *   21.18  engine/assets/images/ui/button_light.png.base64 ..... 165809
+ *   21.19  engine/assets/images/ui/panel_dark.png.base64 ....... 165813
+ *   21.20  engine/assets/images/ui/panel_light.png.base64 ...... 165817
+ *   21.21  engine/assets/shaders/model/composite.k ............. 165821
+ *   21.22  engine/assets/shaders/model/surface.k ............... 166293
+ *   21.23  engine/assets/shaders/model/visibility.k ............ 168100
+ *   21.24  engine/assets/shaders/stream/canvas.k ............... 168136
+ *   21.25  engine/assets/shaders/stream/effects.k .............. 168193
+ *   21.26  engine/platform/android/AndroidManifest.xml.base64 ... 168640
+ *   21.27  engine/platform/android/AudioQuick.java ............. 168669
+ *   21.28  engine/platform/android/CanvasAccessibility.java .... 170022
+ *   21.29  engine/platform/android/Device.java ................. 170340
+ *   21.30  engine/platform/android/Documents.java .............. 171376
+ *   21.31  engine/platform/android/Files.java .................. 171758
+ *   21.32  engine/platform/android/KeyboardDiagnostics.java .... 172136
+ *   21.33  engine/platform/android/Main.java ................... 172363
+ *   21.34  engine/platform/android/MusicFile.java .............. 172509
+ *   21.35  engine/platform/android/Notify.java ................. 172965
+ *   21.36  engine/platform/android/Opener.java ................. 173065
+ *   21.37  engine/platform/android/PackedMain.java ............. 173133
+ *   21.38  engine/platform/android/TextBox.java ................ 173212
+ *   21.39  engine/platform/android/compat.c .................... 174625
+ *   21.40  engine/platform/android/dev/GoogleDeliveryTest.java ... 174643
+ *   21.41  engine/platform/android/dev/NavigationInsetsTest.java ... 174737
+ *   21.42  engine/platform/android/dev/ValuePromptTest.java .... 174794
+ *   21.43  engine/platform/android/jni.c ....................... 174839
+ *   21.44  engine/platform/android/jni.h ....................... 176517
+ *   21.45  engine/platform/android/net_tls.c ................... 176588
+ *   21.46  engine/platform/android/packed_main.c ............... 176763
+ *   21.47  engine/platform/android/pay/Game.java ............... 176815
+ *   21.48  engine/platform/android/pay/Pay.java ................ 176838
+ *   21.49  engine/platform/android/pay/PayGoogle.java .......... 176980
+ *   21.50  engine/platform/android/pay/PayHuawei.java .......... 177253
+ *   21.51  engine/platform/android/pay/PayRuStore.java ......... 177468
+ *   21.52  engine/platform/android/res/drawable/splash_blank.xml.base64 ... 177595
+ *   21.53  engine/platform/android/res/values-v31/styles.xml.base64 ... 177601
+ *   21.54  engine/platform/android/res/values/colors.xml.base64 ... 177617
+ *   21.55  engine/platform/android/res/values/styles.xml.base64 ... 177622
+ *   21.56  engine/platform/apple/gamepad_apple.m ............... 177636
+ *   21.57  engine/platform/apple/system_apple.m ................ 177692
+ *   21.58  engine/platform/audio_out/LICENSE.base64 ............ 177979
+ *   21.59  engine/platform/audio_out/android.h ................. 177993
+ *   21.60  engine/platform/audio_out/audio_out.c ............... 178432
+ *   21.61  engine/platform/audio_out/audio_out.h ............... 180012
+ *   21.62  engine/platform/ios/Info.plist ...................... 180061
+ *   21.63  engine/platform/ios/net_ios.m ....................... 180117
+ *   21.64  engine/platform/ios/pay_ios.m ....................... 180254
+ *   21.65  engine/platform/web/engine.js ....................... 180453
+ *   21.66  engine/platform/web/shell.html.base64 ............... 182263
+ *   21.67  engine/platform/window/LICENSE.base64 ............... 182421
+ *   21.68  engine/platform/window/window.c ..................... 182435
+ *   21.69  engine/platform/window/window.h ..................... 183480
+ *   21.70  engine/platform/window/window_android.c ............. 183810
+ *   21.71  engine/platform/window/window_apple.m ............... 184769
+ *   21.72  engine/platform/window/window_linux.c ............... 186048
+ *   21.73  engine/platform/window/window_web.c ................. 188352
+ *   21.74  engine/platform/window/window_win32.c ............... 189218
+ *   21.75  engine/project.manifest ............................. 190294
+ *   21.76  engine/src/audio/assets.k ........................... 190356
+ *   21.77  engine/src/audio/audio.k ............................ 190425
+ *   21.78  engine/src/audio/chimes/chimes.k .................... 191133
+ *   21.79  engine/src/audio/chimes/chimes_test.k ............... 191189
+ *   21.80  engine/src/audio/chimes/synth.k ..................... 191281
+ *   21.81  engine/src/audio/device.k ........................... 191454
+ *   21.82  engine/src/audio/empty.k ............................ 191640
+ *   21.83  engine/src/audio/live.k ............................. 191648
+ *   21.84  engine/src/audio/microphone/microphone.k ............ 191812
+ *   21.85  engine/src/audio/microphone/microphone_test.k ....... 191913
+ *   21.86  engine/src/audio/microphone/native.c ................ 191959
+ *   21.87  engine/src/audio/microphone/native.h ................ 192043
+ *   21.88  engine/src/audio/midi/clock.k ....................... 192052
+ *   21.89  engine/src/audio/midi/file.k ........................ 192101
+ *   21.90  engine/src/audio/midi/file_test.k ................... 192343
+ *   21.91  engine/src/audio/midi/pitch.k ....................... 192551
+ *   21.92  engine/src/audio/midi/timeline.k .................... 192630
+ *   21.93  engine/src/audio/music.k ............................ 192838
+ *   21.94  engine/src/audio/music/music.k ...................... 193165
+ *   21.95  engine/src/audio/musicfile/android.inc .............. 193221
+ *   21.96  engine/src/audio/musicfile/internal.h ............... 193368
+ *   21.97  engine/src/audio/musicfile/linux.inc ................ 193407
+ *   21.98  engine/src/audio/musicfile/musicfile.k .............. 193780
+ *   21.99  engine/src/audio/musicfile/musicfile_test.k ......... 193988
+ *   21.100  engine/src/audio/musicfile/native.c ................ 194173
+ *   21.101  engine/src/audio/musicfile/native.h ................ 194259
+ *   21.102  engine/src/audio/pcm/decode.c ...................... 194276
+ *   21.103  engine/src/audio/pcm/decode.h ...................... 194378
+ *   21.104  engine/src/audio/pcm/decode.k ...................... 194393
+ *   21.105  engine/src/audio/quickcapture/dev/AudioQuickTest.java ... 194604
+ *   21.106  engine/src/audio/quickcapture/native.c ............. 194815
+ *   21.107  engine/src/audio/quickcapture/native.h ............. 194967
+ *   21.108  engine/src/audio/quickcapture/quickcapture.k ....... 194983
+ *   21.109  engine/src/audio/quickcapture/quickcapture_test.k ... 195152
+ *   21.110  engine/src/audio/sound/sound.k ..................... 195218
+ *   21.111  engine/src/audio/webaudio/empty.k .................. 195279
+ *   21.112  engine/src/audio/webaudio/native.c ................. 195295
+ *   21.113  engine/src/audio/webaudio/native.h ................. 195704
+ *   21.114  engine/src/audio/webaudio/webaudio.k ............... 195737
+ *   21.115  engine/src/backends/stream/context_android.h ....... 196116
+ *   21.116  engine/src/backends/stream/context_web.h ........... 196304
+ *   21.117  engine/src/backends/stream/context_windows.h ....... 196451
+ *   21.118  engine/src/backends/stream/effects.k ............... 196685
+ *   21.119  engine/src/backends/stream/native.c ................ 196723
+ *   21.120  engine/src/backends/stream/native.h ................ 196886
+ *   21.121  engine/src/backends/stream/native_auto.c ........... 196902
+ *   21.122  engine/src/backends/stream/native_auto.h ........... 197014
+ *   21.123  engine/src/backends/stream/native_gl_fallback.c .... 197030
+ *   21.124  engine/src/backends/stream/native_gl_fallback.h .... 197035
+ *   21.125  engine/src/backends/stream/native_legacy.c ......... 197054
+ *   21.126  engine/src/backends/stream/native_legacy.h ......... 197058
+ *   21.127  engine/src/backends/stream/native_portable.c ....... 197074
+ *   21.128  engine/src/backends/stream/native_portable.h ....... 197147
+ *   21.129  engine/src/backends/stream/native_vulkan.c ......... 197164
+ *   21.130  engine/src/backends/stream/native_vulkan.h ......... 197219
+ *   21.131  engine/src/backends/stream/native_webgpu.c ......... 197235
+ *   21.132  engine/src/backends/stream/native_webgpu.h ......... 197310
+ *   21.133  engine/src/backends/stream/native_windows.c ........ 197327
+ *   21.134  engine/src/backends/stream/native_windows.h ........ 197458
+ *   21.135  engine/src/backends/stream/passes.k ................ 197475
+ *   21.136  engine/src/backends/stream/samplers.k .............. 197561
+ *   21.137  engine/src/backends/stream/shaders.k ............... 197578
+ *   21.138  engine/src/backends/stream/resume_test.k ........... 197660
+ *   21.139  engine/src/backends/stream/stream.k ................ 197708
+ *   21.140  engine/src/backends/stream/targets.k ............... 198412
+ *   21.141  engine/src/backends/stream/window_depth_config.h ... 198505
+ *   21.142  engine/src/core/config/config.k .................... 198551
+ *   21.143  engine/src/core/console/console.k .................. 198656
+ *   21.144  engine/src/core/console/native.c ................... 198954
+ *   21.145  engine/src/core/console/native.h ................... 199302
+ *   21.146  engine/src/core/crash/crash.k ...................... 199329
+ *   21.147  engine/src/core/crash/native.c ..................... 199385
+ *   21.148  engine/src/core/crash/native.h ..................... 199612
+ *   21.149  engine/src/core/desktop/desktop.k .................. 199623
+ *   21.150  engine/src/core/desktop/desktop_test.k ............. 200101
+ *   21.151  engine/src/core/desktop/native.c ................... 200167
+ *   21.152  engine/src/core/desktop/native.h ................... 200908
+ *   21.153  engine/src/core/device/device.k .................... 200975
+ *   21.154  engine/src/core/device/empty.k ..................... 201210
+ *   21.155  engine/src/core/device/motion.k .................... 201217
+ *   21.156  engine/src/core/device/native.c .................... 201271
+ *   21.157  engine/src/core/device/native.h .................... 201592
+ *   21.158  engine/src/core/device/native.m .................... 201612
+ *   21.159  engine/src/core/device/web.c ....................... 201661
+ *   21.160  engine/src/core/externalurl/externalurl.k .......... 201712
+ *   21.161  engine/src/core/externalurl/native.c ............... 201766
+ *   21.162  engine/src/core/externalurl/native.h ............... 201845
+ *   21.163  engine/src/core/fuzzy/fuzzy.k ...................... 201852
+ *   21.164  engine/src/core/fuzzy/fuzzy_test.k ................. 201968
+ *   21.165  engine/src/core/hotreload/hotreload.k .............. 201978
+ *   21.166  engine/src/core/hotreload/native.c ................. 202094
+ *   21.167  engine/src/core/hotreload/native.h ................. 202812
+ *   21.168  engine/src/core/lifecycle/empty.k .................. 202854
+ *   21.169  engine/src/core/lifecycle/lifecycle.k .............. 202861
+ *   21.170  engine/src/core/loader/empty.k ..................... 202940
+ *   21.171  engine/src/core/loader/loader.k .................... 202947
+ *   21.172  engine/src/core/pay/empty.k ........................ 203888
+ *   21.173  engine/src/core/pay/native.c ....................... 203899
+ *   21.174  engine/src/core/pay/native.h ....................... 203952
+ *   21.175  engine/src/core/pay/native.m ....................... 203960
+ *   21.176  engine/src/core/pay/pay.k .......................... 204033
+ *   21.177  engine/src/core/pay/provider.k ..................... 204550
+ *   21.178  engine/src/core/pay/web.c .......................... 204649
+ *   21.179  engine/src/core/profile/overlay.k .................. 204678
+ *   21.180  engine/src/core/profile/profile.k .................. 204925
+ *   21.181  engine/src/core/project/project.k .................. 205296
+ *   21.182  engine/src/core/scriptcompile/scriptcompile.k ...... 205391
+ *   21.183  engine/src/core/services/empty.k ................... 205585
+ *   21.184  engine/src/core/services/services.k ................ 205592
+ *   21.185  engine/src/core/system/screen_edges.k .............. 205815
+ *   21.186  engine/src/core/system/screen_edges_test.k ......... 205916
+ *   21.187  engine/src/core/system/scripts.k ................... 205941
+ *   21.188  engine/src/core/system/symbols.k ................... 205994
+ *   21.189  engine/src/core/system/symbols_test.k .............. 206100
+ *   21.190  engine/src/core/system/system.k .................... 206117
+ *   21.191  engine/src/core/system/window.k .................... 207488
+ *   21.192  engine/src/core/timer/empty.k ...................... 207666
+ *   21.193  engine/src/core/timer/pacer.k ...................... 207673
+ *   21.194  engine/src/core/timer/timer.k ...................... 207772
+ *   21.195  engine/src/core/timer/wakeup.k ..................... 207853
+ *   21.196  engine/src/formats/aseprite/aseprite.k ............. 207892
+ *   21.197  engine/src/formats/assetjson/json.k ................ 208207
+ *   21.198  engine/src/formats/compoundfile/read.k ............. 208311
+ *   21.199  engine/src/formats/connectionfile/connectionfile.k ... 208501
+ *   21.200  engine/src/formats/connectionfile/interop_test.k ... 208680
+ *   21.201  engine/src/formats/connectionfile/native.c ......... 208714
+ *   21.202  engine/src/formats/connectionfile/native.h ......... 208741
+ *   21.203  engine/src/formats/connectionfile/vendor/monocypher-ed25519.c ... 208750
+ *   21.204  engine/src/formats/connectionfile/vendor/monocypher-ed25519.h ... 209252
+ *   21.205  engine/src/formats/connectionfile/vendor/monocypher.c ... 209394
+ *   21.206  engine/src/formats/connectionfile/vendor/monocypher.h ... 212352
+ *   21.207  engine/src/formats/meshfmt/attributes_test.k ....... 212675
+ *   21.208  engine/src/formats/meshfmt/binary.k ................ 212732
+ *   21.209  engine/src/formats/meshfmt/bind_test.k ............. 212773
+ *   21.210  engine/src/formats/meshfmt/dxf3d.k ................. 212871
+ *   21.211  engine/src/formats/meshfmt/glb.k ................... 213154
+ *   21.212  engine/src/formats/meshfmt/glb_morph.k ............. 213475
+ *   21.213  engine/src/formats/meshfmt/glb_morph_test.k ........ 213563
+ *   21.214  engine/src/formats/meshfmt/glb_motion.k ............ 213672
+ *   21.215  engine/src/formats/meshfmt/glb_skin.k .............. 213834
+ *   21.216  engine/src/formats/meshfmt/glb_skin_test.k ......... 214089
+ *   21.217  engine/src/formats/meshfmt/gltf.k .................. 214157
+ *   21.218  engine/src/formats/meshfmt/model.k ................. 214859
+ *   21.219  engine/src/formats/meshfmt/obj.k ................... 214994
+ *   21.220  engine/src/formats/meshfmt/ply.k ................... 215171
+ *   21.221  engine/src/formats/meshfmt/skin.k .................. 215645
+ *   21.222  engine/src/formats/meshfmt/stl.k ................... 215824
+ *   21.223  engine/src/formats/meshfmt/three_mf.k .............. 215929
+ *   21.224  engine/src/formats/png/png.k ....................... 216193
+ *   21.225  engine/src/formats/png/png_test.k .................. 216245
+ *   21.226  engine/src/formats/spine/animation.k ............... 216275
+ *   21.227  engine/src/formats/spine/atlas.k ................... 216698
+ *   21.228  engine/src/formats/spine/draw.k .................... 216817
+ *   21.229  engine/src/formats/spine/load.k .................... 216911
+ *   21.230  engine/src/formats/spine/types.k ................... 217189
+ *   21.231  engine/src/formats/syntaxtree/c.c .................. 217330
+ *   21.232  engine/src/formats/syntaxtree/c.h .................. 217335
+ *   21.233  engine/src/formats/syntaxtree/cpp.c ................ 217341
+ *   21.234  engine/src/formats/syntaxtree/cpp.h ................ 217347
+ *   21.235  engine/src/formats/syntaxtree/go.c ................. 217353
+ *   21.236  engine/src/formats/syntaxtree/go.h ................. 217358
+ *   21.237  engine/src/formats/syntaxtree/javascript.c ......... 217364
+ *   21.238  engine/src/formats/syntaxtree/javascript.h ......... 217370
+ *   21.239  engine/src/formats/syntaxtree/json.c ............... 217376
+ *   21.240  engine/src/formats/syntaxtree/json.h ............... 217381
+ *   21.241  engine/src/formats/syntaxtree/lua.c ................ 217387
+ *   21.242  engine/src/formats/syntaxtree/lua.h ................ 217393
+ *   21.243  engine/src/formats/syntaxtree/native.c ............. 217399
+ *   21.244  engine/src/formats/syntaxtree/native.h ............. 217450
+ *   21.245  engine/src/formats/syntaxtree/python.c ............. 217464
+ *   21.246  engine/src/formats/syntaxtree/python.h ............. 217470
+ *   21.247  engine/src/formats/syntaxtree/rust.c ............... 217476
+ *   21.248  engine/src/formats/syntaxtree/rust.h ............... 217482
+ *   21.249  engine/src/formats/syntaxtree/syntaxtree.k ......... 217488
+ *   21.250  engine/src/formats/syntaxtree/syntaxtree_test.k .... 217583
+ *   21.251  engine/src/formats/syntaxtree/tsx.c ................ 217601
+ *   21.252  engine/src/formats/syntaxtree/tsx.h ................ 217607
+ *   21.253  engine/src/formats/syntaxtree/typescript.c ......... 217613
+ *   21.254  engine/src/formats/syntaxtree/typescript.h ......... 217619
+ *   21.255  engine/src/formats/tiled/draw.k .................... 217625
+ *   21.256  engine/src/formats/tiled/empty.k ................... 217918
+ *   21.257  engine/src/formats/tiled/load.k .................... 217925
+ *   21.258  engine/src/formats/tiled/model.k ................... 218309
+ *   21.259  engine/src/formats/tiled/picture.k ................. 218439
+ *   21.260  engine/src/formats/tiled/query.k ................... 218567
+ *   21.261  engine/src/formats/tiled/source.k .................. 218846
+ *   21.262  engine/src/graphics/animate/sequence.k ............. 218935
+ *   21.263  engine/src/graphics/animate/tween.k ................ 219117
+ *   21.264  engine/src/graphics/app3d/extension.k .............. 219300
+ *   21.265  engine/src/graphics/app3d/run_script.k ............. 219329
+ *   21.266  engine/src/graphics/atlas/atlas.k .................. 219411
+ *   21.267  engine/src/graphics/camera/camera.k ................ 219571
+ *   21.268  engine/src/graphics/camera/postprocess.k ........... 219732
+ *   21.269  engine/src/graphics/canvas/canvas.k ................ 219786
+ *   21.270  engine/src/graphics/compute/compute.k .............. 219833
+ *   21.271  engine/src/graphics/effects/effects.k .............. 220510
+ *   21.272  engine/src/graphics/effects/empty.k ................ 220601
+ *   21.273  engine/src/graphics/effects/shaders.k .............. 220608
+ *   21.274  engine/src/graphics/effects/targets_test.k ......... 221425
+ *   21.275  engine/src/graphics/effects/world.k ................ 221444
+ *   21.276  engine/src/graphics/framebudget/adaptive.k ......... 221670
+ *   21.277  engine/src/graphics/framebudget/adaptive_test.k .... 221896
+ *   21.278  engine/src/graphics/glass/compact.k ................ 221998
+ *   21.279  engine/src/graphics/glass/glass.k .................. 222029
+ *   21.280  engine/src/graphics/image/image.k .................. 222166
+ *   21.281  engine/src/graphics/image/native.c ................. 222258
+ *   21.282  engine/src/graphics/image/native.h ................. 222345
+ *   21.283  engine/src/graphics/image/stb_alloc.h .............. 222354
+ *   21.284  engine/src/graphics/iso/iso.k ...................... 222370
+ *   21.285  engine/src/graphics/level/editor.k ................. 222445
+ *   21.286  engine/src/graphics/level/empty.k .................. 222714
+ *   21.287  engine/src/graphics/level/gui.k .................... 222721
+ *   21.288  engine/src/graphics/level/level.k .................. 222914
+ *   21.289  engine/src/graphics/light/empty.k .................. 223290
+ *   21.290  engine/src/graphics/light/light.k .................. 223297
+ *   21.291  engine/src/graphics/lightbake/bake.k ............... 223444
+ *   21.292  engine/src/graphics/lightbake/bake_test.k .......... 223763
+ *   21.293  engine/src/graphics/lightbake/bounds.k ............. 223827
+ *   21.294  engine/src/graphics/lightfield/field.k ............. 223898
+ *   21.295  engine/src/graphics/meshreduce/levels.k ............ 224091
+ *   21.296  engine/src/graphics/meshreduce/reduce.k ............ 224174
+ *   21.297  engine/src/graphics/meshreduce/reduce_test.k ....... 224599
+ *   21.298  engine/src/graphics/meshwork/ambient.k ............. 224802
+ *   21.299  engine/src/graphics/meshwork/detail_test.k ......... 224966
+ *   21.300  engine/src/graphics/meshwork/diagonal.k ............ 225010
+ *   21.301  engine/src/graphics/meshwork/diagonal_test.k ....... 225106
+ *   21.302  engine/src/graphics/meshwork/meshwork_test.k ....... 225178
+ *   21.303  engine/src/graphics/meshwork/relax.k ............... 225278
+ *   21.304  engine/src/graphics/meshwork/solid.k ............... 225434
+ *   21.305  engine/src/graphics/model/aperture.k ............... 225693
+ *   21.306  engine/src/graphics/model/aperture_test.k .......... 225756
+ *   21.307  engine/src/graphics/model/aspects.k ................ 225839
+ *   21.308  engine/src/graphics/model/aspects_test.k ........... 226016
+ *   21.309  engine/src/graphics/model/assembly.k ............... 226093
+ *   21.310  engine/src/graphics/model/assembly_test.k .......... 226289
+ *   21.311  engine/src/graphics/model/assets.k ................. 226317
+ *   21.312  engine/src/graphics/model/atmosphere.k ............. 226473
+ *   21.313  engine/src/graphics/model/automatic.k .............. 226603
+ *   21.314  engine/src/graphics/model/automatic_test.k ......... 226674
+ *   21.315  engine/src/graphics/model/batch.k .................. 226697
+ *   21.316  engine/src/graphics/model/batch_test.k ............. 226903
+ *   21.317  engine/src/graphics/model/billboards.k ............. 227001
+ *   21.318  engine/src/graphics/model/billboards_test.k ........ 227093
+ *   21.319  engine/src/graphics/model/coverage.k ............... 227213
+ *   21.320  engine/src/graphics/model/detail_test.k ............ 227439
+ *   21.321  engine/src/graphics/model/empty.k .................. 227578
+ *   21.322  engine/src/graphics/model/faces.k .................. 227598
+ *   21.323  engine/src/graphics/model/faces_test.k ............. 227782
+ *   21.324  engine/src/graphics/model/light_focus.k ............ 227965
+ *   21.325  engine/src/graphics/model/light_focus_test.k ....... 228041
+ *   21.326  engine/src/graphics/model/lod.k .................... 228086
+ *   21.327  engine/src/graphics/model/lod_test.k ............... 228217
+ *   21.328  engine/src/graphics/model/magnifier.k .............. 228280
+ *   21.329  engine/src/graphics/model/magnifier_inspect.k ...... 228462
+ *   21.330  engine/src/graphics/model/math.k ................... 228483
+ *   21.331  engine/src/graphics/model/mesh.k ................... 228653
+ *   21.332  engine/src/graphics/model/baked.k .................. 229353
+ *   21.333  engine/src/graphics/model/baked_test.k ............. 229605
+ *   21.334  engine/src/graphics/model/meshlets.k ............... 229741
+ *   21.335  engine/src/graphics/model/meshlets_test.k .......... 229940
+ *   21.336  engine/src/graphics/model/miter.k .................. 230055
+ *   21.337  engine/src/graphics/model/miter_test.k ............. 230106
+ *   21.338  engine/src/graphics/model/prewarm_test.k ........... 230180
+ *   21.339  engine/src/graphics/model/model.k .................. 230225
+ *   21.340  engine/src/graphics/model/occlusion.k .............. 232019
+ *   21.341  engine/src/graphics/model/order.k .................. 232159
+ *   21.342  engine/src/graphics/model/primitives.k ............. 232274
+ *   21.343  engine/src/graphics/model/projection_test.k ........ 232444
+ *   21.344  engine/src/graphics/model/recess.k ................. 232503
+ *   21.345  engine/src/graphics/model/recess_test.k ............ 232551
+ *   21.346  engine/src/graphics/model/reduction.k .............. 232584
+ *   21.347  engine/src/graphics/model/reduction_test.k ......... 232916
+ *   21.348  engine/src/graphics/model/reflection.k ............. 233070
+ *   21.349  engine/src/graphics/model/render_scale_test.k ...... 233384
+ *   21.350  engine/src/graphics/model/rig.k .................... 233601
+ *   21.351  engine/src/graphics/model/rig_test.k ............... 233661
+ *   21.352  engine/src/graphics/model/scene.k .................. 233811
+ *   21.353  engine/src/graphics/model/surfaces.k ............... 234051
+ *   21.354  engine/src/graphics/model/surfaces_test.k .......... 234507
+ *   21.355  engine/src/graphics/model/shaders.k ................ 234677
+ *   21.356  engine/src/graphics/model/shadow.k ................. 234847
+ *   21.357  engine/src/graphics/model/shadow_lod_test.k ........ 235052
+ *   21.358  engine/src/graphics/model/shadow_math_test.k ....... 235139
+ *   21.359  engine/src/graphics/model/strands.k ................ 235358
+ *   21.360  engine/src/graphics/model/surface_grid.k ........... 235527
+ *   21.361  engine/src/graphics/model/terrain_chart_test.k ..... 235537
+ *   21.362  engine/src/graphics/model/traffic.k ................ 235625
+ *   21.363  engine/src/graphics/model/traffic_test.k ........... 235952
+ *   21.364  engine/src/graphics/model/water_test.k ............. 236263
+ *   21.365  engine/src/graphics/particle/empty.k ............... 236343
+ *   21.366  engine/src/graphics/particle/particle.k ............ 236350
+ *   21.367  engine/src/graphics/pixels/empty.k ................. 236670
+ *   21.368  engine/src/graphics/pixels/image.k ................. 236682
+ *   21.369  engine/src/graphics/pixels/noise.k ................. 236835
+ *   21.370  engine/src/graphics/pixels/texture.k ............... 236976
+ *   21.371  engine/src/graphics/scene/context.k ................ 237047
+ *   21.372  engine/src/graphics/scene/empty.k .................. 237242
+ *   21.373  engine/src/graphics/scene/scene_script.k ........... 237249
+ *   21.374  engine/src/graphics/scenery/scenery.k .............. 237765
+ *   21.375  engine/src/graphics/shader/shader.k ................ 237891
+ *   21.376  engine/src/graphics/shape/antialias.k .............. 237979
+ *   21.377  engine/src/graphics/shape/backdrop.k ............... 238123
+ *   21.378  engine/src/graphics/shape/curves.k ................. 238178
+ *   21.379  engine/src/graphics/shape/effects.k ................ 238228
+ *   21.380  engine/src/graphics/shape/ellipse_arc.k ............ 238289
+ *   21.381  engine/src/graphics/shape/filter.k ................. 238345
+ *   21.382  engine/src/graphics/shape/image_colors_test.k ...... 238358
+ *   21.383  engine/src/graphics/shape/magnify.k ................ 238390
+ *   21.384  engine/src/graphics/shape/mesh.k ................... 238474
+ *   21.385  engine/src/graphics/shape/nine_slice.k ............. 238654
+ *   21.386  engine/src/graphics/shape/path.k ................... 238804
+ *   21.387  engine/src/graphics/shape/pixel.k .................. 239532
+ *   21.388  engine/src/graphics/shape/primitives.k ............. 239553
+ *   21.389  engine/src/graphics/shape/ring_aa_test.k ........... 239953
+ *   21.390  engine/src/graphics/shape/round_stroke.k ........... 239993
+ *   21.391  engine/src/graphics/shape/round_stroke_test.k ...... 240169
+ *   21.392  engine/src/graphics/shape/rounded.k ................ 240247
+ *   21.393  engine/src/graphics/shape/shape.k .................. 240571
+ *   21.394  engine/src/graphics/shape/snapshot.k ............... 241081
+ *   21.395  engine/src/graphics/shape/targets.k ................ 241197
+ *   21.396  engine/src/graphics/sprite/animation.k ............. 241286
+ *   21.397  engine/src/graphics/sprite/effects.k ............... 241530
+ *   21.398  engine/src/graphics/sprite/empty.k ................. 241554
+ *   21.399  engine/src/graphics/sprite/images.k ................ 241565
+ *   21.400  engine/src/graphics/sprite/sprite.k ................ 241782
+ *   21.401  engine/src/graphics/sprite/text.k .................. 242339
+ *   21.402  engine/src/graphics/sprite/view.k .................. 242506
+ *   21.403  engine/src/graphics/texmip/texmip.k ................ 242542
+ *   21.404  engine/src/graphics/texmip/texmip_test.k ........... 242664
+ *   21.405  engine/src/graphics/texmodel/texmodel.k ............ 242721
+ *   21.406  engine/src/graphics/texstream/policy.k ............. 242747
+ *   21.407  engine/src/graphics/texstream/service.k ............ 242914
+ *   21.408  engine/src/graphics/texstream/texstream.k .......... 243290
+ *   21.409  engine/src/graphics/viewport/viewport.k ............ 243650
+ *   21.410  engine/src/input/action/action.k ................... 243718
+ *   21.411  engine/src/input/empty.k ........................... 244092
+ *   21.412  engine/src/input/frame.k ........................... 244107
+ *   21.413  engine/src/input/gamepad.k ......................... 244184
+ *   21.414  engine/src/input/gamepad/gamepad.k ................. 244257
+ *   21.415  engine/src/input/gamepad/native.c .................. 244596
+ *   21.416  engine/src/input/gamepad/native.h .................. 245096
+ *   21.417  engine/src/input/gamepad/native.m .................. 245115
+ *   21.418  engine/src/input/gestures.k ........................ 245163
+ *   21.419  engine/src/input/gestures_test.k ................... 245269
+ *   21.420  engine/src/input/input.k ........................... 245379
+ *   21.421  engine/src/input/keys.k ............................ 245828
+ *   21.422  engine/src/input/ordered_test.k .................... 246013
+ *   21.423  engine/src/input/resume.k .......................... 246054
+ *   21.424  engine/src/input/stylus_test.k ..................... 246107
+ *   21.425  engine/src/input/textinput/edit_test.k ............. 246147
+ *   21.426  engine/src/input/textinput/empty.k ................. 246205
+ *   21.427  engine/src/input/textinput/native.c ................ 246214
+ *   21.428  engine/src/input/textinput/native.h ................ 246534
+ *   21.429  engine/src/input/textinput/privacy_test.k .......... 246558
+ *   21.430  engine/src/input/textinput/textinput.k ............. 246592
+ *   21.431  engine/src/internal/gfx/d3d11.c .................... 246830
+ *   21.432  engine/src/internal/gfx/d3d11_diagnostics.h ........ 247598
+ *   21.433  engine/src/internal/gfx/d3d11_dispatch.c ........... 247679
+ *   21.434  engine/src/internal/gfx/d3d11_shader.h ............. 247684
+ *   21.435  engine/src/internal/gfx/d3d12.c .................... 247847
+ *   21.436  engine/src/internal/gfx/d3d12_dispatch.c ........... 249051
+ *   21.437  engine/src/internal/gfx/dispatch.c ................. 249056
+ *   21.438  engine/src/internal/gfx/dispatch_api.h ............. 249362
+ *   21.439  engine/src/internal/gfx/dispatch_d3d11.h ........... 249498
+ *   21.440  engine/src/internal/gfx/dispatch_d3d11_cpu.h ....... 249532
+ *   21.441  engine/src/internal/gfx/dispatch_d3d12.h ........... 249558
+ *   21.442  engine/src/internal/gfx/dispatch_d3d12_cpu.h ....... 249592
+ *   21.443  engine/src/internal/gfx/dispatch_gl.h .............. 249618
+ *   21.444  engine/src/internal/gfx/dispatch_gl2.h ............. 249645
+ *   21.445  engine/src/internal/gfx/dispatch_gl2_cpu.h ......... 249672
+ *   21.446  engine/src/internal/gfx/dispatch_gl_only.c ......... 249698
+ *   21.447  engine/src/internal/gfx/dispatch_gles_only.c ....... 249702
+ *   21.448  engine/src/internal/gfx/dispatch_vk.h .............. 249707
+ *   21.449  engine/src/internal/gfx/dispatch_windows.c ......... 249734
+ *   21.450  engine/src/internal/gfx/egl_storage.h .............. 249738
+ *   21.451  engine/src/internal/gfx/empty.k .................... 249922
+ *   21.452  engine/src/internal/gfx/gfx.k ...................... 249934
+ *   21.453  engine/src/internal/gfx/gl.c ....................... 250784
+ *   21.454  engine/src/internal/gfx/gl2.c ...................... 250789
+ *   21.455  engine/src/internal/gfx/gl2_dispatch.c ............. 250793
+ *   21.456  engine/src/internal/gfx/gl_dispatch.c .............. 250798
+ *   21.457  engine/src/internal/gfx/gles.c ..................... 250802
+ *   21.458  engine/src/internal/gfx/gles2.c .................... 250807
+ *   21.459  engine/src/internal/gfx/gles2_dispatch.c ........... 250811
+ *   21.460  engine/src/internal/gfx/gles_dispatch.c ............ 250816
+ *   21.461  engine/src/internal/gfx/gpu_time.h ................. 250820
+ *   21.462  engine/src/internal/gfx/implementation.h ........... 250840
+ *   21.463  engine/src/internal/gfx/legacy_gl.h ................ 252729
+ *   21.464  engine/src/internal/gfx/metal.m .................... 253699
+ *   21.465  engine/src/internal/gfx/native.h ................... 254426
+ *   21.466  engine/src/internal/gfx/native_surface.h ........... 254604
+ *   21.467  engine/src/internal/gfx/native_surface_api.h ....... 254616
+ *   21.468  engine/src/internal/gfx/noop.c ..................... 254681
+ *   21.469  engine/src/internal/gfx/portable_api.h ............. 254686
+ *   21.470  engine/src/internal/gfx/portable_cpu.h ............. 254968
+ *   21.471  engine/src/internal/gfx/portable_state.h ........... 255031
+ *   21.472  engine/src/internal/gfx/program_cache.h ............ 255077
+ *   21.473  engine/src/internal/gfx/selection.h ................ 255261
+ *   21.474  engine/src/internal/gfx/storage.h .................. 255285
+ *   21.475  engine/src/internal/gfx/texture_upload.h ........... 255293
+ *   21.476  engine/src/internal/gfx/vulkan.c ................... 255375
+ *   21.477  engine/src/internal/gfx/vulkan_dispatch.c .......... 257618
+ *   21.478  engine/src/internal/gfx/vulkan_loader.h ............ 257623
+ *   21.479  engine/src/internal/gfx/vulkan_meshlets.h .......... 257775
+ *   21.480  engine/src/internal/gfx/vulkan_surface.h ........... 257947
+ *   21.481  engine/src/internal/gfx/webgpu.c ................... 257961
+ *   21.482  engine/src/internal/gfx/webgpu.h ................... 258254
+ *   21.483  engine/src/internal/gfx/webgpu_js.h ................ 258270
+ *   21.484  engine/src/internal/gfx/windows_gl.h ............... 258654
+ *   21.485  engine/src/internal/platform/bootstrap.c ........... 258863
+ *   21.486  engine/src/internal/platform/bootstrap.h ........... 259839
+ *   21.487  engine/src/internal/platform/documents.k ........... 259897
+ *   21.488  engine/src/internal/platform/documents_test.k ...... 259956
+ *   21.489  engine/src/internal/platform/libpack.c ............. 259971
+ *   21.490  engine/src/internal/platform/libpack.h ............. 260156
+ *   21.491  engine/src/internal/platform/platform.k ............ 260165
+ *   21.492  engine/src/internal/render/compact.k ............... 260596
+ *   21.493  engine/src/internal/render/effects.k ............... 260793
+ *   21.494  engine/src/internal/render/render.k ................ 260839
+ *   21.495  engine/src/internal/render/targets.k ............... 261343
+ *   21.496  engine/src/network/arena/arena.k ................... 261424
+ *   21.497  engine/src/network/arena/chat.k .................... 261595
+ *   21.498  engine/src/network/arena/collection.k .............. 261639
+ *   21.499  engine/src/network/arena/control_test.k ............ 261689
+ *   21.500  engine/src/network/arena/party.k ................... 261720
+ *   21.501  engine/src/network/arena/party_test.k .............. 261798
+ *   21.502  engine/src/network/connectionfeed/connectionfeed.k ... 261819
+ *   21.503  engine/src/network/connectionfeed/source.k ......... 261923
+ *   21.504  engine/src/network/envelope/envelope.k ............. 261929
+ *   21.505  engine/src/network/envelope/envelope_test.k ........ 261986
+ *   21.506  engine/src/network/lan/lan.k ....................... 262034
+ *   21.507  engine/src/network/lan/native.c .................... 262051
+ *   21.508  engine/src/network/lan/native.h .................... 262085
+ *   21.509  engine/src/network/matchhost/chat.k ................ 262091
+ *   21.510  engine/src/network/matchhost/collection.k .......... 262127
+ *   21.511  engine/src/network/matchhost/host.k ................ 262250
+ *   21.512  engine/src/network/matchhost/host_test.k ........... 262676
+ *   21.513  engine/src/network/matchhost/party.k ............... 262876
+ *   21.514  engine/src/network/matchhost/profiles.k ............ 263137
+ *   21.515  engine/src/network/matchhost/queue.k ............... 263323
+ *   21.516  engine/src/network/matchlink/link.k ................ 263477
+ *   21.517  engine/src/network/matchlink/link_test.k ........... 263919
+ *   21.518  engine/src/network/matchlink/party.k ............... 264010
+ *   21.519  engine/src/network/tls/apple.c ..................... 264063
+ *   21.520  engine/src/network/tls/apple.h ..................... 264311
+ *   21.521  engine/src/network/tls/kontur_mbedtls_config.h ..... 264318
+ *   21.522  engine/src/network/tls/mbedtls.c ................... 264328
+ *   21.523  engine/src/network/tls/provider.h .................. 264590
+ *   21.524  engine/src/network/transfer/empty.k ................ 264614
+ *   21.525  engine/src/network/transfer/native.c ............... 264626
+ *   21.526  engine/src/network/transfer/native.h ............... 265382
+ *   21.527  engine/src/network/transfer/transfer.k ............. 265402
+ *   21.528  engine/src/physics/collide/collide.k ............... 265618
+ *   21.529  engine/src/physics/collide/sprites.k ............... 265835
+ *   21.530  engine/src/physics/path/path.k ..................... 265965
+ *   21.531  engine/src/physics/path/path_test.k ................ 266109
+ *   21.532  engine/src/storage/assets/assets.k ................. 266126
+ *   21.533  engine/src/storage/assets/assets_test.k ............ 266188
+ *   21.534  engine/src/storage/assets/catalog.k ................ 266441
+ *   21.535  engine/src/storage/assets/native.c ................. 266625
+ *   21.536  engine/src/storage/assets/native.h ................. 266961
+ *   21.537  engine/src/storage/documents/android.c ............. 266970
+ *   21.538  engine/src/storage/documents/android.h ............. 267052
+ *   21.539  engine/src/storage/documents/documents.k ........... 267061
+ *   21.540  engine/src/storage/documents/local.c ............... 267283
+ *   21.541  engine/src/storage/documents/local.h ............... 267327
+ *   21.542  engine/src/storage/documents/local.k ............... 267346
+ *   21.543  engine/src/storage/native.c ........................ 267396
+ *   21.544  engine/src/storage/native.h ........................ 268174
+ *   21.545  engine/src/storage/sqliteread/android.inc .......... 268189
+ *   21.546  engine/src/storage/sqliteread/reader.c ............. 268366
+ *   21.547  engine/src/storage/sqliteread/reader.h ............. 268490
+ *   21.548  engine/src/storage/sqliteread/reader.k ............. 268504
+ *   21.549  engine/src/storage/sqliteread/reader_test.k ........ 268603
+ *   21.550  engine/src/storage/storage.k ....................... 268680
+ *   21.551  engine/src/ui/desktopui/desktopui.k ................ 268833
+ *   21.552  engine/src/ui/font/diagnostic.k .................... 268991
+ *   21.553  engine/src/ui/font/flow.k .......................... 269092
+ *   21.554  engine/src/ui/font/font.k .......................... 269268
+ *   21.555  engine/src/ui/font/font_test.k ..................... 270313
+ *   21.556  engine/src/ui/font/native.c ........................ 270553
+ *   21.557  engine/src/ui/font/native.h ........................ 271182
+ *   21.558  engine/src/ui/font/vector.k ........................ 271223
+ *   21.559  engine/src/ui/font/outline_cache.k ................. 271281
+ *   21.560  engine/src/ui/font/symbol_test.k ................... 271369
+ *   21.561  engine/src/ui/gamehud/gamehud.k .................... 271412
+ *   21.562  engine/src/ui/gamehud/gesture_test.k ............... 271610
+ *   21.563  engine/src/ui/gui/choice.k ......................... 271640
+ *   21.564  engine/src/ui/gui/context.k ........................ 271845
+ *   21.565  engine/src/ui/gui/empty.k .......................... 272407
+ *   21.566  engine/src/ui/gui/focus.k .......................... 272419
+ *   21.567  engine/src/ui/gui/game.k ........................... 272477
+ *   21.568  engine/src/ui/gui/input.k .......................... 272612
+ *   21.569  engine/src/ui/gui/layout.k ......................... 272914
+ *   21.570  engine/src/ui/gui/paint.k .......................... 273244
+ *   21.571  engine/src/ui/gui/text.k ........................... 273518
+ *   21.572  engine/src/ui/gui/widgets.k ........................ 273822
+ *   21.573  engine/src/ui/matchui/client.k ..................... 274434
+ *   21.574  engine/src/ui/matchui/draw.k ....................... 274811
+ *   21.575  engine/src/ui/matchui/entry.k ...................... 275027
+ *   21.576  engine/src/ui/matchui/gallery_test.k ............... 275202
+ *   21.577  engine/src/ui/matchui/layout.k ..................... 275219
+ *   21.578  engine/src/ui/matchui/layout_test.k ................ 275482
+ *   21.579  engine/src/ui/mobile/mobile.k ...................... 275618
+ *   21.580  engine/src/ui/motion/motion.k ...................... 275826
+ *   21.581  engine/src/ui/textedit/empty.k ..................... 275895
+ *   21.582  engine/src/ui/textedit/shortcuts_test.k ............ 275902
+ *   21.583  engine/src/ui/textedit/textedit.k .................. 275951
+ *   21.584  engine/src/ui/textgrid/textgrid.k .................. 276338
+ *   21.585  engine/src/ui/textgrid/textgrid_test.k ............. 276409
+ *   21.586  engine/src/ui/touchlayout/placement.k .............. 276439
+ *   21.587  engine/src/ui/touchlayout/placement_test.k ......... 276645
+ *   21.588  engine/src/ui/ui.k ................................. 276730
+ *   21.589  engine/tools/builder/android.k ..................... 277340
+ *   21.590  engine/tools/builder/android_bundle.k .............. 277891
+ *   21.591  engine/tools/builder/android_bundle_test.k ......... 278008
+ *   21.592  engine/tools/builder/android_config_test.k ......... 278124
+ *   21.593  engine/tools/builder/android_native.k .............. 278281
+ *   21.594  engine/tools/builder/android_native_test.k ......... 278429
+ *   21.595  engine/tools/builder/android_opens_test.k .......... 278601
+ *   21.596  engine/tools/builder/android_runtime.k ............. 278661
+ *   21.597  engine/tools/builder/android_signing.k ............. 278691
+ *   21.598  engine/tools/builder/android_signing_test.k ........ 278807
+ *   21.599  engine/tools/builder/app.k ......................... 278946
+ *   21.600  engine/tools/builder/apple.k ....................... 279295
+ *   21.601  engine/tools/builder/archive_io.k .................. 279400
+ *   21.602  engine/tools/builder/archives.k .................... 279639
+ *   21.603  engine/tools/builder/atlas.k ....................... 279874
+ *   21.604  engine/tools/builder/atlas/native.c ................ 280495
+ *   21.605  engine/tools/builder/atlas/native.h ................ 280589
+ *   21.606  engine/tools/builder/builder_test.k ................ 280599
+ *   21.607  engine/tools/builder/cache.k ....................... 281133
+ *   21.608  engine/tools/builder/cache_test.k .................. 281182
+ *   21.609  engine/tools/builder/embedded.k .................... 281287
+ *   21.610  engine/tools/builder/embedded_test.k ............... 281479
+ *   21.611  engine/tools/builder/game.k ........................ 281526
+ *   21.612  engine/tools/builder/host.k ........................ 281724
+ *   21.613  engine/tools/builder/host/native.c ................. 282203
+ *   21.614  engine/tools/builder/host/native.h ................. 282966
+ *   21.615  engine/tools/builder/install.k ..................... 283012
+ *   21.616  engine/tools/builder/init.k ........................ 283104
+ *   21.617  engine/tools/builder/init_test.k ................... 283180
+ *   21.618  engine/tools/builder/main.k ........................ 283243
+ *   21.619  engine/tools/builder/manifest.k .................... 283465
+ *   21.620  engine/tools/builder/options.k ..................... 284240
+ *   21.621  engine/tools/builder/package.k ..................... 284497
+ *   21.622  engine/src/internal/palette/palette.k .............. 284584
+ *   21.623  engine/tools/builder/project.k ..................... 284821
+ *   21.624  engine/tools/builder/renderers.k ................... 285676
+ *   21.625  engine/tools/builder/resource_catalog.k ............ 285782
+ *   21.626  engine/tools/builder/resources.k ................... 285982
+ *   21.627  engine/tools/builder/server.k ...................... 286326
+ *   21.628  engine/tools/builder/server/native.c ............... 287332
+ *   21.629  engine/tools/builder/server/native.h ............... 287410
+ *   21.630  engine/tools/builder/shader_host_test.k ............ 287418
+ *   21.631  engine/tools/builder/shader_setup.k ................ 287491
+ *   21.632  engine/tools/builder/shader_tools_test.k ........... 287691
+ *   21.633  engine/tools/builder/store.k ....................... 287958
+ *   21.634  engine/tools/builder/store/SdkTool.java ............ 288337
+ *   21.635  engine/tools/builder/store_test.k .................. 289788
+ *   21.636  engine/tools/builder/tcc.k ......................... 289888
+ *   21.637  engine/tools/builder/tests/cache_limits.c .......... 290312
+ *   21.638  engine/tools/builder/tests/cache_limits.h .......... 290351
+ *   21.639  engine/tools/builder/tls.k ......................... 290356
+ *   21.640  engine/tools/builder/toml.k ........................ 290587
+ *   21.641  engine/tools/builder/tools.k ....................... 290977
+ *   21.642  engine/tools/builder/watch.k ....................... 291270
+ *   21.643  engine/tools/builder/web_application.k ............. 291695
+ *   21.644  engine/tools/builder/xz.k .......................... 291795
+ *   21.645  engine/tools/builder/xz_test.k ..................... 291856
+ *   21.646  engine/tools/project_cli.k ......................... 291959
+ *   21.647  engine/tools/shaders/prebuilt/linux-x86_64.json .... 292013
+ *   21.648  engine/tools/shaders/prebuilt/macos-arm64.json ..... 292131
+ *   21.649  engine/tools/shaders/prebuilt/macos-x86_64.json .... 292300
+ *   21.650  engine/tools/shaders/prebuilt/windows-x86_64.json ... 292469
+ *   21.651  engine/vendor/nanosvg/LICENSE.txt .................. 292670
+ *   21.652  engine/vendor/stb/src/stb_vorbis.c ................. 292690
+ *   21.653  engine/vendor/stb/stb.c ............................ 298318
+ *   21.654  engine/vendor/stb/stb_image.h ...................... 298342
+ *   21.655  engine/vendor/stb/stb_image_write.h ................ 306326
+ *   21.656  engine/vendor/stb/stb_truetype.h ................... 308052
+ *   21.657  engine/vendor/vulkan/LICENSE.md.base64 ............. 313131
+ *   21.658  engine/vendor/vulkan/LICENSES/Apache-2.0.txt.base64 ... 313139
+ *   21.659  engine/vendor/vulkan/LICENSES/MIT.txt.base64 ....... 313268
+ *   21.660  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std.h ... 313283
+ *   21.661  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std_decode.h ... 313682
+ *   21.662  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_av1std_encode.h ... 313795
+ *   21.663  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std.h ... 313942
+ *   21.664  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std_decode.h ... 314261
+ *   21.665  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h264std_encode.h ... 314342
+ *   21.666  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std.h ... 314493
+ *   21.667  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std_decode.h ... 314944
+ *   21.668  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_h265std_encode.h ... 315015
+ *   21.669  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_vp9std.h ... 315176
+ *   21.670  engine/vendor/vulkan/include/vk_video/vulkan_video_codec_vp9std_decode.h ... 315332
+ *   21.671  engine/vendor/vulkan/include/vk_video/vulkan_video_codecs_common.h ... 315404
+ *   21.672  engine/vendor/vulkan/include/vulkan/vk_icd.h ....... 315442
+ *   21.673  engine/vendor/vulkan/include/vulkan/vk_layer.h ..... 315688
+ *   21.674  engine/vendor/vulkan/include/vulkan/vk_platform.h ... 315881
+ *   21.675  engine/vendor/vulkan/include/vulkan/vulkan.h ....... 315966
+ *   21.676  engine/vendor/vulkan/include/vulkan/vulkan_android.h ... 316076
+ *   21.677  engine/vendor/vulkan/include/vulkan/vulkan_beta.h ... 316249
+ *   21.678  engine/vendor/vulkan/include/vulkan/vulkan_core.h ... 316630
+ *   21.679  engine/vendor/vulkan/include/vulkan/vulkan_directfb.h ... 344388
+ *   21.680  engine/vendor/vulkan/include/vulkan/vulkan_fuchsia.h ... 344453
+ *   21.681  engine/vendor/vulkan/include/vulkan/vulkan_ggp.h ... 344750
+ *   21.682  engine/vendor/vulkan/include/vulkan/vulkan_ios.h ... 344821
+ *   21.683  engine/vendor/vulkan/include/vulkan/vulkan_macos.h ... 344878
+ *   21.684  engine/vendor/vulkan/include/vulkan/vulkan_metal.h ... 344935
+ *   21.685  engine/vendor/vulkan/include/vulkan/vulkan_ohos.h ... 345189
+ *   21.686  engine/vendor/vulkan/include/vulkan/vulkan_screen.h ... 345321
+ *   21.687  engine/vendor/vulkan/include/vulkan/vulkan_ubm.h ... 345445
+ *   21.688  engine/vendor/vulkan/include/vulkan/vulkan_vi.h .... 345510
+ *   21.689  engine/vendor/vulkan/include/vulkan/vulkan_wayland.h ... 345567
+ *   21.690  engine/vendor/vulkan/include/vulkan/vulkan_win32.h ... 345632
+ *   21.691  engine/vendor/vulkan/include/vulkan/vulkan_xcb.h ... 346030
+ *   21.692  engine/vendor/vulkan/include/vulkan/vulkan_xlib.h ... 346096
+ *   21.693  engine/vendor/vulkan/include/vulkan/vulkan_xlib_xrandr.h ... 346162
+ *   21.694  engine/src/formats/connectionfile/vendor/LICENCE.md.base64 ... 346216
+ *   21.695  engine/tools/builder/testdata/argv.c ............... 346321
+ *   21.696  engine/tools/builder/template/main.k ............... 346357
+ *   21.697  engine/tools/builder/testdata/game.manifest ........ 346485
+ *   21.698  engine/tools/builder/testdata/server_database/go.mod ... 346547
+ *   21.699  engine/tools/builder/testdata/server_database/main.go ... 346552
+ *   21.700  engine/tools/builder/testdata/server_database/queries.sql ... 346610
+ *   21.701  engine/tools/builder/testdata/server_database/schema.sql ... 346617
+ *   21.702  engine/tools/builder/testdata/server_database/sqlc.yaml ... 346623
  *
  * =============================================================================================================
  */
@@ -105728,22 +105737,23 @@ export fun kr_select(cases, count: int, has_default: bool, rotation, where: int)
     return kr_select_blocking(cases, count, has_default, rotation, where)
 }
 
-export fun kr_chan_send(channel, value, where, selection: int) {
+export fun kr_chan_send(channel, value, where, selection: int) -> bool {
     if channel == 0 {
         kr_z_fail(where, 0)
     }
     kr_task_one_turn()
     if !kr_chan_closed(channel) && kr_chan_hand(channel, value) {
-        return
+        return true
     }
     kr_z_ch_lock(channel, true)
     went := !kr_chan_closed(channel) && kr_chan_ring_push(channel, value)
     kr_z_ch_lock(channel, false)
     if went {
         kr_chan_notify(channel, true)
-        return
+        return true
     }
     _ = kr_select(selection, 1, false, 0, where)
+    return kr_case_ok(selection)
 }
 
 export fun kr_chan_recv(channel, value, where, selection: int) -> bool {
@@ -112798,7 +112808,7 @@ K_RUNTIME_EXPORT k_int kr_select_blocking(k_int,k_int,bool,k_int,k_int);
 K_RUNTIME_EXPORT k_int kr_select(k_int,k_int,bool,k_int,k_int);
 K_RUNTIME_EXPORT k_int kr_select_one_step(k_int,k_int,bool,k_int);
 K_RUNTIME_EXPORT k_int kr_select_step(k_int,k_int,k_int,bool,k_int,k_int);
-K_RUNTIME_EXPORT void kr_chan_send(k_int,k_int,k_int,k_int);
+K_RUNTIME_EXPORT bool kr_chan_send(k_int,k_int,k_int,k_int);
 K_RUNTIME_EXPORT bool kr_chan_recv(k_int,k_int,k_int,k_int);
 static K_UNUSED bool k_chan_has(k_Chan *c) {
 #ifdef K_RUNTIME_KONTUR
@@ -113494,25 +113504,26 @@ static K_UNUSED int k_select_step(k_Wait *sw, k_Sel *cs, int n, bool has_default
 #endif
 }
 
-static K_UNUSED void k_chan_send(k_Chan *c, const void *v, const char *where) {
+static K_UNUSED bool k_chan_send(k_Chan *c, const void *v, const char *where) {
 #ifdef K_RUNTIME_KONTUR
-    k_Sel selection = {c,(void *)v,true,false}; kr_chan_send((k_int)(intptr_t)c,(k_int)(intptr_t)v,(k_int)(intptr_t)where,(k_int)(intptr_t)&selection);
+    k_Sel selection = {c,(void *)v,true,false}; return kr_chan_send((k_int)(intptr_t)c,(k_int)(intptr_t)v,(k_int)(intptr_t)where,(k_int)(intptr_t)&selection);
 #else
 
     if (!c)
         k_panic(where, "канал не создан: chan[T](n)");
     k_one_turn();
     if (!K_LOAD(c->closed) && k_chan_hand(c, v))
-        return;
+        return true;
     K_CH_LOCK(c);
     bool went = !K_LOAD(c->closed) && k_ring_push(c, v);
     K_CH_UNLOCK(c);
     if (went) {
         k_chan_notify(c, true);
-        return;
+        return true;
     }
     k_Sel s = {c, (void *)v, true, false};
     k_select(&s, 1, false, NULL, where);
+    return s.ok;
 
 #endif
 }
@@ -114867,9 +114878,10 @@ static K_UNUSED int k_select_step(k_Wait *sw, k_Sel *cs, int n, bool has_default
     return k_select(cs, n, has_default, rotation, where);
 }
 
-static K_UNUSED void k_chan_send(k_Chan *c, const void *v, const char *where) {
+static K_UNUSED bool k_chan_send(k_Chan *c, const void *v, const char *where) {
     k_Sel s = {c, (void *)v, true, false};
     k_select(&s, 1, false, NULL, where);
+    return s.ok;
 }
 
 static K_UNUSED bool k_chan_recv(k_Chan *c, void *out, const char *where) {
@@ -353114,7 +353126,7 @@ K_RUNTIME_EXPORT k_int kr_select_blocking(k_int,k_int,bool,k_int,k_int);
 K_RUNTIME_EXPORT k_int kr_select(k_int,k_int,bool,k_int,k_int);
 K_RUNTIME_EXPORT k_int kr_select_one_step(k_int,k_int,bool,k_int);
 K_RUNTIME_EXPORT k_int kr_select_step(k_int,k_int,k_int,bool,k_int,k_int);
-K_RUNTIME_EXPORT void kr_chan_send(k_int,k_int,k_int,k_int);
+K_RUNTIME_EXPORT bool kr_chan_send(k_int,k_int,k_int,k_int);
 K_RUNTIME_EXPORT bool kr_chan_recv(k_int,k_int,k_int,k_int);
 static K_UNUSED bool k_chan_has(k_Chan *c) {
 #ifdef K_RUNTIME_KONTUR
@@ -353810,25 +353822,26 @@ static K_UNUSED int k_select_step(k_Wait *sw, k_Sel *cs, int n, bool has_default
 #endif
 }
 
-static K_UNUSED void k_chan_send(k_Chan *c, const void *v, const char *where) {
+static K_UNUSED bool k_chan_send(k_Chan *c, const void *v, const char *where) {
 #ifdef K_RUNTIME_KONTUR
-    k_Sel selection = {c,(void *)v,true,false}; kr_chan_send((k_int)(intptr_t)c,(k_int)(intptr_t)v,(k_int)(intptr_t)where,(k_int)(intptr_t)&selection);
+    k_Sel selection = {c,(void *)v,true,false}; return kr_chan_send((k_int)(intptr_t)c,(k_int)(intptr_t)v,(k_int)(intptr_t)where,(k_int)(intptr_t)&selection);
 #else
 
     if (!c)
         k_panic(where, "канал не создан: chan[T](n)");
     k_one_turn();
     if (!K_LOAD(c->closed) && k_chan_hand(c, v))
-        return;
+        return true;
     K_CH_LOCK(c);
     bool went = !K_LOAD(c->closed) && k_ring_push(c, v);
     K_CH_UNLOCK(c);
     if (went) {
         k_chan_notify(c, true);
-        return;
+        return true;
     }
     k_Sel s = {c, (void *)v, true, false};
     k_select(&s, 1, false, NULL, where);
+    return s.ok;
 
 #endif
 }
@@ -355183,9 +355196,10 @@ static K_UNUSED int k_select_step(k_Wait *sw, k_Sel *cs, int n, bool has_default
     return k_select(cs, n, has_default, rotation, where);
 }
 
-static K_UNUSED void k_chan_send(k_Chan *c, const void *v, const char *where) {
+static K_UNUSED bool k_chan_send(k_Chan *c, const void *v, const char *where) {
     k_Sel s = {c, (void *)v, true, false};
     k_select(&s, 1, false, NULL, where);
+    return s.ok;
 }
 
 static K_UNUSED bool k_chan_recv(k_Chan *c, void *out, const char *where) {
@@ -373253,7 +373267,7 @@ static void k__cg_storage_set(k_int __kontur_v_storage, k__CgStorage __kontur_v_
 static k_String k__cg_storage_name(k_int __kontur_v_storage, k__CgStorage __kontur_v_field, k_str __kontur_v_prefix);
 static bool k__cg_row_view(k_int __kontur_v_symbol, k_int __kontur_v_index);
 static void k__cg_local_storage(k_int __kontur_v_s, k_int __kontur_v_symbol, k_int __kontur_v_t, k_str __kontur_v_name);
-static void k__cg_local_cleanup(k_int __kontur_v_symbol);
+static void k__cg_local_cleanup(k_int __kontur_v_symbol, k_int __kontur_v_scope);
 static void k__cg_variable(k_int __kontur_v_s, k_int __kontur_v_symbol, k_int __kontur_v_i);
 static void k__cg_variables(k_int __kontur_v_s);
 static k_String k__cg_give_counter(k_int __kontur_v_s);
@@ -593117,17 +593131,19 @@ static void k__kg_function(k__KgModule *__kontur_v_m, k_str __kontur_v_stage) {
 		k_String _evaluated27 = k_String_take(&(__kontur_v_ret).__kontur_v_precision);
 		k_String _assign28 = _evaluated27;
 		{
-			k_String _n29 = _assign26;
+			k_String _n29 = k_String_take(&_assign26);
 			k_String *_p30 = &(__kontur_v_f).__kontur_v_result_type;
 			k_String_drop(_p30);
 			*_p30 = _n29;
 		}
 		{
-			k_String _n31 = _assign28;
+			k_String _n31 = k_String_take(&_assign28);
 			k_String *_p32 = &(__kontur_v_f).__kontur_v_precision;
 			k_String_drop(_p32);
 			*_p32 = _n31;
 		}
+		k_String_drop(&_assign28);
+		k_String_drop(&_assign26);
 		k__KgField_drop(&__kontur_v_ret);
 	} else {
 		k_String _assigned33 = k_String_lit(K_STR("void"));
@@ -595111,11 +595127,12 @@ static k__KgValue k__kg_intrinsic(k__KgModule *__kontur_v_m, k__KgBody *__kontur
 			__kontur_v_minimum = _assign15;
 			__kontur_v_maximum = _assign16;
 			{
-				k_String _n18 = _assign17;
+				k_String _n18 = k_String_take(&_assign17);
 				k_String *_p19 = &__kontur_v_output;
 				k_String_drop(_p19);
 				*_p19 = _n18;
 			}
+			k_String_drop(&_assign17);
 		} else if (k_str_eq(_s2, K_STR("atan"))) {
 			k_int _assigned20 = ((k_int)(((k_int)2LL)));
 			__kontur_v_maximum = _assigned20;
@@ -639200,244 +639217,263 @@ static void k__cp_holder_support(k_int __kontur_v_output, k_int __kontur_v_type_
 			k_text_str(&_tx39, __kontur_v_name);
 			k_text_str(&_tx39, K_STR(" ch, "));
 			k_text_str(&_tx39, __kontur_v_item);
-			k_str _evaluated40 = (k_text_str(&_tx39, K_STR(" v, const char *where) {\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tk_chan_send(ch.p, &v, where);\n}\n")), k_text_temp(&_tx39));
+			k_str _evaluated40 = (k_text_str(&_tx39, K_STR(" v, const char *where) {\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n")), k_text_temp(&_tx39));
 			k_str _eval41 = _evaluated40;
 			((void)_eval38, (void)_eval41, k__cp_put(_eval38, _eval41));
 			(void)(((void)0));
 			k_text_free(&_tx39);
-			k_int _eval42 = ((k_int)(__kontur_v_output));
-			k_Text _tx43 = (k_Text){.temporary = true};
-			k_text_str(&_tx43, K_STR("static "));
-			k_text_str(&_tx43, k_String_view(__kontur_v_option));
-			k_text_str(&_tx43, K_STR(" "));
-			k_text_str(&_tx43, __kontur_v_name);
-			k_text_str(&_tx43, K_STR("_recv("));
-			k_text_str(&_tx43, __kontur_v_name);
-			k_text_str(&_tx43, K_STR(" ch, const char *where) {\n\t"));
-			k_text_str(&_tx43, k_String_view(__kontur_v_option));
-			k_str _evaluated44 = (k_text_str(&_tx43, K_STR(" r = {0};\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tr.ok = k_chan_recv(ch.p, &r.value, where);\n\treturn r;\n}\n")), k_text_temp(&_tx43));
-			k_str _eval45 = _evaluated44;
-			((void)_eval42, (void)_eval45, k__cp_put(_eval42, _eval45));
-			(void)(((void)0));
-			k_text_free(&_tx43);
-			k_int _eval46 = ((k_int)(__kontur_v_output));
-			k_Text _tx47 = (k_Text){.temporary = true};
-			k_text_str(&_tx47, K_STR("static void "));
-			k_text_str(&_tx47, __kontur_v_name);
-			k_text_str(&_tx47, K_STR("_close("));
-			k_text_str(&_tx47, __kontur_v_name);
-			k_str _evaluated48 = (k_text_str(&_tx47, K_STR(" ch, const char *where) {\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tif (k_chan_closed(ch.p)) k_panic(where, \"close у закрытого канала: закрывает один — тот, кто шлёт\");\n\tk_chan_close(ch.p);\n}\n")), k_text_temp(&_tx47));
-			k_str _eval49 = _evaluated48;
-			((void)_eval46, (void)_eval49, k__cp_put(_eval46, _eval49));
-			(void)(((void)0));
-			k_text_free(&_tx47);
-			k_int _eval50 = ((k_int)(__kontur_v_output));
-			k_Text _tx51 = (k_Text){.temporary = true};
-			k_text_str(&_tx51, K_STR("static "));
-			k_text_str(&_tx51, k_String_view(__kontur_v_option));
-			k_text_str(&_tx51, K_STR(" "));
-			k_text_str(&_tx51, __kontur_v_name);
-			k_text_str(&_tx51, K_STR("_try_recv("));
-			k_text_str(&_tx51, __kontur_v_name);
-			k_text_str(&_tx51, K_STR(" ch, const char *where) {\n\t"));
-			k_text_str(&_tx51, k_String_view(__kontur_v_option));
-			k_str _evaluated52 = (k_text_str(&_tx51, K_STR(" r = {0};\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tr.ok = k_chan_try_recv(ch.p, &r.value);\n\treturn r;\n}\n")), k_text_temp(&_tx51));
-			k_str _eval53 = _evaluated52;
-			((void)_eval50, (void)_eval53, k__cp_put(_eval50, _eval53));
-			(void)(((void)0));
-			k_text_free(&_tx51);
-			k_int _eval54 = ((k_int)(__kontur_v_output));
-			k_Text _tx55 = (k_Text){.temporary = true};
-			k_text_str(&_tx55, K_STR("static "));
-			k_text_str(&_tx55, __kontur_v_name);
-			k_text_str(&_tx55, K_STR(" "));
-			k_text_str(&_tx55, __kontur_v_name);
-			k_text_str(&_tx55, K_STR("_clone("));
-			k_text_str(&_tx55, __kontur_v_name);
-			k_text_str(&_tx55, K_STR(" x) { return ("));
-			k_text_str(&_tx55, __kontur_v_name);
-			k_str _evaluated56 = (k_text_str(&_tx55, K_STR("){k_chan_ref(x.p)}; }\n")), k_text_temp(&_tx55));
-			k_str _eval57 = _evaluated56;
-			((void)_eval54, (void)_eval57, k__cp_put(_eval54, _eval57));
-			(void)(((void)0));
-			k_text_free(&_tx55);
-			k_int _eval58 = ((k_int)(__kontur_v_output));
-			k_Text _tx59 = (k_Text){.temporary = true};
-			k_text_str(&_tx59, K_STR("static void "));
-			k_text_str(&_tx59, __kontur_v_name);
-			k_text_str(&_tx59, K_STR("_drop("));
-			k_text_str(&_tx59, __kontur_v_name);
-			k_str _evaluated60 = (k_text_str(&_tx59, K_STR(" *x) {\n\tif (x->p && k_chan_unref(x->p)) {\n")), k_text_temp(&_tx59));
-			k_str _eval61 = _evaluated60;
-			((void)_eval58, (void)_eval61, k__cp_put(_eval58, _eval61));
-			(void)(((void)0));
-			k_text_free(&_tx59);
 			if (__kontur_v_owns) {
 				k_String _t2 = {0};
-				k_int _eval62 = ((k_int)(__kontur_v_output));
-				k_Text _tx63 = (k_Text){0};
-				k_text_str(&_tx63, K_STR("\t\t"));
-				k_text_str(&_tx63, __kontur_v_item);
-				k_text_str(&_tx63, K_STR(" v;\n\t\twhile (k_chan_take_left(x->p, &v)) "));
-				k_String _evaluated64 = (k_String_drop(&_t2), _t2 = k__cp_drop(((k_int)(__kontur_v_element))), _t2);
-				k_text_str(&_tx63, k_String_view(_evaluated64));
-				k_str _evaluated65 = (k_text_str(&_tx63, K_STR("(&v);\n")), k_text_temp(&_tx63));
-				k_str _eval66 = _evaluated65;
-				((void)_eval62, (void)_eval66, k__cp_put(_eval62, _eval66));
+				k_int _eval42 = ((k_int)(__kontur_v_output));
+				k_Text _tx43 = (k_Text){0};
+				k_text_str(&_tx43, K_STR("\tif (!k_chan_send(ch.p, &v, where)) "));
+				k_String _evaluated44 = (k_String_drop(&_t2), _t2 = k__cp_drop(((k_int)(__kontur_v_element))), _t2);
+				k_text_str(&_tx43, k_String_view(_evaluated44));
+				k_str _evaluated45 = (k_text_str(&_tx43, K_STR("(&v);\n")), k_text_temp(&_tx43));
+				k_str _eval46 = _evaluated45;
+				((void)_eval42, (void)_eval46, k__cp_put(_eval42, _eval46));
 				(void)(((void)0));
-				k_text_free(&_tx63);
+				k_text_free(&_tx43);
 				k_String_drop(&_t2);
+			} else {
+				k__cp_put(((k_int)(__kontur_v_output)), K_STR("\t(void)k_chan_send(ch.p, &v, where);\n"));
+				(void)(((void)0));
+			}
+			k__cp_put(((k_int)(__kontur_v_output)), K_STR("}\n"));
+			(void)(((void)0));
+			k_int _eval47 = ((k_int)(__kontur_v_output));
+			k_Text _tx48 = (k_Text){.temporary = true};
+			k_text_str(&_tx48, K_STR("static "));
+			k_text_str(&_tx48, k_String_view(__kontur_v_option));
+			k_text_str(&_tx48, K_STR(" "));
+			k_text_str(&_tx48, __kontur_v_name);
+			k_text_str(&_tx48, K_STR("_recv("));
+			k_text_str(&_tx48, __kontur_v_name);
+			k_text_str(&_tx48, K_STR(" ch, const char *where) {\n\t"));
+			k_text_str(&_tx48, k_String_view(__kontur_v_option));
+			k_str _evaluated49 = (k_text_str(&_tx48, K_STR(" r = {0};\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tr.ok = k_chan_recv(ch.p, &r.value, where);\n\treturn r;\n}\n")), k_text_temp(&_tx48));
+			k_str _eval50 = _evaluated49;
+			((void)_eval47, (void)_eval50, k__cp_put(_eval47, _eval50));
+			(void)(((void)0));
+			k_text_free(&_tx48);
+			k_int _eval51 = ((k_int)(__kontur_v_output));
+			k_Text _tx52 = (k_Text){.temporary = true};
+			k_text_str(&_tx52, K_STR("static void "));
+			k_text_str(&_tx52, __kontur_v_name);
+			k_text_str(&_tx52, K_STR("_close("));
+			k_text_str(&_tx52, __kontur_v_name);
+			k_str _evaluated53 = (k_text_str(&_tx52, K_STR(" ch, const char *where) {\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tif (k_chan_closed(ch.p)) k_panic(where, \"close у закрытого канала: закрывает один — тот, кто шлёт\");\n\tk_chan_close(ch.p);\n}\n")), k_text_temp(&_tx52));
+			k_str _eval54 = _evaluated53;
+			((void)_eval51, (void)_eval54, k__cp_put(_eval51, _eval54));
+			(void)(((void)0));
+			k_text_free(&_tx52);
+			k_int _eval55 = ((k_int)(__kontur_v_output));
+			k_Text _tx56 = (k_Text){.temporary = true};
+			k_text_str(&_tx56, K_STR("static "));
+			k_text_str(&_tx56, k_String_view(__kontur_v_option));
+			k_text_str(&_tx56, K_STR(" "));
+			k_text_str(&_tx56, __kontur_v_name);
+			k_text_str(&_tx56, K_STR("_try_recv("));
+			k_text_str(&_tx56, __kontur_v_name);
+			k_text_str(&_tx56, K_STR(" ch, const char *where) {\n\t"));
+			k_text_str(&_tx56, k_String_view(__kontur_v_option));
+			k_str _evaluated57 = (k_text_str(&_tx56, K_STR(" r = {0};\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tr.ok = k_chan_try_recv(ch.p, &r.value);\n\treturn r;\n}\n")), k_text_temp(&_tx56));
+			k_str _eval58 = _evaluated57;
+			((void)_eval55, (void)_eval58, k__cp_put(_eval55, _eval58));
+			(void)(((void)0));
+			k_text_free(&_tx56);
+			k_int _eval59 = ((k_int)(__kontur_v_output));
+			k_Text _tx60 = (k_Text){.temporary = true};
+			k_text_str(&_tx60, K_STR("static "));
+			k_text_str(&_tx60, __kontur_v_name);
+			k_text_str(&_tx60, K_STR(" "));
+			k_text_str(&_tx60, __kontur_v_name);
+			k_text_str(&_tx60, K_STR("_clone("));
+			k_text_str(&_tx60, __kontur_v_name);
+			k_text_str(&_tx60, K_STR(" x) { return ("));
+			k_text_str(&_tx60, __kontur_v_name);
+			k_str _evaluated61 = (k_text_str(&_tx60, K_STR("){k_chan_ref(x.p)}; }\n")), k_text_temp(&_tx60));
+			k_str _eval62 = _evaluated61;
+			((void)_eval59, (void)_eval62, k__cp_put(_eval59, _eval62));
+			(void)(((void)0));
+			k_text_free(&_tx60);
+			k_int _eval63 = ((k_int)(__kontur_v_output));
+			k_Text _tx64 = (k_Text){.temporary = true};
+			k_text_str(&_tx64, K_STR("static void "));
+			k_text_str(&_tx64, __kontur_v_name);
+			k_text_str(&_tx64, K_STR("_drop("));
+			k_text_str(&_tx64, __kontur_v_name);
+			k_str _evaluated65 = (k_text_str(&_tx64, K_STR(" *x) {\n\tif (x->p && k_chan_unref(x->p)) {\n")), k_text_temp(&_tx64));
+			k_str _eval66 = _evaluated65;
+			((void)_eval63, (void)_eval66, k__cp_put(_eval63, _eval66));
+			(void)(((void)0));
+			k_text_free(&_tx64);
+			if (__kontur_v_owns) {
+				k_String _t3 = {0};
+				k_int _eval67 = ((k_int)(__kontur_v_output));
+				k_Text _tx68 = (k_Text){0};
+				k_text_str(&_tx68, K_STR("\t\t"));
+				k_text_str(&_tx68, __kontur_v_item);
+				k_text_str(&_tx68, K_STR(" v;\n\t\twhile (k_chan_take_left(x->p, &v)) "));
+				k_String _evaluated69 = (k_String_drop(&_t3), _t3 = k__cp_drop(((k_int)(__kontur_v_element))), _t3);
+				k_text_str(&_tx68, k_String_view(_evaluated69));
+				k_str _evaluated70 = (k_text_str(&_tx68, K_STR("(&v);\n")), k_text_temp(&_tx68));
+				k_str _eval71 = _evaluated70;
+				((void)_eval67, (void)_eval71, k__cp_put(_eval67, _eval71));
+				(void)(((void)0));
+				k_text_free(&_tx68);
+				k_String_drop(&_t3);
 			}
 			k__cp_put(((k_int)(__kontur_v_output)), K_STR("\t\tk_chan_free(x->p);\n\t}\n\tx->p = 0;\n}\n"));
 			(void)(((void)0));
 			k_String_drop(&__kontur_v_option);
 		} else if (_s7 == kV13_k__TcTypeKind_Future) {
-			k_int _eval67 = ((k_int)(__kontur_v_output));
-			k_Text _tx68 = (k_Text){.temporary = true};
-			k_text_str(&_tx68, K_STR("static "));
-			k_text_str(&_tx68, __kontur_v_item);
-			k_text_str(&_tx68, K_STR(" "));
-			k_text_str(&_tx68, __kontur_v_name);
-			k_text_str(&_tx68, K_STR("_wait("));
-			k_text_str(&_tx68, __kontur_v_name);
-			k_text_str(&_tx68, K_STR(" *h, const char *where) {\n\t"));
-			k_text_str(&_tx68, __kontur_v_item);
-			k_str _evaluated69 = (k_text_str(&_tx68, K_STR(" v;\n\tmemset(&v, 0, sizeof v);\n")), k_text_temp(&_tx68));
-			k_str _eval70 = _evaluated69;
-			((void)_eval67, (void)_eval70, k__cp_put(_eval67, _eval70));
+			k_int _eval72 = ((k_int)(__kontur_v_output));
+			k_Text _tx73 = (k_Text){.temporary = true};
+			k_text_str(&_tx73, K_STR("static "));
+			k_text_str(&_tx73, __kontur_v_item);
+			k_text_str(&_tx73, K_STR(" "));
+			k_text_str(&_tx73, __kontur_v_name);
+			k_text_str(&_tx73, K_STR("_wait("));
+			k_text_str(&_tx73, __kontur_v_name);
+			k_text_str(&_tx73, K_STR(" *h, const char *where) {\n\t"));
+			k_text_str(&_tx73, __kontur_v_item);
+			k_str _evaluated74 = (k_text_str(&_tx73, K_STR(" v;\n\tmemset(&v, 0, sizeof v);\n")), k_text_temp(&_tx73));
+			k_str _eval75 = _evaluated74;
+			((void)_eval72, (void)_eval75, k__cp_put(_eval72, _eval75));
 			(void)(((void)0));
-			k_text_free(&_tx68);
+			k_text_free(&_tx73);
 			k__cp_put(((k_int)(__kontur_v_output)), K_STR("\tif (!h->p) k_panic(where, \"задачи нет: её уже дождались (wait — один раз) или не запускали\");\n"));
 			(void)(((void)0));
 			k__cp_put(((k_int)(__kontur_v_output)), K_STR("\tbool got = k_chan_recv_firm(h->p, &v, where);\n\tif (k_chan_unref(h->p)) k_chan_free(h->p);\n\th->p = 0;\n"));
 			(void)(((void)0));
 			k__cp_put(((k_int)(__kontur_v_output)), K_STR("\tif (!got) k_panic(where, \"задача завершилась без результата\");\n\treturn v;\n}\n"));
 			(void)(((void)0));
-			k_int _eval71 = ((k_int)(__kontur_v_output));
-			k_Text _tx72 = (k_Text){.temporary = true};
-			k_text_str(&_tx72, K_STR("static bool "));
-			k_text_str(&_tx72, __kontur_v_name);
-			k_text_str(&_tx72, K_STR("_ready("));
-			k_text_str(&_tx72, __kontur_v_name);
-			k_str _evaluated73 = (k_text_str(&_tx72, K_STR(" h) { return h.p && k_chan_has(h.p); }\n")), k_text_temp(&_tx72));
-			k_str _eval74 = _evaluated73;
-			((void)_eval71, (void)_eval74, k__cp_put(_eval71, _eval74));
+			k_int _eval76 = ((k_int)(__kontur_v_output));
+			k_Text _tx77 = (k_Text){.temporary = true};
+			k_text_str(&_tx77, K_STR("static bool "));
+			k_text_str(&_tx77, __kontur_v_name);
+			k_text_str(&_tx77, K_STR("_ready("));
+			k_text_str(&_tx77, __kontur_v_name);
+			k_str _evaluated78 = (k_text_str(&_tx77, K_STR(" h) { return h.p && k_chan_has(h.p); }\n")), k_text_temp(&_tx77));
+			k_str _eval79 = _evaluated78;
+			((void)_eval76, (void)_eval79, k__cp_put(_eval76, _eval79));
 			(void)(((void)0));
-			k_text_free(&_tx72);
-			k_int _eval75 = ((k_int)(__kontur_v_output));
-			k_Text _tx76 = (k_Text){.temporary = true};
-			k_text_str(&_tx76, K_STR("static "));
-			k_text_str(&_tx76, __kontur_v_name);
-			k_text_str(&_tx76, K_STR(" "));
-			k_text_str(&_tx76, __kontur_v_name);
-			k_text_str(&_tx76, K_STR("_clone("));
-			k_text_str(&_tx76, __kontur_v_name);
-			k_text_str(&_tx76, K_STR(" x) { return ("));
-			k_text_str(&_tx76, __kontur_v_name);
-			k_str _evaluated77 = (k_text_str(&_tx76, K_STR("){k_chan_ref(x.p)}; }\n")), k_text_temp(&_tx76));
-			k_str _eval78 = _evaluated77;
-			((void)_eval75, (void)_eval78, k__cp_put(_eval75, _eval78));
+			k_text_free(&_tx77);
+			k_int _eval80 = ((k_int)(__kontur_v_output));
+			k_Text _tx81 = (k_Text){.temporary = true};
+			k_text_str(&_tx81, K_STR("static "));
+			k_text_str(&_tx81, __kontur_v_name);
+			k_text_str(&_tx81, K_STR(" "));
+			k_text_str(&_tx81, __kontur_v_name);
+			k_text_str(&_tx81, K_STR("_clone("));
+			k_text_str(&_tx81, __kontur_v_name);
+			k_text_str(&_tx81, K_STR(" x) { return ("));
+			k_text_str(&_tx81, __kontur_v_name);
+			k_str _evaluated82 = (k_text_str(&_tx81, K_STR("){k_chan_ref(x.p)}; }\n")), k_text_temp(&_tx81));
+			k_str _eval83 = _evaluated82;
+			((void)_eval80, (void)_eval83, k__cp_put(_eval80, _eval83));
 			(void)(((void)0));
-			k_text_free(&_tx76);
-			k_int _eval79 = ((k_int)(__kontur_v_output));
-			k_Text _tx80 = (k_Text){.temporary = true};
-			k_text_str(&_tx80, K_STR("static void "));
-			k_text_str(&_tx80, __kontur_v_name);
-			k_text_str(&_tx80, K_STR("_drop("));
-			k_text_str(&_tx80, __kontur_v_name);
-			k_str _evaluated81 = (k_text_str(&_tx80, K_STR(" *x) {\n\tif (x->p && k_chan_unref(x->p)) {\n")), k_text_temp(&_tx80));
-			k_str _eval82 = _evaluated81;
-			((void)_eval79, (void)_eval82, k__cp_put(_eval79, _eval82));
+			k_text_free(&_tx81);
+			k_int _eval84 = ((k_int)(__kontur_v_output));
+			k_Text _tx85 = (k_Text){.temporary = true};
+			k_text_str(&_tx85, K_STR("static void "));
+			k_text_str(&_tx85, __kontur_v_name);
+			k_text_str(&_tx85, K_STR("_drop("));
+			k_text_str(&_tx85, __kontur_v_name);
+			k_str _evaluated86 = (k_text_str(&_tx85, K_STR(" *x) {\n\tif (x->p && k_chan_unref(x->p)) {\n")), k_text_temp(&_tx85));
+			k_str _eval87 = _evaluated86;
+			((void)_eval84, (void)_eval87, k__cp_put(_eval84, _eval87));
 			(void)(((void)0));
-			k_text_free(&_tx80);
+			k_text_free(&_tx85);
 			if (__kontur_v_owns) {
-				k_String _t3 = {0};
-				k_int _eval83 = ((k_int)(__kontur_v_output));
-				k_Text _tx84 = (k_Text){0};
-				k_text_str(&_tx84, K_STR("\t\t"));
-				k_text_str(&_tx84, __kontur_v_item);
-				k_text_str(&_tx84, K_STR(" v;\n\t\twhile (k_chan_take_left(x->p, &v)) "));
-				k_String _evaluated85 = (k_String_drop(&_t3), _t3 = k__cp_drop(((k_int)(__kontur_v_element))), _t3);
-				k_text_str(&_tx84, k_String_view(_evaluated85));
-				k_str _evaluated86 = (k_text_str(&_tx84, K_STR("(&v);\n")), k_text_temp(&_tx84));
-				k_str _eval87 = _evaluated86;
-				((void)_eval83, (void)_eval87, k__cp_put(_eval83, _eval87));
+				k_String _t4 = {0};
+				k_int _eval88 = ((k_int)(__kontur_v_output));
+				k_Text _tx89 = (k_Text){0};
+				k_text_str(&_tx89, K_STR("\t\t"));
+				k_text_str(&_tx89, __kontur_v_item);
+				k_text_str(&_tx89, K_STR(" v;\n\t\twhile (k_chan_take_left(x->p, &v)) "));
+				k_String _evaluated90 = (k_String_drop(&_t4), _t4 = k__cp_drop(((k_int)(__kontur_v_element))), _t4);
+				k_text_str(&_tx89, k_String_view(_evaluated90));
+				k_str _evaluated91 = (k_text_str(&_tx89, K_STR("(&v);\n")), k_text_temp(&_tx89));
+				k_str _eval92 = _evaluated91;
+				((void)_eval88, (void)_eval92, k__cp_put(_eval88, _eval92));
 				(void)(((void)0));
-				k_text_free(&_tx84);
-				k_String_drop(&_t3);
+				k_text_free(&_tx89);
+				k_String_drop(&_t4);
 			}
 			k__cp_put(((k_int)(__kontur_v_output)), K_STR("\t\tk_chan_free(x->p);\n\t}\n\tx->p = 0;\n}\n"));
 			(void)(((void)0));
 		} else if (_s7 == kV13_k__TcTypeKind_Shared) {
-			k_int _eval88 = ((k_int)(__kontur_v_output));
-			k_Text _tx89 = (k_Text){.temporary = true};
-			k_text_str(&_tx89, K_STR("static "));
-			k_text_str(&_tx89, __kontur_v_name);
-			k_text_str(&_tx89, K_STR(" "));
-			k_text_str(&_tx89, __kontur_v_name);
-			k_text_str(&_tx89, K_STR("_new("));
-			k_text_str(&_tx89, __kontur_v_item);
-			k_text_str(&_tx89, K_STR(" v) {\n\t"));
-			k_text_str(&_tx89, __kontur_v_name);
-			k_text_str(&_tx89, K_STR(" s = {("));
-			k_text_str(&_tx89, __kontur_v_name);
-			k_text_str(&_tx89, K_STR("B *)k_alloc(sizeof("));
-			k_text_str(&_tx89, __kontur_v_name);
-			k_str _evaluated90 = (k_text_str(&_tx89, K_STR("B))};\n\tk_lock_init(&s.p->l);\n\ts.p->value = v;\n\treturn s;\n}\n")), k_text_temp(&_tx89));
-			k_str _eval91 = _evaluated90;
-			((void)_eval88, (void)_eval91, k__cp_put(_eval88, _eval91));
+			k_int _eval93 = ((k_int)(__kontur_v_output));
+			k_Text _tx94 = (k_Text){.temporary = true};
+			k_text_str(&_tx94, K_STR("static "));
+			k_text_str(&_tx94, __kontur_v_name);
+			k_text_str(&_tx94, K_STR(" "));
+			k_text_str(&_tx94, __kontur_v_name);
+			k_text_str(&_tx94, K_STR("_new("));
+			k_text_str(&_tx94, __kontur_v_item);
+			k_text_str(&_tx94, K_STR(" v) {\n\t"));
+			k_text_str(&_tx94, __kontur_v_name);
+			k_text_str(&_tx94, K_STR(" s = {("));
+			k_text_str(&_tx94, __kontur_v_name);
+			k_text_str(&_tx94, K_STR("B *)k_alloc(sizeof("));
+			k_text_str(&_tx94, __kontur_v_name);
+			k_str _evaluated95 = (k_text_str(&_tx94, K_STR("B))};\n\tk_lock_init(&s.p->l);\n\ts.p->value = v;\n\treturn s;\n}\n")), k_text_temp(&_tx94));
+			k_str _eval96 = _evaluated95;
+			((void)_eval93, (void)_eval96, k__cp_put(_eval93, _eval96));
 			(void)(((void)0));
-			k_text_free(&_tx89);
-			k_int _eval92 = ((k_int)(__kontur_v_output));
-			k_Text _tx93 = (k_Text){.temporary = true};
-			k_text_str(&_tx93, K_STR("static "));
-			k_text_str(&_tx93, __kontur_v_item);
-			k_text_str(&_tx93, K_STR(" *"));
-			k_text_str(&_tx93, __kontur_v_name);
-			k_text_str(&_tx93, K_STR("_at("));
-			k_text_str(&_tx93, __kontur_v_name);
-			k_str _evaluated94 = (k_text_str(&_tx93, K_STR(" s, const char *where) {\n\tif (!s.p) k_panic(where, \"shared не создан: s := shared[T](значение)\");\n\treturn &s.p->value;\n}\n")), k_text_temp(&_tx93));
-			k_str _eval95 = _evaluated94;
-			((void)_eval92, (void)_eval95, k__cp_put(_eval92, _eval95));
+			k_text_free(&_tx94);
+			k_int _eval97 = ((k_int)(__kontur_v_output));
+			k_Text _tx98 = (k_Text){.temporary = true};
+			k_text_str(&_tx98, K_STR("static "));
+			k_text_str(&_tx98, __kontur_v_item);
+			k_text_str(&_tx98, K_STR(" *"));
+			k_text_str(&_tx98, __kontur_v_name);
+			k_text_str(&_tx98, K_STR("_at("));
+			k_text_str(&_tx98, __kontur_v_name);
+			k_str _evaluated99 = (k_text_str(&_tx98, K_STR(" s, const char *where) {\n\tif (!s.p) k_panic(where, \"shared не создан: s := shared[T](значение)\");\n\treturn &s.p->value;\n}\n")), k_text_temp(&_tx98));
+			k_str _eval100 = _evaluated99;
+			((void)_eval97, (void)_eval100, k__cp_put(_eval97, _eval100));
 			(void)(((void)0));
-			k_text_free(&_tx93);
-			k_int _eval96 = ((k_int)(__kontur_v_output));
-			k_Text _tx97 = (k_Text){.temporary = true};
-			k_text_str(&_tx97, K_STR("static "));
-			k_text_str(&_tx97, __kontur_v_name);
-			k_text_str(&_tx97, K_STR(" "));
-			k_text_str(&_tx97, __kontur_v_name);
-			k_text_str(&_tx97, K_STR("_clone("));
-			k_text_str(&_tx97, __kontur_v_name);
-			k_str _evaluated98 = (k_text_str(&_tx97, K_STR(" x) {\n\tif (x.p) k_lock_ref(&x.p->l);\n\treturn x;\n}\n")), k_text_temp(&_tx97));
-			k_str _eval99 = _evaluated98;
-			((void)_eval96, (void)_eval99, k__cp_put(_eval96, _eval99));
+			k_text_free(&_tx98);
+			k_int _eval101 = ((k_int)(__kontur_v_output));
+			k_Text _tx102 = (k_Text){.temporary = true};
+			k_text_str(&_tx102, K_STR("static "));
+			k_text_str(&_tx102, __kontur_v_name);
+			k_text_str(&_tx102, K_STR(" "));
+			k_text_str(&_tx102, __kontur_v_name);
+			k_text_str(&_tx102, K_STR("_clone("));
+			k_text_str(&_tx102, __kontur_v_name);
+			k_str _evaluated103 = (k_text_str(&_tx102, K_STR(" x) {\n\tif (x.p) k_lock_ref(&x.p->l);\n\treturn x;\n}\n")), k_text_temp(&_tx102));
+			k_str _eval104 = _evaluated103;
+			((void)_eval101, (void)_eval104, k__cp_put(_eval101, _eval104));
 			(void)(((void)0));
-			k_text_free(&_tx97);
-			k_int _eval100 = ((k_int)(__kontur_v_output));
-			k_Text _tx101 = (k_Text){.temporary = true};
-			k_text_str(&_tx101, K_STR("static void "));
-			k_text_str(&_tx101, __kontur_v_name);
-			k_text_str(&_tx101, K_STR("_drop("));
-			k_text_str(&_tx101, __kontur_v_name);
-			k_str _evaluated102 = (k_text_str(&_tx101, K_STR(" *x) {\n\tif (x->p && k_lock_unref(&x->p->l)) {\n")), k_text_temp(&_tx101));
-			k_str _eval103 = _evaluated102;
-			((void)_eval100, (void)_eval103, k__cp_put(_eval100, _eval103));
+			k_text_free(&_tx102);
+			k_int _eval105 = ((k_int)(__kontur_v_output));
+			k_Text _tx106 = (k_Text){.temporary = true};
+			k_text_str(&_tx106, K_STR("static void "));
+			k_text_str(&_tx106, __kontur_v_name);
+			k_text_str(&_tx106, K_STR("_drop("));
+			k_text_str(&_tx106, __kontur_v_name);
+			k_str _evaluated107 = (k_text_str(&_tx106, K_STR(" *x) {\n\tif (x->p && k_lock_unref(&x->p->l)) {\n")), k_text_temp(&_tx106));
+			k_str _eval108 = _evaluated107;
+			((void)_eval105, (void)_eval108, k__cp_put(_eval105, _eval108));
 			(void)(((void)0));
-			k_text_free(&_tx101);
+			k_text_free(&_tx106);
 			if (__kontur_v_owns) {
-				k_String _t4 = {0};
-				k_int _eval104 = ((k_int)(__kontur_v_output));
-				k_Text _tx105 = (k_Text){0};
-				k_text_str(&_tx105, K_STR("\t\t"));
-				k_String _evaluated106 = (k_String_drop(&_t4), _t4 = k__cp_drop(((k_int)(__kontur_v_element))), _t4);
-				k_text_str(&_tx105, k_String_view(_evaluated106));
-				k_str _evaluated107 = (k_text_str(&_tx105, K_STR("(&x->p->value);\n")), k_text_temp(&_tx105));
-				k_str _eval108 = _evaluated107;
-				((void)_eval104, (void)_eval108, k__cp_put(_eval104, _eval108));
+				k_String _t5 = {0};
+				k_int _eval109 = ((k_int)(__kontur_v_output));
+				k_Text _tx110 = (k_Text){0};
+				k_text_str(&_tx110, K_STR("\t\t"));
+				k_String _evaluated111 = (k_String_drop(&_t5), _t5 = k__cp_drop(((k_int)(__kontur_v_element))), _t5);
+				k_text_str(&_tx110, k_String_view(_evaluated111));
+				k_str _evaluated112 = (k_text_str(&_tx110, K_STR("(&x->p->value);\n")), k_text_temp(&_tx110));
+				k_str _eval113 = _evaluated112;
+				((void)_eval109, (void)_eval113, k__cp_put(_eval109, _eval113));
 				(void)(((void)0));
-				k_text_free(&_tx105);
-				k_String_drop(&_t4);
+				k_text_free(&_tx110);
+				k_String_drop(&_t5);
 			}
 			k__cp_put(((k_int)(__kontur_v_output)), K_STR("\t\tk_lock_free(&x->p->l);\n\t\tfree(x->p);\n\t}\n\tx->p = 0;\n}\n"));
 			(void)(((void)0));
@@ -642922,7 +642958,7 @@ static void k__cp_steps(k_int __kontur_v_output, k_int __kontur_v_later, k_int _
 			k_String __kontur_v_member = _evaluated39;
 			k_str _eval40 = k_String_view(__kontur_v_member);
 			k_int _eval41 = ((k_int)4LL);
-			k_String _evaluated42 = k_String_from(k_str_slice(_eval40, _eval41, 0, true, "kontur.c:64136:24"));
+			k_String _evaluated42 = k_String_from(k_str_slice(_eval40, _eval41, 0, true, "kontur.c:64142:24"));
 			k_String __kontur_v_field = _evaluated42;
 			k_String _key43 = k_String_from(k_String_view(__kontur_v_field));
 			k_str _index44 = k_String_view(_key43);
@@ -643859,11 +643895,13 @@ static Tuple_String_String k__cp_collection(k_int __kontur_v_type_id) {
 	k_String __kontur_v_item = _evaluated19;
 	k_String_drop(&_choice17);
 	k_String _evaluated20 = k_String_take(&__kontur_v_count);
-	k_String _evaluated21 = k_String_take(&__kontur_v_item);
-	Tuple_String_String _r22 = (Tuple_String_String){_evaluated20, _evaluated21};
+	k_String _eval21 = _evaluated20;
+	k_String _evaluated22 = k_String_take(&__kontur_v_item);
+	Tuple_String_String _r23 = (Tuple_String_String){k_String_take(&_eval21), _evaluated22};
+	k_String_drop(&_eval21);
 	k_String_drop(&__kontur_v_item);
 	k_String_drop(&__kontur_v_count);
-	return _r22;
+	return _r23;
 }
 
 static void k__cp_print_value(k_int __kontur_v_output, k_int __kontur_v_type_id, k_int __kontur_v_owner) {
@@ -643902,7 +643940,7 @@ static void k__cp_print_value(k_int __kontur_v_output, k_int __kontur_v_type_id,
 		k_text_str(&_tx18, K_STR("\tk_text_"));
 		k_str _eval19 = k_String_view(__kontur_v_name);
 		k_int _eval20 = ((k_int)2LL);
-		k_text_str(&_tx18, k_str_slice(_eval19, _eval20, 0, true, "kontur.c:64370:38"));
+		k_text_str(&_tx18, k_str_slice(_eval19, _eval20, 0, true, "kontur.c:64376:38"));
 		k_str _evaluated21 = (k_text_str(&_tx18, K_STR("(t, *x);\n")), k_text_temp(&_tx18));
 		k_str _eval22 = _evaluated21;
 		((void)_eval17, (void)_eval22, k__cp_put(_eval17, _eval22));
@@ -644501,35 +644539,35 @@ static void k__cp_printers(k_int __kontur_v_output) {
 static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontur_v_w, k_int __kontur_v_i, k_int __kontur_v_op, k_int __kontur_v_count) {
 	k_int _choice1 = {0};
 	if ((__kontur_v_count > ((k_int)1LL))) {
-		_choice1 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:64549:23"))));
+		_choice1 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:64555:23"))));
 	} else {
 		_choice1 = ((k_int)(((k_int)0LL)));
 	}
 	k_int __kontur_v_a = ((k_int)(_choice1));
 	k_int _choice2 = {0};
 	if ((__kontur_v_count > ((k_int)2LL))) {
-		_choice2 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64550:23"))));
+		_choice2 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64556:23"))));
 	} else {
 		_choice2 = ((k_int)(((k_int)0LL)));
 	}
 	k_int __kontur_v_b = ((k_int)(_choice2));
 	k_int _choice3 = {0};
 	if ((__kontur_v_count > ((k_int)3LL))) {
-		_choice3 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)3LL)))), "kontur.c:64551:23"))));
+		_choice3 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)3LL)))), "kontur.c:64557:23"))));
 	} else {
 		_choice3 = ((k_int)(((k_int)0LL)));
 	}
 	k_int __kontur_v_c = ((k_int)(_choice3));
 	k_int _choice4 = {0};
 	if ((__kontur_v_count > ((k_int)4LL))) {
-		_choice4 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)4LL)))), "kontur.c:64552:23"))));
+		_choice4 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)4LL)))), "kontur.c:64558:23"))));
 	} else {
 		_choice4 = ((k_int)(((k_int)0LL)));
 	}
 	k_int __kontur_v_d = ((k_int)(_choice4));
 	k_int _choice5 = {0};
 	if ((__kontur_v_count > ((k_int)5LL))) {
-		_choice5 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)5LL)))), "kontur.c:64553:23"))));
+		_choice5 = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)5LL)))), "kontur.c:64559:23"))));
 	} else {
 		_choice5 = ((k_int)(((k_int)0LL)));
 	}
@@ -644693,7 +644731,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				_choice44 = kV11_k__ShSource_IntegerType;
 			}
 			k__ShSource _assigned45 = _choice44;
-			((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index43, "kontur.c:64582:14"))).__kontur_v_source = _assigned45;
+			((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index43, "kontur.c:64588:14"))).__kontur_v_source = _assigned45;
 		} else if (_s7 == ((k_int)23LL)) {
 			bool _lazy46 = (__kontur_v_count != ((k_int)4LL));
 			if (!_lazy46) {
@@ -644713,16 +644751,16 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 			}
 			bool _lazy50 = (__kontur_v_c == ((k_int)4LL));
 			if (_lazy50) {
-				bool _lazy51 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64587:28"))).__kontur_v_source == kV11_k__ShSource_FloatType);
+				bool _lazy51 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64593:28"))).__kontur_v_source == kV11_k__ShSource_FloatType);
 				if (!_lazy51) {
-					_lazy51 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64587:69"))).__kontur_v_source == kV11_k__ShSource_IntegerType);
+					_lazy51 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64593:69"))).__kontur_v_source == kV11_k__ShSource_IntegerType);
 				}
 				_lazy50 = _lazy51;
 			}
 			if (_lazy50) {
 				k_int _index52 = __kontur_v_a;
 				k__ShSource _assigned53 = kV11_k__ShSource_VectorType;
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index52, "kontur.c:64588:18"))).__kontur_v_source = _assigned53;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index52, "kontur.c:64594:18"))).__kontur_v_source = _assigned53;
 			}
 		} else if (_s7 == ((k_int)29LL)) {
 			bool _lazy54 = (__kontur_v_count != ((k_int)3LL));
@@ -644741,29 +644779,29 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				bool _r57 = false;
 				return _r57;
 			}
-			bool _lazy58 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64595:17"))).__kontur_v_source == kV11_k__ShSource_RecordType);
+			bool _lazy58 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64601:17"))).__kontur_v_source == kV11_k__ShSource_RecordType);
 			if (_lazy58) {
-				_lazy58 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64595:59"))).__kontur_v_constant == ((k_int)((u64)(((k_int)16LL)) * (u64)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64595:85"))).__kontur_v_constant))));
+				_lazy58 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64601:59"))).__kontur_v_constant == ((k_int)((u64)(((k_int)16LL)) * (u64)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64601:85"))).__kontur_v_constant))));
 			}
 			if (_lazy58) {
 				k_int _index59 = __kontur_v_a;
 				k__ShSource _assigned60 = kV11_k__ShSource_Elements;
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index59, "kontur.c:64596:18"))).__kontur_v_source = _assigned60;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index59, "kontur.c:64602:18"))).__kontur_v_source = _assigned60;
 				k_int _index61 = __kontur_v_a;
-				k_int _assigned62 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64597:38"))).__kontur_v_constant));
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index61, "kontur.c:64597:18"))).__kontur_v_constant = _assigned62;
+				k_int _assigned62 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64603:38"))).__kontur_v_constant));
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index61, "kontur.c:64603:18"))).__kontur_v_constant = _assigned62;
 			} else {
-				bool _lazy63 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64598:24"))).__kontur_v_source == kV11_k__ShSource_FloatType);
+				bool _lazy63 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64604:24"))).__kontur_v_source == kV11_k__ShSource_FloatType);
 				if (_lazy63) {
-					_lazy63 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64598:65"))).__kontur_v_constant == ((k_int)4LL));
+					_lazy63 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64604:65"))).__kontur_v_constant == ((k_int)4LL));
 				}
 				if (_lazy63) {
 					k_int _index64 = __kontur_v_a;
 					k__ShSource _assigned65 = kV11_k__ShSource_Elements;
-					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index64, "kontur.c:64599:18"))).__kontur_v_source = _assigned65;
+					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index64, "kontur.c:64605:18"))).__kontur_v_source = _assigned65;
 					k_int _index66 = __kontur_v_a;
 					k_int _assigned67 = ((k_int)(((k_int)0LL)));
-					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index66, "kontur.c:64600:18"))).__kontur_v_constant = _assigned67;
+					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index66, "kontur.c:64606:18"))).__kontur_v_constant = _assigned67;
 				}
 			}
 		} else if (_s7 == ((k_int)30LL)) {
@@ -644785,33 +644823,33 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 			}
 			bool _lazy72 = (__kontur_v_count == ((k_int)3LL));
 			if (_lazy72) {
-				_lazy72 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64606:31"))).__kontur_v_source == kV11_k__ShSource_Elements);
+				_lazy72 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64612:31"))).__kontur_v_source == kV11_k__ShSource_Elements);
 			}
 			bool _lazy73 = _lazy72;
 			if (_lazy73) {
-				_lazy73 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64606:71"))).__kontur_v_constant == ((k_int)1LL));
+				_lazy73 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64612:71"))).__kontur_v_constant == ((k_int)1LL));
 			}
 			if (_lazy73) {
 				k_int _index74 = __kontur_v_a;
 				k__ShSource _assigned75 = kV11_k__ShSource_StorageBlock;
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index74, "kontur.c:64607:18"))).__kontur_v_source = _assigned75;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index74, "kontur.c:64613:18"))).__kontur_v_source = _assigned75;
 				k_int _index76 = __kontur_v_a;
-				k_int _assigned77 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64608:38"))).__kontur_v_constant));
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index76, "kontur.c:64608:18"))).__kontur_v_constant = _assigned77;
+				k_int _assigned77 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64614:38"))).__kontur_v_constant));
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index76, "kontur.c:64614:18"))).__kontur_v_constant = _assigned77;
 			} else {
 				bool _lazy78 = (__kontur_v_count <= ((k_int)18LL));
 				if (_lazy78) {
-					_lazy78 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64609:39"))).__kontur_v_constant == ((k_int)((u64)(((k_int)((u64)(((k_int)1LL)) << ((((k_int)((u64)(__kontur_v_count) - (u64)(((k_int)2LL))))) & 63)))) - (u64)(((k_int)1LL)))));
+					_lazy78 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64615:39"))).__kontur_v_constant == ((k_int)((u64)(((k_int)((u64)(((k_int)1LL)) << ((((k_int)((u64)(__kontur_v_count) - (u64)(((k_int)2LL))))) & 63)))) - (u64)(((k_int)1LL)))));
 				}
 				if (_lazy78) {
 					k_int _start79 = ((k_int)2LL);
 					k_int _limit80 = __kontur_v_count;
 					for (k_int __kontur_v_j = _start79, _end81 = _limit80; __kontur_v_j < _end81; __kontur_v_j++) {
 						{
-							k_int __kontur_v_field = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_j))), "kontur.c:64611:27"))));
+							k_int __kontur_v_field = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_j))), "kontur.c:64617:27"))));
 							bool _lazy82 = (__kontur_v_field >= __kontur_v_n);
 							if (!_lazy82) {
-								_lazy82 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64612:39"))).__kontur_v_source != kV11_k__ShSource_VectorType);
+								_lazy82 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64618:39"))).__kontur_v_source != kV11_k__ShSource_VectorType);
 							}
 							if (_lazy82) {
 								bool _r83 = true;
@@ -644821,10 +644859,10 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 					}
 					k_int _index84 = __kontur_v_a;
 					k__ShSource _assigned85 = kV11_k__ShSource_RecordType;
-					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index84, "kontur.c:64616:18"))).__kontur_v_source = _assigned85;
+					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index84, "kontur.c:64622:18"))).__kontur_v_source = _assigned85;
 					k_int _index86 = __kontur_v_a;
 					k_int _assigned87 = ((k_int)(((k_int)((u64)(__kontur_v_count) - (u64)(((k_int)2LL))))));
-					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index86, "kontur.c:64617:18"))).__kontur_v_constant = _assigned87;
+					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index86, "kontur.c:64623:18"))).__kontur_v_constant = _assigned87;
 				}
 			}
 		} else if (_s7 == ((k_int)32LL)) {
@@ -644846,15 +644884,15 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 			}
 			bool _lazy92 = (__kontur_v_b == ((k_int)2LL));
 			if (_lazy92) {
-				_lazy92 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64623:27"))).__kontur_v_source == kV11_k__ShSource_StorageBlock);
+				_lazy92 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64629:27"))).__kontur_v_source == kV11_k__ShSource_StorageBlock);
 			}
 			if (_lazy92) {
 				k_int _index93 = __kontur_v_a;
 				k__ShSource _assigned94 = kV11_k__ShSource_StoragePointer;
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index93, "kontur.c:64624:18"))).__kontur_v_source = _assigned94;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index93, "kontur.c:64630:18"))).__kontur_v_source = _assigned94;
 				k_int _index95 = __kontur_v_a;
-				k_int _assigned96 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64625:38"))).__kontur_v_constant));
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index95, "kontur.c:64625:18"))).__kontur_v_constant = _assigned96;
+				k_int _assigned96 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64631:38"))).__kontur_v_constant));
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index95, "kontur.c:64631:18"))).__kontur_v_constant = _assigned96;
 			}
 		} else if (_s7 == ((k_int)72LL)) {
 			bool _lazy97 = (__kontur_v_count == ((k_int)5LL));
@@ -644879,9 +644917,9 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 			}
 			if (_lazy101) {
 				k_int _index102 = __kontur_v_a;
-				k_int _old103 = ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index102, "kontur.c:64630:18"))).__kontur_v_constant;
+				k_int _old103 = ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index102, "kontur.c:64636:18"))).__kontur_v_constant;
 				k_int _rhs104 = ((k_int)(((k_int)((u64)(((k_int)1LL)) << ((__kontur_v_b) & 63)))));
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index102, "kontur.c:64630:18"))).__kontur_v_constant = (_old103 | _rhs104);
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index102, "kontur.c:64636:18"))).__kontur_v_constant = (_old103 | _rhs104);
 			}
 		} else if (_s7 == ((k_int)71LL)) {
 			bool _lazy105 = (__kontur_v_count < ((k_int)3LL));
@@ -644903,7 +644941,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 			if (_lazy108) {
 				k_int _index109 = __kontur_v_a;
 				k_int _assigned110 = ((k_int)(__kontur_v_c));
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index109, "kontur.c:64637:18"))).__kontur_v_constant = _assigned110;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index109, "kontur.c:64643:18"))).__kontur_v_constant = _assigned110;
 			} else {
 				bool _lazy111 = (__kontur_v_b == ((k_int)11LL));
 				if (_lazy111) {
@@ -644912,7 +644950,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				if (_lazy111) {
 					k_int _index112 = __kontur_v_a;
 					k__ShSource _assigned113 = kV11_k__ShSource_Invocation;
-					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index112, "kontur.c:64639:18"))).__kontur_v_source = _assigned113;
+					((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index112, "kontur.c:64645:18"))).__kontur_v_source = _assigned113;
 				} else {
 					bool _lazy114 = (__kontur_v_b == ((k_int)11LL));
 					if (_lazy114) {
@@ -644921,7 +644959,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 					if (_lazy114) {
 						k_int _index115 = __kontur_v_a;
 						k__ShSource _assigned116 = kV11_k__ShSource_Workgroup;
-						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index115, "kontur.c:64641:18"))).__kontur_v_source = _assigned116;
+						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index115, "kontur.c:64647:18"))).__kontur_v_source = _assigned116;
 						k_int _assigned117 = ((k_int)(__kontur_v_a));
 						((*__kontur_v_k)).__kontur_v_workgroup = _assigned117;
 					} else {
@@ -644932,7 +644970,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 							}
 							bool _lazy119 = _lazy118;
 							if (!_lazy119) {
-								_lazy119 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64644:44"))).__kontur_v_source != kV11_k__ShSource_Other);
+								_lazy119 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64650:44"))).__kontur_v_source != kV11_k__ShSource_Other);
 							}
 							if (_lazy119) {
 								bool _r120 = false;
@@ -644947,7 +644985,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 								((*__kontur_v_k)).__kontur_v_storage = _assigned122;
 								k_int _index123 = __kontur_v_a;
 								k__ShSource _assigned124 = kV11_k__ShSource_Data;
-								((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index123, "kontur.c:64652:22"))).__kontur_v_source = _assigned124;
+								((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index123, "kontur.c:64658:22"))).__kontur_v_source = _assigned124;
 							} else {
 								if ((((*__kontur_v_k)).__kontur_v_settings != ((k_int)0LL))) {
 									bool _r125 = false;
@@ -644957,7 +644995,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 								((*__kontur_v_k)).__kontur_v_settings = _assigned126;
 								k_int _index127 = __kontur_v_a;
 								k__ShSource _assigned128 = kV11_k__ShSource_Settings;
-								((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index127, "kontur.c:64658:22"))).__kontur_v_source = _assigned128;
+								((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index127, "kontur.c:64664:22"))).__kontur_v_source = _assigned128;
 							}
 						} else {
 							if ((__kontur_v_b == ((k_int)34LL))) {
@@ -644971,12 +645009,12 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 								}
 								k_int _index131 = __kontur_v_a;
 								bool _assigned132 = true;
-								((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index131, "kontur.c:64664:18"))).__kontur_v_set_zero = _assigned132;
+								((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index131, "kontur.c:64670:18"))).__kontur_v_set_zero = _assigned132;
 							} else {
 								if ((__kontur_v_b == ((k_int)42LL))) {
 									k_int _index133 = __kontur_v_a;
 									bool _assigned134 = true;
-									((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index133, "kontur.c:64666:18"))).__kontur_v_precise = _assigned134;
+									((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index133, "kontur.c:64672:18"))).__kontur_v_precise = _assigned134;
 								}
 							}
 						}
@@ -645004,10 +645042,10 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				_choice139 = kV11_k__ShSource_Constant;
 			}
 			k__ShSource _assigned140 = _choice139;
-			((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index138, "kontur.c:64672:14"))).__kontur_v_source = _assigned140;
+			((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index138, "kontur.c:64678:14"))).__kontur_v_source = _assigned140;
 			k_int _index141 = __kontur_v_b;
 			k_int _assigned142 = ((k_int)(__kontur_v_c));
-			((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index141, "kontur.c:64673:14"))).__kontur_v_constant = _assigned142;
+			((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index141, "kontur.c:64679:14"))).__kontur_v_constant = _assigned142;
 		} else if (_s7 == ((k_int)44LL)) {
 			bool _lazy143 = (__kontur_v_b == ((*__kontur_v_k)).__kontur_v_workgroup);
 			if (_lazy143) {
@@ -645028,15 +645066,15 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				}
 				bool _lazy147 = _lazy146;
 				if (_lazy147) {
-					_lazy147 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64676:69"))).__kontur_v_constant == ((k_int)64LL));
+					_lazy147 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64682:69"))).__kontur_v_constant == ((k_int)64LL));
 				}
 				bool _lazy148 = _lazy147;
 				if (_lazy148) {
-					_lazy148 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_d, "kontur.c:64677:18"))).__kontur_v_constant == ((k_int)1LL));
+					_lazy148 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_d, "kontur.c:64683:18"))).__kontur_v_constant == ((k_int)1LL));
 				}
 				bool _lazy149 = _lazy148;
 				if (_lazy149) {
-					_lazy149 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_e, "kontur.c:64677:44"))).__kontur_v_constant == ((k_int)1LL));
+					_lazy149 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_e, "kontur.c:64683:44"))).__kontur_v_constant == ((k_int)1LL));
 				}
 				bool _assigned150 = _lazy149;
 				((*__kontur_v_k)).__kontur_v_shape = _assigned150;
@@ -645109,7 +645147,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				}
 				bool _lazy167 = _lazy166;
 				if (!_lazy167) {
-					_lazy167 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64696:60"))).__kontur_v_source != kV11_k__ShSource_StoragePointer);
+					_lazy167 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64702:60"))).__kontur_v_source != kV11_k__ShSource_StoragePointer);
 				}
 				if (_lazy167) {
 					bool _r168 = false;
@@ -645117,7 +645155,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				}
 				bool _assigned169 = true;
 				((*__kontur_v_k)).__kontur_v_data_declared = _assigned169;
-				k_int _assigned170 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64700:29"))).__kontur_v_constant));
+				k_int _assigned170 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64706:29"))).__kontur_v_constant));
 				((*__kontur_v_k)).__kontur_v_fields = _assigned170;
 			} else {
 				if ((__kontur_v_b == ((*__kontur_v_k)).__kontur_v_settings)) {
@@ -645158,19 +645196,19 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				bool _r179 = false;
 				return _r179;
 			}
-			k__ShSource __kontur_v_base = ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64712:22"))).__kontur_v_source;
+			k__ShSource __kontur_v_base = ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64718:22"))).__kontur_v_source;
 			bool _lazy180 = (__kontur_v_base == kV11_k__ShSource_Invocation);
 			if (_lazy180) {
 				_lazy180 = (__kontur_v_count == ((k_int)5LL));
 			}
 			bool _lazy181 = _lazy180;
 			if (_lazy181) {
-				_lazy181 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_d, "kontur.c:64713:62"))).__kontur_v_source == kV11_k__ShSource_Zero);
+				_lazy181 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_d, "kontur.c:64719:62"))).__kontur_v_source == kV11_k__ShSource_Zero);
 			}
 			if (_lazy181) {
 				k_int _index182 = __kontur_v_b;
 				k__ShSource _assigned183 = kV11_k__ShSource_LaneAddress;
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index182, "kontur.c:64714:18"))).__kontur_v_source = _assigned183;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index182, "kontur.c:64720:18"))).__kontur_v_source = _assigned183;
 			} else {
 				bool _lazy184 = (__kontur_v_base == kV11_k__ShSource_Data);
 				if (_lazy184) {
@@ -645190,30 +645228,30 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				}
 				bool _lazy188 = _lazy187;
 				if (_lazy188) {
-					_lazy188 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_d, "kontur.c:64716:14"))).__kontur_v_source == kV11_k__ShSource_Zero);
+					_lazy188 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_d, "kontur.c:64722:14"))).__kontur_v_source == kV11_k__ShSource_Zero);
 				}
 				bool _lazy189 = _lazy188;
 				if (_lazy189) {
-					_lazy189 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_e, "kontur.c:64716:50"))).__kontur_v_source == kV11_k__ShSource_Lane);
+					_lazy189 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_e, "kontur.c:64722:50"))).__kontur_v_source == kV11_k__ShSource_Lane);
 				}
 				if (_lazy189) {
 					if ((__kontur_v_count == ((k_int)6LL))) {
 						k_int _index190 = __kontur_v_b;
 						k__ShSource _assigned191 = kV11_k__ShSource_Element;
-						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index190, "kontur.c:64718:22"))).__kontur_v_source = _assigned191;
+						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index190, "kontur.c:64724:22"))).__kontur_v_source = _assigned191;
 					} else {
-						k_int __kontur_v_field = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)6LL)))), "kontur.c:64720:27"))));
+						k_int __kontur_v_field = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)6LL)))), "kontur.c:64726:27"))));
 						bool _lazy192 = (__kontur_v_field >= __kontur_v_n);
 						if (!_lazy192) {
-							bool _lazy193 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64721:40"))).__kontur_v_source != kV11_k__ShSource_Zero);
+							bool _lazy193 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64727:40"))).__kontur_v_source != kV11_k__ShSource_Zero);
 							if (_lazy193) {
-								_lazy193 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64721:80"))).__kontur_v_source != kV11_k__ShSource_Constant);
+								_lazy193 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64727:80"))).__kontur_v_source != kV11_k__ShSource_Constant);
 							}
 							_lazy192 = _lazy193;
 						}
 						bool _lazy194 = _lazy192;
 						if (!_lazy194) {
-							_lazy194 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64722:22"))).__kontur_v_constant >= ((*__kontur_v_k)).__kontur_v_fields);
+							_lazy194 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64728:22"))).__kontur_v_constant >= ((*__kontur_v_k)).__kontur_v_fields);
 						}
 						if (_lazy194) {
 							bool _r195 = false;
@@ -645221,10 +645259,10 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 						}
 						k_int _index196 = __kontur_v_b;
 						k__ShSource _assigned197 = kV11_k__ShSource_Member;
-						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index196, "kontur.c:64725:22"))).__kontur_v_source = _assigned197;
+						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index196, "kontur.c:64731:22"))).__kontur_v_source = _assigned197;
 						k_int _index198 = __kontur_v_b;
-						k_int _assigned199 = ((k_int)(((k_int)((u64)(((k_int)1LL)) << ((((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64726:47"))).__kontur_v_constant) & 63)))));
-						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index198, "kontur.c:64726:22"))).__kontur_v_constant = _assigned199;
+						k_int _assigned199 = ((k_int)(((k_int)((u64)(((k_int)1LL)) << ((((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_field, "kontur.c:64732:47"))).__kontur_v_constant) & 63)))));
+						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index198, "kontur.c:64732:22"))).__kontur_v_constant = _assigned199;
 					}
 				} else {
 					bool _lazy200 = (__kontur_v_base == kV11_k__ShSource_Settings);
@@ -645236,12 +645274,12 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 						k_int _limit202 = __kontur_v_count;
 						for (k_int __kontur_v_j = _start201, _end203 = _limit202; __kontur_v_j < _end203; __kontur_v_j++) {
 							{
-								k_int __kontur_v_index = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_j))), "kontur.c:64730:27"))));
+								k_int __kontur_v_index = ((k_int)((*List_int_at(&__kontur_v_w, ((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_j))), "kontur.c:64736:27"))));
 								bool _lazy204 = (__kontur_v_index >= __kontur_v_n);
 								if (!_lazy204) {
-									bool _lazy205 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_index, "kontur.c:64731:40"))).__kontur_v_source != kV11_k__ShSource_Zero);
+									bool _lazy205 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_index, "kontur.c:64737:40"))).__kontur_v_source != kV11_k__ShSource_Zero);
 									if (_lazy205) {
-										_lazy205 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_index, "kontur.c:64731:80"))).__kontur_v_source != kV11_k__ShSource_Constant);
+										_lazy205 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_index, "kontur.c:64737:80"))).__kontur_v_source != kV11_k__ShSource_Constant);
 									}
 									_lazy204 = _lazy205;
 								}
@@ -645253,7 +645291,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 						}
 						k_int _index207 = __kontur_v_b;
 						k__ShSource _assigned208 = kV11_k__ShSource_Field;
-						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index207, "kontur.c:64735:18"))).__kontur_v_source = _assigned208;
+						((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index207, "kontur.c:64741:18"))).__kontur_v_source = _assigned208;
 					} else {
 						bool _r209 = false;
 						return _r209;
@@ -645273,11 +645311,11 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				bool _r212 = false;
 				return _r212;
 			}
-			k__ShSource __kontur_v_address = ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64743:25"))).__kontur_v_source;
+			k__ShSource __kontur_v_address = ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64749:25"))).__kontur_v_source;
 			if ((__kontur_v_address == kV11_k__ShSource_LaneAddress)) {
 				k_int _index213 = __kontur_v_b;
 				k__ShSource _assigned214 = kV11_k__ShSource_Lane;
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index213, "kontur.c:64745:18"))).__kontur_v_source = _assigned214;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index213, "kontur.c:64751:18"))).__kontur_v_source = _assigned214;
 			} else {
 				bool _lazy215 = (__kontur_v_address != kV11_k__ShSource_Field);
 				if (_lazy215) {
@@ -645309,18 +645347,18 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				bool _r221 = false;
 				return _r221;
 			}
-			if ((((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64754:17"))).__kontur_v_source == kV11_k__ShSource_Element)) {
+			if ((((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64760:17"))).__kontur_v_source == kV11_k__ShSource_Element)) {
 				k_int _old222 = ((*__kontur_v_k)).__kontur_v_writes;
 				k_int _rhs223 = ((k_int)(((k_int)1LL)));
 				((*__kontur_v_k)).__kontur_v_writes = ((k_int)((u64)(_old222) + (u64)(_rhs223)));
 			} else {
-				bool _lazy224 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64756:24"))).__kontur_v_source == kV11_k__ShSource_Member);
+				bool _lazy224 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64762:24"))).__kontur_v_source == kV11_k__ShSource_Member);
 				if (_lazy224) {
-					_lazy224 = ((((*__kontur_v_k)).__kontur_v_written & ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64756:75"))).__kontur_v_constant) == ((k_int)0LL));
+					_lazy224 = ((((*__kontur_v_k)).__kontur_v_written & ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64762:75"))).__kontur_v_constant) == ((k_int)0LL));
 				}
 				if (_lazy224) {
 					k_int _old225 = ((*__kontur_v_k)).__kontur_v_written;
-					k_int _rhs226 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64759:31"))).__kontur_v_constant));
+					k_int _rhs226 = ((k_int)(((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64765:31"))).__kontur_v_constant));
 					((*__kontur_v_k)).__kontur_v_written = (_old225 | _rhs226);
 				} else {
 					bool _r227 = false;
@@ -645350,7 +645388,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 			}
 			k_int _index233 = __kontur_v_b;
 			k__ShSource _assigned234 = kV11_k__ShSource_Length;
-			((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index233, "kontur.c:64767:14"))).__kontur_v_source = _assigned234;
+			((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index233, "kontur.c:64773:14"))).__kontur_v_source = _assigned234;
 		} else if (_s7 == ((k_int)124LL)) {
 			bool _lazy235 = (__kontur_v_count != ((k_int)4LL));
 			if (!_lazy235) {
@@ -645364,14 +645402,14 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				bool _r237 = false;
 				return _r237;
 			}
-			bool _lazy238 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64773:17"))).__kontur_v_source == kV11_k__ShSource_Length);
+			bool _lazy238 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64779:17"))).__kontur_v_source == kV11_k__ShSource_Length);
 			if (!_lazy238) {
-				_lazy238 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64773:55"))).__kontur_v_source == kV11_k__ShSource_Lane);
+				_lazy238 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64779:55"))).__kontur_v_source == kV11_k__ShSource_Lane);
 			}
 			if (_lazy238) {
 				k_int _index239 = __kontur_v_b;
-				k__ShSource _assigned240 = ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64774:36"))).__kontur_v_source;
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index239, "kontur.c:64774:18"))).__kontur_v_source = _assigned240;
+				k__ShSource _assigned240 = ((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_c, "kontur.c:64780:36"))).__kontur_v_source;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index239, "kontur.c:64780:18"))).__kontur_v_source = _assigned240;
 			}
 		} else if (_s7 == ((k_int)169LL) || _s7 == ((k_int)184LL)) {
 			bool _lazy241 = (((*__kontur_v_k)).__kontur_v_fields == ((k_int)0LL));
@@ -645423,14 +645461,14 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 				_choice250 = ((k_int)(__kontur_v_c));
 			}
 			k_int __kontur_v_right = ((k_int)(_choice250));
-			bool _lazy251 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_left, "kontur.c:64787:17"))).__kontur_v_source == kV11_k__ShSource_Lane);
+			bool _lazy251 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_left, "kontur.c:64793:17"))).__kontur_v_source == kV11_k__ShSource_Lane);
 			if (_lazy251) {
-				_lazy251 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_right, "kontur.c:64787:56"))).__kontur_v_source == kV11_k__ShSource_Length);
+				_lazy251 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_right, "kontur.c:64793:56"))).__kontur_v_source == kV11_k__ShSource_Length);
 			}
 			if (_lazy251) {
 				k_int _index252 = __kontur_v_b;
 				k__ShSource _assigned253 = kV11_k__ShSource_InBounds;
-				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index252, "kontur.c:64788:18"))).__kontur_v_source = _assigned253;
+				((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, _index252, "kontur.c:64794:18"))).__kontur_v_source = _assigned253;
 			}
 		} else if (_s7 == ((k_int)247LL)) {
 			bool _lazy254 = (__kontur_v_count != ((k_int)3LL));
@@ -645521,7 +645559,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 			}
 			bool _lazy277 = _lazy276;
 			if (!_lazy277) {
-				_lazy277 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64807:75"))).__kontur_v_source != kV11_k__ShSource_InBounds);
+				_lazy277 = (((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_a, "kontur.c:64813:75"))).__kontur_v_source != kV11_k__ShSource_InBounds);
 			}
 			bool _lazy278 = _lazy277;
 			if (!_lazy278) {
@@ -645571,7 +645609,7 @@ static bool k__sh_kernel_instruction(k__ShKernel *__kontur_v_k, List_int __kontu
 			}
 			bool _lazy290 = _lazy289;
 			if (!_lazy290) {
-				_lazy290 = (!((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64819:41"))).__kontur_v_precise);
+				_lazy290 = (!((*List_k__ShValue_at(&((*__kontur_v_k)).__kontur_v_ids, __kontur_v_b, "kontur.c:64825:41"))).__kontur_v_precise);
 			}
 			if (_lazy290) {
 				bool _r291 = false;
@@ -645657,7 +645695,7 @@ static bool k__sh_kernel_checked(List_int __kontur_v_words, bool __kontur_v_unif
 		bool _r4 = false;
 		return _r4;
 	}
-	k_int __kontur_v_limit = ((k_int)((*List_int_at(&__kontur_v_words, ((k_int)3LL), "kontur.c:64838:19"))));
+	k_int __kontur_v_limit = ((k_int)((*List_int_at(&__kontur_v_words, ((k_int)3LL), "kontur.c:64844:19"))));
 	bool _lazy5 = (__kontur_v_limit < ((k_int)2LL));
 	if (!_lazy5) {
 		_lazy5 = (__kontur_v_limit > ((k_int)((u64)((__kontur_v_words).len) * (u64)(((k_int)2LL)))));
@@ -645671,7 +645709,7 @@ static bool k__sh_kernel_checked(List_int __kontur_v_words, bool __kontur_v_unif
 		return _r7;
 	}
 	k__ShKernel __kontur_v_k = ((k__ShKernel){0});
-	List_k__ShValue_reserve(&(__kontur_v_k).__kontur_v_ids, (k_int)(__kontur_v_limit), "kontur.c:64843:18");
+	List_k__ShValue_reserve(&(__kontur_v_k).__kontur_v_ids, (k_int)(__kontur_v_limit), "kontur.c:64849:18");
 	(void)(((void)0));
 	k_int _start8 = ((k_int)0LL);
 	k_int _limit9 = __kontur_v_limit;
@@ -645686,8 +645724,8 @@ static bool k__sh_kernel_checked(List_int __kontur_v_words, bool __kontur_v_unif
 		bool _condition12 = (__kontur_v_i < (__kontur_v_words).len);
 		if (!_condition12) break;
 		{
-			k_int __kontur_v_count = ((k_int)(((k_int)(((*List_int_at(&__kontur_v_words, __kontur_v_i, "kontur.c:64849:23"))) >> ((((k_int)16LL)) & 63)))));
-			k_int __kontur_v_op = ((k_int)(((*List_int_at(&__kontur_v_words, __kontur_v_i, "kontur.c:64850:20")) & ((k_int)65535LL))));
+			k_int __kontur_v_count = ((k_int)(((k_int)(((*List_int_at(&__kontur_v_words, __kontur_v_i, "kontur.c:64855:23"))) >> ((((k_int)16LL)) & 63)))));
+			k_int __kontur_v_op = ((k_int)(((*List_int_at(&__kontur_v_words, __kontur_v_i, "kontur.c:64856:20")) & ((k_int)65535LL))));
 			bool _lazy13 = (__kontur_v_count < ((k_int)1LL));
 			if (!_lazy13) {
 				_lazy13 = (__kontur_v_count > ((k_int)((u64)((__kontur_v_words).len) - (u64)(__kontur_v_i))));
@@ -645756,7 +645794,7 @@ static bool k__sh_kernel_checked(List_int __kontur_v_words, bool __kontur_v_unif
 	}
 	bool _lazy32 = _lazy31;
 	if (_lazy32) {
-		_lazy32 = ((*List_k__ShValue_at(&(__kontur_v_k).__kontur_v_ids, (__kontur_v_k).__kontur_v_storage, "kontur.c:64859:70"))).__kontur_v_set_zero;
+		_lazy32 = ((*List_k__ShValue_at(&(__kontur_v_k).__kontur_v_ids, (__kontur_v_k).__kontur_v_storage, "kontur.c:64865:70"))).__kontur_v_set_zero;
 	}
 	bool _lazy33 = _lazy32;
 	if (_lazy33) {
@@ -645768,7 +645806,7 @@ static bool k__sh_kernel_checked(List_int __kontur_v_words, bool __kontur_v_unif
 			}
 			bool _lazy36 = _lazy35;
 			if (_lazy36) {
-				_lazy36 = ((*List_k__ShValue_at(&(__kontur_v_k).__kontur_v_ids, (__kontur_v_k).__kontur_v_settings, "kontur.c:64860:69"))).__kontur_v_set_zero;
+				_lazy36 = ((*List_k__ShValue_at(&(__kontur_v_k).__kontur_v_ids, (__kontur_v_k).__kontur_v_settings, "kontur.c:64866:69"))).__kontur_v_set_zero;
 			}
 			_choice34 = _lazy36;
 		} else {
@@ -645784,7 +645822,7 @@ static bool k__sh_kernel_checked(List_int __kontur_v_words, bool __kontur_v_unif
 static bool k__kc_shader_audit(u8 * __kontur_v_data, k_int __kontur_v_length, bool __kontur_v_uniform_block) {
 	bool _lazy1 = (__kontur_v_length < ((k_int)20LL));
 	if (!_lazy1) {
-		_lazy1 = (((k_int)k_smod((i64)(__kontur_v_length), (i64)(((k_int)4LL)), "kontur.c:64864:30")) != ((k_int)0LL));
+		_lazy1 = (((k_int)k_smod((i64)(__kontur_v_length), (i64)(((k_int)4LL)), "kontur.c:64870:30")) != ((k_int)0LL));
 	}
 	bool _lazy2 = _lazy1;
 	if (!_lazy2) {
@@ -645795,11 +645833,11 @@ static bool k__kc_shader_audit(u8 * __kontur_v_data, k_int __kontur_v_length, bo
 		return _r3;
 	}
 	List_int __kontur_v_words = ((List_int){0});
-	List_int_reserve(&__kontur_v_words, (k_int)(((k_int)k_sdiv((i64)(__kontur_v_length), (i64)(((k_int)4LL)), "kontur.c:64868:26"))), "kontur.c:64868:18");
+	List_int_reserve(&__kontur_v_words, (k_int)(((k_int)k_sdiv((i64)(__kontur_v_length), (i64)(((k_int)4LL)), "kontur.c:64874:26"))), "kontur.c:64874:18");
 	(void)(((void)0));
 	{
 		k_int _start4 = ((k_int)0LL);
-		k_int _limit5 = ((k_int)k_sdiv((i64)(__kontur_v_length), (i64)(((k_int)4LL)), "kontur.c:64870:29"));
+		k_int _limit5 = ((k_int)k_sdiv((i64)(__kontur_v_length), (i64)(((k_int)4LL)), "kontur.c:64876:29"));
 		for (k_int __kontur_v_i = _start4, _end6 = _limit5; __kontur_v_i < _end6; __kontur_v_i++) {
 			{
 				k_int __kontur_v_pos = ((k_int)(((k_int)((u64)(__kontur_v_i) * (u64)(((k_int)4LL))))));
@@ -645817,11 +645855,11 @@ static bool k__kc_shader_audit(u8 * __kontur_v_data, k_int __kontur_v_length, bo
 static void k__kc_verify_shader_kernel(void) {
 	List_int __kontur_v_words = List_int_of((k_int[121]){((k_int)(((k_int)119734787LL))), ((k_int)(((k_int)65536LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)32LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)393231LL))), ((k_int)(((k_int)5LL))), ((k_int)(((k_int)2LL))), ((k_int)(((k_int)1852399981LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)3LL))), ((k_int)(((k_int)393232LL))), ((k_int)(((k_int)2LL))), ((k_int)(((k_int)17LL))), ((k_int)(((k_int)64LL))), ((k_int)(((k_int)1LL))), ((k_int)(((k_int)1LL))), ((k_int)(((k_int)262215LL))), ((k_int)(((k_int)3LL))), ((k_int)(((k_int)11LL))), ((k_int)(((k_int)28LL))), ((k_int)(((k_int)262215LL))), ((k_int)(((k_int)5LL))), ((k_int)(((k_int)33LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)262215LL))), ((k_int)(((k_int)5LL))), ((k_int)(((k_int)34LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)196679LL))), ((k_int)(((k_int)9LL))), ((k_int)(((k_int)42LL))), ((k_int)(((k_int)262215LL))), ((k_int)(((k_int)29LL))), ((k_int)(((k_int)6LL))), ((k_int)(((k_int)4LL))), ((k_int)(((k_int)327752LL))), ((k_int)(((k_int)30LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)35LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)196630LL))), ((k_int)(((k_int)24LL))), ((k_int)(((k_int)32LL))), ((k_int)(((k_int)196637LL))), ((k_int)(((k_int)29LL))), ((k_int)(((k_int)24LL))), ((k_int)(((k_int)196638LL))), ((k_int)(((k_int)30LL))), ((k_int)(((k_int)29LL))), ((k_int)(((k_int)262176LL))), ((k_int)(((k_int)31LL))), ((k_int)(((k_int)2LL))), ((k_int)(((k_int)30LL))), ((k_int)(((k_int)262203LL))), ((k_int)(((k_int)31LL))), ((k_int)(((k_int)5LL))), ((k_int)(((k_int)2LL))), ((k_int)(((k_int)262187LL))), ((k_int)(((k_int)10LL))), ((k_int)(((k_int)4LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)327734LL))), ((k_int)(((k_int)11LL))), ((k_int)(((k_int)2LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)12LL))), ((k_int)(((k_int)131320LL))), ((k_int)(((k_int)13LL))), ((k_int)(((k_int)327745LL))), ((k_int)(((k_int)14LL))), ((k_int)(((k_int)15LL))), ((k_int)(((k_int)3LL))), ((k_int)(((k_int)4LL))), ((k_int)(((k_int)262205LL))), ((k_int)(((k_int)10LL))), ((k_int)(((k_int)16LL))), ((k_int)(((k_int)15LL))), ((k_int)(((k_int)327748LL))), ((k_int)(((k_int)10LL))), ((k_int)(((k_int)17LL))), ((k_int)(((k_int)5LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)327856LL))), ((k_int)(((k_int)18LL))), ((k_int)(((k_int)19LL))), ((k_int)(((k_int)16LL))), ((k_int)(((k_int)17LL))), ((k_int)(((k_int)196855LL))), ((k_int)(((k_int)20LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)262394LL))), ((k_int)(((k_int)19LL))), ((k_int)(((k_int)21LL))), ((k_int)(((k_int)20LL))), ((k_int)(((k_int)131320LL))), ((k_int)(((k_int)21LL))), ((k_int)(((k_int)393281LL))), ((k_int)(((k_int)22LL))), ((k_int)(((k_int)23LL))), ((k_int)(((k_int)5LL))), ((k_int)(((k_int)4LL))), ((k_int)(((k_int)16LL))), ((k_int)(((k_int)262205LL))), ((k_int)(((k_int)24LL))), ((k_int)(((k_int)25LL))), ((k_int)(((k_int)23LL))), ((k_int)(((k_int)327813LL))), ((k_int)(((k_int)24LL))), ((k_int)(((k_int)9LL))), ((k_int)(((k_int)25LL))), ((k_int)(((k_int)25LL))), ((k_int)(((k_int)196670LL))), ((k_int)(((k_int)23LL))), ((k_int)(((k_int)9LL))), ((k_int)(((k_int)131321LL))), ((k_int)(((k_int)20LL))), ((k_int)(((k_int)131320LL))), ((k_int)(((k_int)20LL))), ((k_int)(((k_int)65789LL))), ((k_int)(((k_int)65592LL)))}, 121);
 	bool _evaluated1 = k__sh_kernel_checked(__kontur_v_words, false);
-	((_evaluated1) ? (void)0 : k_panic("kontur.c:64917:11", "assert не выполнился"));
+	((_evaluated1) ? (void)0 : k_panic("kontur.c:64923:11", "assert не выполнился"));
 	(void)(((void)0));
 	bool _evaluated2 = k__sh_kernel_checked(__kontur_v_words, true);
 	bool _evaluated3 = (!_evaluated2);
-	((_evaluated3) ? (void)0 : k_panic("kontur.c:64918:11", "assert не выполнился"));
+	((_evaluated3) ? (void)0 : k_panic("kontur.c:64924:11", "assert не выполнился"));
 	(void)(((void)0));
 	k__sh_check_record_cases(__kontur_v_words);
 	(void)(((void)0));
@@ -645830,8 +645868,8 @@ static void k__kc_verify_shader_kernel(void) {
 		bool _condition4 = (__kontur_v_i < (__kontur_v_words).len);
 		if (!_condition4) break;
 		{
-			k_int __kontur_v_count = ((k_int)(((k_int)(((*List_int_at(&__kontur_v_words, __kontur_v_i, "kontur.c:64922:23"))) >> ((((k_int)16LL)) & 63)))));
-			k_int __kontur_v_op = ((k_int)(((*List_int_at(&__kontur_v_words, __kontur_v_i, "kontur.c:64923:20")) & ((k_int)65535LL))));
+			k_int __kontur_v_count = ((k_int)(((k_int)(((*List_int_at(&__kontur_v_words, __kontur_v_i, "kontur.c:64928:23"))) >> ((((k_int)16LL)) & 63)))));
+			k_int __kontur_v_op = ((k_int)(((*List_int_at(&__kontur_v_words, __kontur_v_i, "kontur.c:64929:20")) & ((k_int)65535LL))));
 			k_int __kontur_v_changed = ((k_int)(((k_int)0LL)));
 			k_int __kontur_v_replacement = ((k_int)(((k_int)0LL)));
 			if ((__kontur_v_op == ((k_int)16LL))) {
@@ -645842,7 +645880,7 @@ static void k__kc_verify_shader_kernel(void) {
 			} else {
 				bool _lazy7 = (__kontur_v_op == ((k_int)71LL));
 				if (_lazy7) {
-					_lazy7 = ((*List_int_at(&__kontur_v_words, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64929:36")) == ((k_int)33LL));
+					_lazy7 = ((*List_int_at(&__kontur_v_words, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64935:36")) == ((k_int)33LL));
 				}
 				if (_lazy7) {
 					k_int _assigned8 = ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)3LL))))));
@@ -645852,7 +645890,7 @@ static void k__kc_verify_shader_kernel(void) {
 				} else {
 					bool _lazy10 = (__kontur_v_op == ((k_int)71LL));
 					if (_lazy10) {
-						_lazy10 = ((*List_int_at(&__kontur_v_words, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64932:36")) == ((k_int)6LL));
+						_lazy10 = ((*List_int_at(&__kontur_v_words, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64938:36")) == ((k_int)6LL));
 					}
 					if (_lazy10) {
 						k_int _assigned11 = ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)3LL))))));
@@ -645868,7 +645906,7 @@ static void k__kc_verify_shader_kernel(void) {
 						} else {
 							bool _lazy15 = (__kontur_v_op == ((k_int)71LL));
 							if (_lazy15) {
-								_lazy15 = ((*List_int_at(&__kontur_v_words, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64938:36")) == ((k_int)42LL));
+								_lazy15 = ((*List_int_at(&__kontur_v_words, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64944:36")) == ((k_int)42LL));
 							}
 							if (_lazy15) {
 								k_int _assigned16 = ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL))))));
@@ -645911,17 +645949,17 @@ static void k__kc_verify_shader_kernel(void) {
 				}
 			}
 			if ((__kontur_v_changed != ((k_int)0LL))) {
-				k_int __kontur_v_saved = ((k_int)((*List_int_at(&__kontur_v_words, __kontur_v_changed, "kontur.c:64954:27"))));
+				k_int __kontur_v_saved = ((k_int)((*List_int_at(&__kontur_v_words, __kontur_v_changed, "kontur.c:64960:27"))));
 				k_int _index26 = __kontur_v_changed;
 				k_int _assigned27 = ((k_int)(__kontur_v_replacement));
-				(*List_int_at(&__kontur_v_words, _index26, "kontur.c:64955:18")) = _assigned27;
+				(*List_int_at(&__kontur_v_words, _index26, "kontur.c:64961:18")) = _assigned27;
 				bool _evaluated28 = k__sh_kernel_checked(__kontur_v_words, false);
 				bool _evaluated29 = (!_evaluated28);
-				((_evaluated29) ? (void)0 : k_panic("kontur.c:64956:19", "assert не выполнился"));
+				((_evaluated29) ? (void)0 : k_panic("kontur.c:64962:19", "assert не выполнился"));
 				(void)(((void)0));
 				k_int _index30 = __kontur_v_changed;
 				k_int _assigned31 = ((k_int)(__kontur_v_saved));
-				(*List_int_at(&__kontur_v_words, _index30, "kontur.c:64957:18")) = _assigned31;
+				(*List_int_at(&__kontur_v_words, _index30, "kontur.c:64963:18")) = _assigned31;
 			}
 			k_int _old32 = __kontur_v_i;
 			k_int _rhs33 = ((k_int)(__kontur_v_count));
@@ -645932,7 +645970,7 @@ static void k__kc_verify_shader_kernel(void) {
 	(void)(_evaluated34);
 	bool _evaluated35 = k__sh_kernel_checked(__kontur_v_words, false);
 	bool _evaluated36 = (!_evaluated35);
-	((_evaluated36) ? (void)0 : k_panic("kontur.c:64962:11", "assert не выполнился"));
+	((_evaluated36) ? (void)0 : k_panic("kontur.c:64968:11", "assert не выполнился"));
 	(void)(((void)0));
 	List_int_drop(&__kontur_v_words);
 }
@@ -645943,7 +645981,7 @@ static void k__sh_check_record_cases(List_int __kontur_v_scalar) {
 	k_int _limit2 = ((k_int)5LL);
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			List_int_push(&__kontur_v_record, ((k_int)((*List_int_at(&__kontur_v_scalar, __kontur_v_i, "kontur.c:64971:27")))));
+			List_int_push(&__kontur_v_record, ((k_int)((*List_int_at(&__kontur_v_scalar, __kontur_v_i, "kontur.c:64977:27")))));
 			(void)(((void)0));
 		}
 	}
@@ -645957,11 +645995,11 @@ static void k__sh_check_record_cases(List_int __kontur_v_scalar) {
 		bool _condition4 = (__kontur_v_i < (__kontur_v_scalar).len);
 		if (!_condition4) break;
 		{
-			k_int __kontur_v_count = ((k_int)(((k_int)(((*List_int_at(&__kontur_v_scalar, __kontur_v_i, "kontur.c:64976:24"))) >> ((((k_int)16LL)) & 63)))));
-			k_int __kontur_v_op = ((k_int)(((*List_int_at(&__kontur_v_scalar, __kontur_v_i, "kontur.c:64977:21")) & ((k_int)65535LL))));
+			k_int __kontur_v_count = ((k_int)(((k_int)(((*List_int_at(&__kontur_v_scalar, __kontur_v_i, "kontur.c:64982:24"))) >> ((((k_int)16LL)) & 63)))));
+			k_int __kontur_v_op = ((k_int)(((*List_int_at(&__kontur_v_scalar, __kontur_v_i, "kontur.c:64983:21")) & ((k_int)65535LL))));
 			bool _lazy5 = (__kontur_v_op == ((k_int)71LL));
 			if (_lazy5) {
-				_lazy5 = ((*List_int_at(&__kontur_v_scalar, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64978:30")) == ((k_int)6LL));
+				_lazy5 = ((*List_int_at(&__kontur_v_scalar, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:64984:30")) == ((k_int)6LL));
 			}
 			if (_lazy5) {
 				k_int _assigned6 = ((k_int)(((k_int)((u64)((__kontur_v_record).len) + (u64)(((k_int)3LL))))));
@@ -646015,7 +646053,7 @@ static void k__sh_check_record_cases(List_int __kontur_v_scalar) {
 						k_int _limit18 = ((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_count)));
 						for (k_int __kontur_v_j = _start17, _end19 = _limit18; __kontur_v_j < _end19; __kontur_v_j++) {
 							{
-								List_int_push(&__kontur_v_record, ((k_int)((*List_int_at(&__kontur_v_scalar, __kontur_v_j, "kontur.c:65000:35")))));
+								List_int_push(&__kontur_v_record, ((k_int)((*List_int_at(&__kontur_v_scalar, __kontur_v_j, "kontur.c:65006:35")))));
 								(void)(((void)0));
 							}
 						}
@@ -646028,14 +646066,14 @@ static void k__sh_check_record_cases(List_int __kontur_v_scalar) {
 		}
 	}
 	bool _evaluated22 = k__sh_kernel_checked(__kontur_v_record, false);
-	((_evaluated22) ? (void)0 : k_panic("kontur.c:65005:11", "assert не выполнился"));
+	((_evaluated22) ? (void)0 : k_panic("kontur.c:65011:11", "assert не выполнился"));
 	(void)(((void)0));
 	List_int _t4 = {0};
 	List_int *_l23 = (List_int_drop(&_t4), _t4 = List_int_of((k_int[5]){((k_int)(__kontur_v_stride)), ((k_int)(__kontur_v_offset)), ((k_int)(__kontur_v_member)), ((k_int)(__kontur_v_store)), ((k_int)(__kontur_v_variable))}, 5), &_t4);
 	for (k_int _i24 = 0; _i24 < _l23->len; _i24++) {
 		k_int __kontur_v_position = _l23->data[_i24];
 		{
-			k_int __kontur_v_saved = ((k_int)((*List_int_at(&__kontur_v_record, __kontur_v_position, "kontur.c:65007:24"))));
+			k_int __kontur_v_saved = ((k_int)((*List_int_at(&__kontur_v_record, __kontur_v_position, "kontur.c:65013:24"))));
 			k_int _index25 = __kontur_v_position;
 			k_int _choice26 = {0};
 			if ((__kontur_v_position == __kontur_v_stride)) {
@@ -646056,14 +646094,14 @@ static void k__sh_check_record_cases(List_int __kontur_v_scalar) {
 				_choice26 = ((k_int)(_choice27));
 			}
 			k_int _assigned29 = ((k_int)(_choice26));
-			(*List_int_at(&__kontur_v_record, _index25, "kontur.c:65008:15")) = _assigned29;
+			(*List_int_at(&__kontur_v_record, _index25, "kontur.c:65014:15")) = _assigned29;
 			bool _evaluated30 = k__sh_kernel_checked(__kontur_v_record, false);
 			bool _evaluated31 = (!_evaluated30);
-			((_evaluated31) ? (void)0 : k_panic("kontur.c:65009:15", "assert не выполнился"));
+			((_evaluated31) ? (void)0 : k_panic("kontur.c:65015:15", "assert не выполнился"));
 			(void)(((void)0));
 			k_int _index32 = __kontur_v_position;
 			k_int _assigned33 = ((k_int)(__kontur_v_saved));
-			(*List_int_at(&__kontur_v_record, _index32, "kontur.c:65010:15")) = _assigned33;
+			(*List_int_at(&__kontur_v_record, _index32, "kontur.c:65016:15")) = _assigned33;
 		}
 	}
 	List_int_drop(&_t4);
@@ -646075,17 +646113,17 @@ static k_int k__jv_skip(k_str __kontur_v_text, k_int __kontur_v_pos) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy1) {
-			bool _lazy2 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65036:30") == ((u8)32LL));
+			bool _lazy2 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65042:30") == ((u8)32LL));
 			if (!_lazy2) {
-				_lazy2 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65036:48") == ((u8)9LL));
+				_lazy2 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65042:48") == ((u8)9LL));
 			}
 			bool _lazy3 = _lazy2;
 			if (!_lazy3) {
-				_lazy3 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65036:67") == ((u8)10LL));
+				_lazy3 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65042:67") == ((u8)10LL));
 			}
 			bool _lazy4 = _lazy3;
 			if (!_lazy4) {
-				_lazy4 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65036:86") == ((u8)13LL));
+				_lazy4 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65042:86") == ((u8)13LL));
 			}
 			_lazy1 = _lazy4;
 		}
@@ -646111,7 +646149,7 @@ static k_int k__jv_hex(k_str __kontur_v_text, k_int __kontur_v_pos) {
 	k_int _limit3 = ((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)4LL))));
 	for (k_int __kontur_v_i = _start2, _end4 = _limit3; __kontur_v_i < _end4; __kontur_v_i++) {
 		{
-			k_int _evaluated5 = k__hex_digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65048:31"));
+			k_int _evaluated5 = k__hex_digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65054:31"));
 			k_int __kontur_v_part = ((k_int)(_evaluated5));
 			if ((__kontur_v_part < ((k_int)0LL))) {
 				k_int _r6 = ((k_int)(((k_int)-1LL)));
@@ -646148,11 +646186,11 @@ static k_int k__jv_unicode(k_String *__kontur_v_out, k_str __kontur_v_text, k_in
 	if (_lazy5) {
 		bool _lazy6 = (((k_int)((u64)((__kontur_v_text).len) - (u64)(__kontur_v_pos))) < ((k_int)6LL));
 		if (!_lazy6) {
-			_lazy6 = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65065:38") != ((u8)92LL));
+			_lazy6 = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65071:38") != ((u8)92LL));
 		}
 		bool _lazy7 = _lazy6;
 		if (!_lazy7) {
-			_lazy7 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)1LL)))), "kontur.c:65065:59") != ((u8)117LL));
+			_lazy7 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)1LL)))), "kontur.c:65071:59") != ((u8)117LL));
 		}
 		if (_lazy7) {
 			k_int _r8 = ((k_int)(((k_int)0LL)));
@@ -646209,13 +646247,13 @@ static k__JvToken k__jv_string(k_str __kontur_v_text, k_int __kontur_v_start) {
 		bool _condition1 = (__kontur_v_i < (__kontur_v_text).len);
 		if (!_condition1) break;
 		{
-			u8 __kontur_v_ch = k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65099:19");
+			u8 __kontur_v_ch = k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65105:19");
 			if ((__kontur_v_ch == ((u8)34LL))) {
 				if ((__kontur_v_segment == ((k_int)((u64)(__kontur_v_start) + (u64)(((k_int)1LL)))))) {
 					k_str _eval2 = __kontur_v_text;
 					k_int _eval3 = __kontur_v_segment;
 					k_int _eval4 = __kontur_v_i;
-					k_int _evaluated5 = k__tc_native_text(k_str_slice(_eval2, _eval3, _eval4, false, "kontur.c:65102:58"));
+					k_int _evaluated5 = k__tc_native_text(k_str_slice(_eval2, _eval3, _eval4, false, "kontur.c:65108:58"));
 					k_int _eval6 = ((k_int)(_evaluated5));
 					k_int _eval7 = ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL))))));
 					k__JvToken _evaluated8 = ((void)_eval6, (void)_eval7, ((k__JvToken){.__kontur_v_value = ((k_int)(_eval6)), .__kontur_v_next = ((k_int)(_eval7))}));
@@ -646226,7 +646264,7 @@ static k__JvToken k__jv_string(k_str __kontur_v_text, k_int __kontur_v_start) {
 				k_str _eval10 = __kontur_v_text;
 				k_int _eval11 = __kontur_v_segment;
 				k_int _eval12 = __kontur_v_i;
-				k_String_push(&__kontur_v_out, k_str_slice(_eval10, _eval11, _eval12, false, "kontur.c:65104:26"));
+				k_String_push(&__kontur_v_out, k_str_slice(_eval10, _eval11, _eval12, false, "kontur.c:65110:26"));
 				(void)(((void)0));
 				k_int _evaluated13 = k__tc_native_text(k_String_view(__kontur_v_out));
 				k_int _eval14 = ((k_int)(_evaluated13));
@@ -646248,7 +646286,7 @@ static k__JvToken k__jv_string(k_str __kontur_v_text, k_int __kontur_v_start) {
 			k_str _eval20 = __kontur_v_text;
 			k_int _eval21 = __kontur_v_segment;
 			k_int _eval22 = __kontur_v_i;
-			k_String_push(&__kontur_v_out, k_str_slice(_eval20, _eval21, _eval22, false, "kontur.c:65114:22"));
+			k_String_push(&__kontur_v_out, k_str_slice(_eval20, _eval21, _eval22, false, "kontur.c:65120:22"));
 			(void)(((void)0));
 			k_int _old23 = __kontur_v_i;
 			k_int _rhs24 = ((k_int)(((k_int)1LL)));
@@ -646256,7 +646294,7 @@ static k__JvToken k__jv_string(k_str __kontur_v_text, k_int __kontur_v_start) {
 			if ((__kontur_v_i == (__kontur_v_text).len)) {
 				break;
 			}
-			u8 __kontur_v_escaped = k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65119:24");
+			u8 __kontur_v_escaped = k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65125:24");
 			k_int _old25 = __kontur_v_i;
 			k_int _rhs26 = ((k_int)(((k_int)1LL)));
 			__kontur_v_i = ((k_int)((u64)(_old25) + (u64)(_rhs26)));
@@ -646309,7 +646347,7 @@ static k_int k__jv_digits(k_str __kontur_v_text, k_int __kontur_v_start) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy1) {
-			bool _evaluated2 = k__digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65149:35"));
+			bool _evaluated2 = k__digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65155:35"));
 			_lazy1 = _evaluated2;
 		}
 		bool _evaluated3 = _lazy1;
@@ -646327,7 +646365,7 @@ static k_int k__jv_digits(k_str __kontur_v_text, k_int __kontur_v_start) {
 
 static k_int k__jv_number_end(k_str __kontur_v_text, k_int __kontur_v_start) {
 	k_int _choice1 = {0};
-	if ((k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65156:14") == ((u8)45LL))) {
+	if ((k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65162:14") == ((u8)45LL))) {
 		_choice1 = ((k_int)(((k_int)((u64)(__kontur_v_start) + (u64)(((k_int)1LL))))));
 	} else {
 		_choice1 = ((k_int)(__kontur_v_start));
@@ -646335,7 +646373,7 @@ static k_int k__jv_number_end(k_str __kontur_v_text, k_int __kontur_v_start) {
 	k_int __kontur_v_i = ((k_int)(_choice1));
 	bool _lazy2 = (__kontur_v_i == (__kontur_v_text).len);
 	if (!_lazy2) {
-		bool _evaluated3 = k__digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65157:36"));
+		bool _evaluated3 = k__digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65163:36"));
 		bool _evaluated4 = (!_evaluated3);
 		_lazy2 = _evaluated4;
 	}
@@ -646345,7 +646383,7 @@ static k_int k__jv_number_end(k_str __kontur_v_text, k_int __kontur_v_start) {
 		return _r6;
 	}
 	k_int _choice7 = {0};
-	if ((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65160:13") == ((u8)48LL))) {
+	if ((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65166:13") == ((u8)48LL))) {
 		_choice7 = ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL))))));
 	} else {
 		k_int _evaluated8 = k__jv_digits(__kontur_v_text, ((k_int)(__kontur_v_i)));
@@ -646356,7 +646394,7 @@ static k_int k__jv_number_end(k_str __kontur_v_text, k_int __kontur_v_start) {
 	__kontur_v_i = _assigned10;
 	bool _lazy11 = (__kontur_v_i < (__kontur_v_text).len);
 	if (_lazy11) {
-		_lazy11 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65161:28") == ((u8)46LL));
+		_lazy11 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65167:28") == ((u8)46LL));
 	}
 	if (_lazy11) {
 		k_int _evaluated12 = k__jv_digits(__kontur_v_text, ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))))));
@@ -646370,9 +646408,9 @@ static k_int k__jv_number_end(k_str __kontur_v_text, k_int __kontur_v_start) {
 	}
 	bool _lazy15 = (__kontur_v_i < (__kontur_v_text).len);
 	if (_lazy15) {
-		bool _lazy16 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65168:29") == ((u8)101LL));
+		bool _lazy16 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65174:29") == ((u8)101LL));
 		if (!_lazy16) {
-			_lazy16 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65168:47") == ((u8)69LL));
+			_lazy16 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65174:47") == ((u8)69LL));
 		}
 		_lazy15 = _lazy16;
 	}
@@ -646382,9 +646420,9 @@ static k_int k__jv_number_end(k_str __kontur_v_text, k_int __kontur_v_start) {
 		__kontur_v_i = ((k_int)((u64)(_old17) + (u64)(_rhs18)));
 		bool _lazy19 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy19) {
-			bool _lazy20 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65170:33") == ((u8)43LL));
+			bool _lazy20 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65176:33") == ((u8)43LL));
 			if (!_lazy20) {
-				_lazy20 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65170:51") == ((u8)45LL));
+				_lazy20 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65176:51") == ((u8)45LL));
 			}
 			_lazy19 = _lazy20;
 		}
@@ -646407,7 +646445,7 @@ static k_int k__jv_number_end(k_str __kontur_v_text, k_int __kontur_v_start) {
 }
 
 static k__JvToken k__jv_scalar(k_str __kontur_v_text, k_int __kontur_v_start) {
-	if ((k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65183:12") == ((u8)34LL))) {
+	if ((k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65189:12") == ((u8)34LL))) {
 		k__JvToken _evaluated1 = k__jv_string(__kontur_v_text, ((k_int)(__kontur_v_start)));
 		k__JvToken __kontur_v_token = _evaluated1;
 		if (((__kontur_v_token).__kontur_v_next != ((k_int)0LL))) {
@@ -646422,11 +646460,11 @@ static k__JvToken k__jv_scalar(k_str __kontur_v_text, k_int __kontur_v_start) {
 		k__JvToken _r8 = ((k__JvToken){0});
 		return _r8;
 	}
-	bool _lazy9 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65190:12") == ((u8)116LL));
+	bool _lazy9 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65196:12") == ((u8)116LL));
 	if (_lazy9) {
 		k_str _eval10 = __kontur_v_text;
 		k_int _eval11 = __kontur_v_start;
-		bool _evaluated12 = k__sh_starts(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:65190:44"), K_STR("true"));
+		bool _evaluated12 = k__sh_starts(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:65196:44"), K_STR("true"));
 		_lazy9 = _evaluated12;
 	}
 	bool _evaluated13 = _lazy9;
@@ -646439,11 +646477,11 @@ static k__JvToken k__jv_scalar(k_str __kontur_v_text, k_int __kontur_v_start) {
 		k__JvToken _r19 = _evaluated18;
 		return _r19;
 	}
-	bool _lazy20 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65193:12") == ((u8)102LL));
+	bool _lazy20 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65199:12") == ((u8)102LL));
 	if (_lazy20) {
 		k_str _eval21 = __kontur_v_text;
 		k_int _eval22 = __kontur_v_start;
-		bool _evaluated23 = k__sh_starts(k_str_slice(_eval21, _eval22, 0, true, "kontur.c:65193:44"), K_STR("false"));
+		bool _evaluated23 = k__sh_starts(k_str_slice(_eval21, _eval22, 0, true, "kontur.c:65199:44"), K_STR("false"));
 		_lazy20 = _evaluated23;
 	}
 	bool _evaluated24 = _lazy20;
@@ -646456,11 +646494,11 @@ static k__JvToken k__jv_scalar(k_str __kontur_v_text, k_int __kontur_v_start) {
 		k__JvToken _r30 = _evaluated29;
 		return _r30;
 	}
-	bool _lazy31 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65196:12") == ((u8)110LL));
+	bool _lazy31 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:65202:12") == ((u8)110LL));
 	if (_lazy31) {
 		k_str _eval32 = __kontur_v_text;
 		k_int _eval33 = __kontur_v_start;
-		bool _evaluated34 = k__sh_starts(k_str_slice(_eval32, _eval33, 0, true, "kontur.c:65196:44"), K_STR("null"));
+		bool _evaluated34 = k__sh_starts(k_str_slice(_eval32, _eval33, 0, true, "kontur.c:65202:44"), K_STR("null"));
 		_lazy31 = _evaluated34;
 	}
 	bool _evaluated35 = _lazy31;
@@ -646483,7 +646521,7 @@ static k__JvToken k__jv_scalar(k_str __kontur_v_text, k_int __kontur_v_start) {
 	k_str _eval45 = __kontur_v_text;
 	k_int _eval46 = __kontur_v_start;
 	k_int _eval47 = __kontur_v_end;
-	k_int _evaluated48 = k__tc_native_text(k_str_slice(_eval45, _eval46, _eval47, false, "kontur.c:65203:61"));
+	k_int _evaluated48 = k__tc_native_text(k_str_slice(_eval45, _eval46, _eval47, false, "kontur.c:65209:61"));
 	k_int _eval49 = ((k_int)(_evaluated48));
 	k_int _evaluated50 = ((void)_eval44, (void)_eval49, kc_jv_new(_eval44, _eval49));
 	i64 _evaluated51 = ((i64)_evaluated50);
@@ -646504,7 +646542,7 @@ static k_int k__jv_parse(k_str __kontur_v_text) {
 		if (!_condition2) break;
 		{
 			if (__kontur_v_want_key) {
-				if ((k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65213:20") != ((u8)34LL))) {
+				if ((k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65219:20") != ((u8)34LL))) {
 					k_int _r3 = ((k_int)(((k_int)0LL)));
 					List_k__JvFrame_drop(&__kontur_v_stack);
 					return _r3;
@@ -646521,7 +646559,7 @@ static k_int k__jv_parse(k_str __kontur_v_text) {
 				__kontur_v_pos = _assigned7;
 				bool _lazy8 = (__kontur_v_pos == (__kontur_v_text).len);
 				if (!_lazy8) {
-					_lazy8 = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65221:39") != ((u8)58LL));
+					_lazy8 = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65227:39") != ((u8)58LL));
 				}
 				if (_lazy8) {
 					k_int _r9 = ((k_int)(((k_int)0LL)));
@@ -646530,7 +646568,7 @@ static k_int k__jv_parse(k_str __kontur_v_text) {
 				}
 				k_int _index10 = ((k_int)((u64)((__kontur_v_stack).len) - (u64)(((k_int)1LL))));
 				k_int _assigned11 = ((k_int)((__kontur_v_key).__kontur_v_value));
-				((*List_k__JvFrame_at(&__kontur_v_stack, _index10, "kontur.c:65224:18"))).__kontur_v_key = _assigned11;
+				((*List_k__JvFrame_at(&__kontur_v_stack, _index10, "kontur.c:65230:18"))).__kontur_v_key = _assigned11;
 				k_int _evaluated12 = k__jv_skip(__kontur_v_text, ((k_int)(((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)1LL)))))));
 				k_int _assigned13 = ((k_int)(_evaluated12));
 				__kontur_v_pos = _assigned13;
@@ -646541,12 +646579,12 @@ static k_int k__jv_parse(k_str __kontur_v_text) {
 				}
 			}
 			k_int __kontur_v_value = ((k_int)(((k_int)0LL)));
-			bool _lazy15 = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65231:16") == ((u8)123LL));
+			bool _lazy15 = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65237:16") == ((u8)123LL));
 			if (!_lazy15) {
-				_lazy15 = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65231:36") == ((u8)91LL));
+				_lazy15 = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65237:36") == ((u8)91LL));
 			}
 			if (_lazy15) {
-				bool __kontur_v_object = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65232:27") == ((u8)123LL));
+				bool __kontur_v_object = (k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65238:27") == ((u8)123LL));
 				k_rune _choice16 = {0};
 				if (__kontur_v_object) {
 					_choice16 = ((k_rune)111LL);
@@ -646575,7 +646613,7 @@ static k_int k__jv_parse(k_str __kontur_v_text) {
 				} else {
 					_choice24 = ((u8)93LL);
 				}
-				if ((k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65238:20") != _choice24)) {
+				if ((k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65244:20") != _choice24)) {
 					List_k__JvFrame_push(&__kontur_v_stack, ((k__JvFrame){.__kontur_v_node = ((k_int)(__kontur_v_value)), .__kontur_v_object = __kontur_v_object}));
 					(void)(((void)0));
 					bool _assigned25 = __kontur_v_object;
@@ -646619,10 +646657,10 @@ static k_int k__jv_parse(k_str __kontur_v_text) {
 						List_k__JvFrame_drop(&__kontur_v_stack);
 						return _r36;
 					}
-					k__JvFrame __kontur_v_frame = (*List_k__JvFrame_at(&__kontur_v_stack, ((k_int)((u64)((__kontur_v_stack).len) - (u64)(((k_int)1LL)))), "kontur.c:65260:27"));
+					k__JvFrame __kontur_v_frame = (*List_k__JvFrame_at(&__kontur_v_stack, ((k_int)((u64)((__kontur_v_stack).len) - (u64)(((k_int)1LL)))), "kontur.c:65266:27"));
 					kc_jv_push(((k_int)((__kontur_v_frame).__kontur_v_node)), ((k_int)((__kontur_v_frame).__kontur_v_key)), ((k_int)(__kontur_v_value)));
 					(void)(((void)0));
-					if ((k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65262:20") == ((u8)44LL))) {
+					if ((k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65268:20") == ((u8)44LL))) {
 						k_int _evaluated37 = k__jv_skip(__kontur_v_text, ((k_int)(((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)1LL)))))));
 						k_int _assigned38 = ((k_int)(_evaluated37));
 						__kontur_v_pos = _assigned38;
@@ -646636,7 +646674,7 @@ static k_int k__jv_parse(k_str __kontur_v_text) {
 					} else {
 						_choice40 = ((u8)93LL);
 					}
-					if ((k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65267:20") != _choice40)) {
+					if ((k_str_at(__kontur_v_text, __kontur_v_pos, "kontur.c:65273:20") != _choice40)) {
 						k_int _r41 = ((k_int)(((k_int)0LL)));
 						List_k__JvFrame_drop(&__kontur_v_stack);
 						return _r41;
@@ -646730,7 +646768,7 @@ static void k__jv_encoded(k_String *__kontur_v_out, k_int __kontur_v_value) {
 	k_int _limit2 = ((k_int)4LL);
 	for (k_int __kontur_v_index = _start1, _end3 = _limit2; __kontur_v_index < _end3; __kontur_v_index++) {
 		{
-			k_String_push_byte(__kontur_v_out, k_str_at(__kontur_v_hex, (((k_int)((__kontur_v_value) >> ((((k_int)((u64)(((k_int)12LL)) - (u64)(((k_int)((u64)(__kontur_v_index) * (u64)(((k_int)4LL)))))))) & 63))) & ((k_int)15LL)), "kontur.c:65316:21"));
+			k_String_push_byte(__kontur_v_out, k_str_at(__kontur_v_hex, (((k_int)((__kontur_v_value) >> ((((k_int)((u64)(((k_int)12LL)) - (u64)(((k_int)((u64)(__kontur_v_index) * (u64)(((k_int)4LL)))))))) & 63))) & ((k_int)15LL)), "kontur.c:65322:21"));
 			(void)(((void)0));
 		}
 	}
@@ -646749,7 +646787,7 @@ static k_String k__jv_quote(k_str __kontur_v_text, bool __kontur_v_ascii) {
 		bool _condition2 = (__kontur_v_i < (__kontur_v_text).len);
 		if (!_condition2) break;
 		{
-			k_int __kontur_v_ch = ((k_int)(((k_int)k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65328:23"))));
+			k_int __kontur_v_ch = ((k_int)(((k_int)k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:65334:23"))));
 			bool _lazy3 = (__kontur_v_ch >= ((k_int)32LL));
 			if (_lazy3) {
 				_lazy3 = (__kontur_v_ch < ((k_int)127LL));
@@ -646791,7 +646829,7 @@ static k_String k__jv_quote(k_str __kontur_v_text, bool __kontur_v_ascii) {
 				k_str _eval14 = __kontur_v_text;
 				k_int _eval15 = __kontur_v_start;
 				k_int _eval16 = __kontur_v_i;
-				k_String_push(&__kontur_v_out, k_str_slice(_eval14, _eval15, _eval16, false, "kontur.c:65339:26"));
+				k_String_push(&__kontur_v_out, k_str_slice(_eval14, _eval15, _eval16, false, "kontur.c:65345:26"));
 				(void)(((void)0));
 				if ((__kontur_v_width == ((k_int)0LL))) {
 					k__jv_encoded(&__kontur_v_out, ((k_int)(((k_int)65533LL))));
@@ -646823,7 +646861,7 @@ static k_String k__jv_quote(k_str __kontur_v_text, bool __kontur_v_ascii) {
 					k_int _limit23 = __kontur_v_width;
 					for (k_int __kontur_v_index = _start22, _end24 = _limit23; __kontur_v_index < _end24; __kontur_v_index++) {
 						{
-							k_int _assigned25 = ((k_int)((((k_int)((u64)(__kontur_v_code) << ((((k_int)6LL)) & 63))) | (((k_int)k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_index))), "kontur.c:65346:51")) & ((k_int)63LL)))));
+							k_int _assigned25 = ((k_int)((((k_int)((u64)(__kontur_v_code) << ((((k_int)6LL)) & 63))) | (((k_int)k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_index))), "kontur.c:65352:51")) & ((k_int)63LL)))));
 							__kontur_v_code = _assigned25;
 						}
 					}
@@ -646847,7 +646885,7 @@ static k_String k__jv_quote(k_str __kontur_v_text, bool __kontur_v_ascii) {
 			k_str _eval29 = __kontur_v_text;
 			k_int _eval30 = __kontur_v_start;
 			k_int _eval31 = __kontur_v_i;
-			k_String_push(&__kontur_v_out, k_str_slice(_eval29, _eval30, _eval31, false, "kontur.c:65359:22"));
+			k_String_push(&__kontur_v_out, k_str_slice(_eval29, _eval30, _eval31, false, "kontur.c:65365:22"));
 			(void)(((void)0));
 			bool _lazy32 = (__kontur_v_ch == ((k_int)34LL));
 			if (!_lazy32) {
@@ -646904,7 +646942,7 @@ static k_String k__jv_quote(k_str __kontur_v_text, bool __kontur_v_ascii) {
 	}
 	k_str _eval38 = __kontur_v_text;
 	k_int _eval39 = __kontur_v_start;
-	k_String_push(&__kontur_v_out, k_str_slice(_eval38, _eval39, 0, true, "kontur.c:65379:18"));
+	k_String_push(&__kontur_v_out, k_str_slice(_eval38, _eval39, 0, true, "kontur.c:65385:18"));
 	(void)(((void)0));
 	k_String_push_byte(&__kontur_v_out, ((u8)34LL));
 	(void)(((void)0));
@@ -646930,7 +646968,7 @@ static void k__kc_verify_json_input(void) {
 		_lazy3 = _evaluated7;
 	}
 	bool _evaluated8 = _lazy3;
-	((_evaluated8) ? (void)0 : k_panic("kontur.c:65388:11", "assert не выполнился"));
+	((_evaluated8) ? (void)0 : k_panic("kontur.c:65394:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_t2);
 	k_String_drop(&_t1);
@@ -646947,12 +646985,12 @@ static void k__kc_verify_json_input(void) {
 		_lazy13 = _evaluated17;
 	}
 	bool _evaluated18 = _lazy13;
-	((_evaluated18) ? (void)0 : k_panic("kontur.c:65389:11", "assert не выполнился"));
+	((_evaluated18) ? (void)0 : k_panic("kontur.c:65395:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_String _evaluated19 = k__jv_quote(K_STR("Б😀\n"), true);
 	k_String __kontur_v_quoted = _evaluated19;
 	k_String _t3 = {0};
-	((k_str_eq(k_String_view(__kontur_v_quoted), k_String_view((k_String_drop(&_t3), _t3 = k_String_lit(K_STR("\"\\u0411\\ud83d\\ude00\\n\"")), _t3)))) ? (void)0 : k_panic("kontur.c:65391:11", "assert не выполнился"));
+	((k_str_eq(k_String_view(__kontur_v_quoted), k_String_view((k_String_drop(&_t3), _t3 = k_String_lit(K_STR("\"\\u0411\\ud83d\\ude00\\n\"")), _t3)))) ? (void)0 : k_panic("kontur.c:65397:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_t3);
 	k_String _t4 = {0};
@@ -646961,7 +646999,7 @@ static void k__kc_verify_json_input(void) {
 	k_String _eval21 = _evaluated20;
 	k_String _eval22 = k_String_lit(K_STR("\"Б😀\\n\""));
 	bool _evaluated23 = ((void)_eval21, (void)_eval22, k_str_eq(k_String_view(_eval21), k_String_view(_eval22)));
-	((_evaluated23) ? (void)0 : k_panic("kontur.c:65392:11", "assert не выполнился"));
+	((_evaluated23) ? (void)0 : k_panic("kontur.c:65398:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_t5);
 	k_String_drop(&_t4);
@@ -646973,7 +647011,7 @@ static void k__kc_verify_json_input(void) {
 	k_String _eval27 = _evaluated26;
 	k_String _eval28 = k_String_lit(K_STR("Б😀\n"));
 	bool _evaluated29 = ((void)_eval27, (void)_eval28, k_str_eq(k_String_view(_eval27), k_String_view(_eval28)));
-	((_evaluated29) ? (void)0 : k_panic("kontur.c:65393:11", "assert не выполнился"));
+	((_evaluated29) ? (void)0 : k_panic("kontur.c:65399:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_t7);
 	k_String_drop(&_t6);
@@ -646993,13 +647031,13 @@ static void k__kc_verify_json_input(void) {
 		_lazy36 = _evaluated40;
 	}
 	bool _evaluated41 = _lazy36;
-	((_evaluated41) ? (void)0 : k_panic("kontur.c:65395:11", "assert не выполнился"));
+	((_evaluated41) ? (void)0 : k_panic("kontur.c:65401:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _evaluated42 = kc_jv_at(((k_int)(__kontur_v_values)), ((k_int)(((k_int)0LL))));
 	i64 _evaluated43 = ((i64)_evaluated42);
 	k_int _evaluated44 = ((k_int)_evaluated43);
 	bool _evaluated45 = kc_jv_object(((k_int)(_evaluated44)));
-	((_evaluated45) ? (void)0 : k_panic("kontur.c:65396:11", "assert не выполнился"));
+	((_evaluated45) ? (void)0 : k_panic("kontur.c:65402:11", "assert не выполнился"));
 	(void)(((void)0));
 	List_String _t8 = {0};
 	List_String *_l46 = (List_String_drop(&_t8), _t8 = List_String_of((k_String[34]){k_String_lit(K_STR("")), k_String_lit(K_STR(" ")), k_String_lit(K_STR("[")), k_String_lit(K_STR("[1")), k_String_lit(K_STR("[,1]")), k_String_lit(K_STR("[1,]")), k_String_lit(K_STR("[1 2]")), k_String_lit(K_STR("[1}")), k_String_lit(K_STR("{")), k_String_lit(K_STR("{:1}")), k_String_lit(K_STR("{\"x\":}")), k_String_lit(K_STR("{\"x\" 1}")), k_String_lit(K_STR("{\"x\":1,}")), k_String_lit(K_STR("{\"x\":1 \"x\":2}")), k_String_lit(K_STR("{}junk")), k_String_lit(K_STR("{}{}")), k_String_lit(K_STR("0.")), k_String_lit(K_STR("01")), k_String_lit(K_STR("-01")), k_String_lit(K_STR("1e+")), k_String_lit(K_STR("+2")), k_String_lit(K_STR("1E9999")), k_String_lit(K_STR("\"bad\nstring\"")), k_String_lit(K_STR("\"\\")), k_String_lit(K_STR("\"\\b")), k_String_lit(K_STR("\"\\q\"")), k_String_lit(K_STR("\"\\u\"")), k_String_lit(K_STR("\"\\u123")), k_String_lit(K_STR("\"\\uxxyy\"")), k_String_lit(K_STR("\"\\u0000\"")), k_String_lit(K_STR("\"\\udc00\"")), k_String_lit(K_STR("\"\\udc00\\ud800\"")), k_String_lit(K_STR("\"\\ud800\"")), k_String_lit(K_STR("\"\\ud800\\u0041\""))}, 34), &_t8);
@@ -647010,7 +647048,7 @@ static void k__kc_verify_json_input(void) {
 			k_int _eval49 = ((k_int)(_evaluated48));
 			k_int _eval50 = ((k_int)(((k_int)0LL)));
 			bool _evaluated51 = ((void)_eval49, (void)_eval50, (_eval49 == _eval50));
-			((_evaluated51) ? (void)0 : k_panic("kontur.c:65403:15", "assert не выполнился"));
+			((_evaluated51) ? (void)0 : k_panic("kontur.c:65409:15", "assert не выполнился"));
 			(void)(((void)0));
 		}
 	}
@@ -647038,7 +647076,7 @@ static void k__kc_verify_json_input(void) {
 	k_int _eval59 = ((k_int)(_evaluated58));
 	k_int _eval60 = ((k_int)(((k_int)0LL)));
 	bool _evaluated61 = ((void)_eval59, (void)_eval60, (_eval59 != _eval60));
-	((_evaluated61) ? (void)0 : k_panic("kontur.c:65414:11", "assert не выполнился"));
+	((_evaluated61) ? (void)0 : k_panic("kontur.c:65420:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_Text _tx62 = (k_Text){.temporary = true};
 	k_text_str(&_tx62, K_STR("["));
@@ -647048,7 +647086,7 @@ static void k__kc_verify_json_input(void) {
 	k_int _eval65 = ((k_int)(_evaluated64));
 	k_int _eval66 = ((k_int)(((k_int)0LL)));
 	bool _evaluated67 = ((void)_eval65, (void)_eval66, (_eval65 == _eval66));
-	((_evaluated67) ? (void)0 : k_panic("kontur.c:65415:11", "assert не выполнился"));
+	((_evaluated67) ? (void)0 : k_panic("kontur.c:65421:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_text_free(&_tx62);
 	k_String_drop(&__kontur_v_nested);
@@ -647388,7 +647426,7 @@ static void k__sl_vertex(k_int __kontur_v_origin, k_int __kontur_v_inputs, k_int
 			if (_evaluated28) {
 				k_str _eval29 = k_String_view(__kontur_v_name);
 				k_int _eval30 = ((k_int)5LL);
-				k_String _evaluated31 = k_String_from(k_str_slice(_eval29, _eval30, 0, true, "kontur.c:65482:24"));
+				k_String _evaluated31 = k_String_from(k_str_slice(_eval29, _eval30, 0, true, "kontur.c:65488:24"));
 				k_String _assigned32 = _evaluated31;
 				{
 					k_String _n33 = _assigned32;
@@ -649027,7 +649065,7 @@ static List_String k__st_paths(k_str __kontur_v_name) {
 		{
 			bool _lazy13 = (__kontur_v_i == (__kontur_v_text).len);
 			if (!_lazy13) {
-				_lazy13 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:65844:37") == __kontur_v_sep);
+				_lazy13 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:65850:37") == __kontur_v_sep);
 			}
 			if (_lazy13) {
 				List_String * _eval14 = &__kontur_v_out;
@@ -649038,7 +649076,7 @@ static List_String k__st_paths(k_str __kontur_v_name) {
 					k_str _eval16 = k_String_view(__kontur_v_text);
 					k_int _eval17 = __kontur_v_start;
 					k_int _eval18 = __kontur_v_i;
-					k_String _evaluated19 = k_String_from(k_str_slice(_eval16, _eval17, _eval18, false, "kontur.c:65845:49"));
+					k_String _evaluated19 = k_String_from(k_str_slice(_eval16, _eval17, _eval18, false, "kontur.c:65851:49"));
 					_choice15 = _evaluated19;
 				}
 				k_String _evaluated20 = k_String_take(&_choice15);
@@ -649189,14 +649227,14 @@ static k_int k__st_bundle(void) {
 		k_String __kontur_v_installed = _evaluated43;
 		bool _lazy44 = ((__kontur_v_installed).len != ((k_int)0LL));
 		if (_lazy44) {
-			_lazy44 = (k_str_at(k_String_view(__kontur_v_installed), ((k_int)0LL), "kontur.c:65885:47") == ((u8)33LL));
+			_lazy44 = (k_str_at(k_String_view(__kontur_v_installed), ((k_int)0LL), "kontur.c:65891:47") == ((u8)33LL));
 		}
 		if (_lazy44) {
 			k_Text _tx45 = (k_Text){.temporary = true};
 			k_text_str(&_tx45, K_STR("kontur-shaderc: "));
 			k_str _eval46 = k_String_view(__kontur_v_installed);
 			k_int _eval47 = ((k_int)1LL);
-			k_text_str(&_tx45, k_str_slice(_eval46, _eval47, 0, true, "kontur.c:65886:66"));
+			k_text_str(&_tx45, k_str_slice(_eval46, _eval47, 0, true, "kontur.c:65892:66"));
 			k_str _evaluated48 = (k_text_str(&_tx45, K_STR("\n")), k_text_temp(&_tx45));
 			k_int _evaluated49 = k__sh_store(_evaluated48);
 			k_int _eval50 = ((k_int)(_evaluated49));
@@ -649763,7 +649801,7 @@ static k_int k__sv_execute(k_int __kontur_v_job, k_int __kontur_v_command, bool 
 		k_int _eval24 = ((k_int)(__kontur_v_origin));
 		k_Text _tx25 = (k_Text){0};
 		k_text_str(&_tx25, K_STR("embed.shader: "));
-		k_str _evaluated26 = k__path_leaf(k_String_view((*List_String_at(&(__kontur_v_result).__kontur_v_args, ((k_int)0LL), "kontur.c:66020:67"))));
+		k_str _evaluated26 = k__path_leaf(k_String_view((*List_String_at(&(__kontur_v_result).__kontur_v_args, ((k_int)0LL), "kontur.c:66026:67"))));
 		k_text_str(&_tx25, _evaluated26);
 		k_text_str(&_tx25, K_STR(": "));
 		k_text_str(&_tx25, k_String_view(__kontur_v_detail));
@@ -649897,7 +649935,7 @@ static bool k__sn_diagnostic(k__SnSite *__kontur_v_site, k_str __kontur_v_line) 
 	}
 	k_str _eval4 = __kontur_v_line;
 	k_int _eval5 = ((k_int)6LL);
-	k_String _evaluated6 = k__sh_trim(k_str_slice(_eval4, _eval5, 0, true, "kontur.c:66092:29"));
+	k_String _evaluated6 = k__sh_trim(k_str_slice(_eval4, _eval5, 0, true, "kontur.c:66098:29"));
 	k_String __kontur_v_rest = _evaluated6;
 	k_int _start7 = ((k_int)0LL);
 	k_int _evaluated8 = k__sh_read(((k_int)(((*__kontur_v_site)).__kontur_v_project)), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)2LL))), ((k_int)(((k_int)-1LL))));
@@ -649915,10 +649953,10 @@ static bool k__sn_diagnostic(k__SnSite *__kontur_v_site, k_str __kontur_v_line) 
 			for (k_int __kontur_v_i = _start14, _end16 = _limit15; __kontur_v_i < _end16; __kontur_v_i++) {
 				{
 					u8 _choice17 = {0};
-					if ((k_str_at(k_String_view(__kontur_v_path), __kontur_v_i, "kontur.c:66098:33") == ((u8)92LL))) {
+					if ((k_str_at(k_String_view(__kontur_v_path), __kontur_v_i, "kontur.c:66104:33") == ((u8)92LL))) {
 						_choice17 = ((u8)47LL);
 					} else {
-						_choice17 = k_str_at(k_String_view(__kontur_v_path), __kontur_v_i, "kontur.c:66098:61");
+						_choice17 = k_str_at(k_String_view(__kontur_v_path), __kontur_v_i, "kontur.c:66104:61");
 					}
 					k_String_push_byte(&__kontur_v_prefix, _choice17);
 					(void)(((void)0));
@@ -649939,7 +649977,7 @@ static bool k__sn_diagnostic(k__SnSite *__kontur_v_site, k_str __kontur_v_line) 
 			for (;;) {
 				bool _lazy20 = (__kontur_v_pos < (__kontur_v_rest).len);
 				if (_lazy20) {
-					bool _evaluated21 = k__digit(k_str_at(k_String_view(__kontur_v_rest), __kontur_v_pos, "kontur.c:66106:45"));
+					bool _evaluated21 = k__digit(k_str_at(k_String_view(__kontur_v_rest), __kontur_v_pos, "kontur.c:66112:45"));
 					_lazy20 = _evaluated21;
 				}
 				bool _evaluated22 = _lazy20;
@@ -649947,7 +649985,7 @@ static bool k__sn_diagnostic(k__SnSite *__kontur_v_site, k_str __kontur_v_line) 
 				if (!_condition23) break;
 				{
 					if ((__kontur_v_number <= ((k_int)2147483647LL))) {
-						k_int _assigned24 = ((k_int)(((k_int)((u64)(((k_int)((u64)(((k_int)((u64)(__kontur_v_number) * (u64)(((k_int)10LL))))) + (u64)(((k_int)k_str_at(k_String_view(__kontur_v_rest), __kontur_v_pos, "kontur.c:66108:52")))))) - (u64)(((k_int)48LL))))));
+						k_int _assigned24 = ((k_int)(((k_int)((u64)(((k_int)((u64)(((k_int)((u64)(__kontur_v_number) * (u64)(((k_int)10LL))))) + (u64)(((k_int)k_str_at(k_String_view(__kontur_v_rest), __kontur_v_pos, "kontur.c:66114:52")))))) - (u64)(((k_int)48LL))))));
 						__kontur_v_number = _assigned24;
 					}
 					k_int _old25 = __kontur_v_pos;
@@ -649961,7 +649999,7 @@ static bool k__sn_diagnostic(k__SnSite *__kontur_v_site, k_str __kontur_v_line) 
 			}
 			bool _lazy28 = _lazy27;
 			if (_lazy28) {
-				_lazy28 = (k_str_at(k_String_view(__kontur_v_rest), __kontur_v_pos, "kontur.c:66112:58") == ((u8)58LL));
+				_lazy28 = (k_str_at(k_String_view(__kontur_v_rest), __kontur_v_pos, "kontur.c:66118:58") == ((u8)58LL));
 			}
 			if (_lazy28) {
 				bool _lazy29 = (__kontur_v_number < ((k_int)1LL));
@@ -649983,7 +650021,7 @@ static bool k__sn_diagnostic(k__SnSite *__kontur_v_site, k_str __kontur_v_line) 
 				k_text_str(&_tx35, K_STR("] "));
 				k_str _eval36 = k_String_view(__kontur_v_rest);
 				k_int _eval37 = ((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)1LL))));
-				k_String _evaluated38 = (k_String_drop(&_t1), _t1 = k__sh_trim(k_str_slice(_eval36, _eval37, 0, true, "kontur.c:66116:97")), _t1);
+				k_String _evaluated38 = (k_String_drop(&_t1), _t1 = k__sh_trim(k_str_slice(_eval36, _eval37, 0, true, "kontur.c:66122:97")), _t1);
 				k_text_str(&_tx35, k_String_view(_evaluated38));
 				k_str _evaluated39 = (k_text_temp(&_tx35));
 				k_str _eval40 = _evaluated39;
@@ -651272,7 +651310,7 @@ K_EXPORT k_int kc_shader_cli(k_int __kontur_v_vector) {
 		if (!_condition9) break;
 		k_TempMark _tm10 = k_temp_mark();
 		{
-			k_str __kontur_v_arg = k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:66375:25")));
+			k_str __kontur_v_arg = k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:66381:25")));
 			if (k_str_eq(__kontur_v_arg, K_STR("--check"))) {
 				bool _assigned11 = true;
 				__kontur_v_check = _assigned11;
@@ -651290,12 +651328,12 @@ K_EXPORT k_int kc_shader_cli(k_int __kontur_v_vector) {
 					k_int _rhs15 = ((k_int)(((k_int)1LL)));
 					__kontur_v_i = ((k_int)((u64)(_old14) + (u64)(_rhs15)));
 					if (k_str_eq(__kontur_v_arg, K_STR("--validator"))) {
-						k_int _evaluated16 = k__sh_store(k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:66381:49"))));
+						k_int _evaluated16 = k__sh_store(k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:66387:49"))));
 						k_int _assigned17 = ((k_int)(_evaluated16));
 						k__sh_validator = _assigned17;
 					} else {
 						k_int _eval18 = ((k_int)(((k_int)0LL)));
-						k_int _evaluated19 = k__sh_store(k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:66383:63"))));
+						k_int _evaluated19 = k__sh_store(k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:66389:63"))));
 						k_int _eval20 = ((k_int)(_evaluated19));
 						k_int _eval21 = ((k_int)(((k_int)0LL)));
 						k_int _evaluated22 = ((void)_eval18, (void)_eval20, (void)_eval21, k__sh_filesystem(_eval18, _eval20, _eval21));
@@ -651425,7 +651463,7 @@ static k_int k__sv_cached(k_int __kontur_v_job, k_int __kontur_v_path, k_int __k
 	}
 	k_String _evaluated17 = k__tr_text(((k_int)(__kontur_v_bytes)));
 	k_String __kontur_v_meta = _evaluated17;
-	if ((k_str_at(k_String_view(__kontur_v_meta), ((k_int)64LL), "kontur.c:66432:16") != ((u8)10LL))) {
+	if ((k_str_at(k_String_view(__kontur_v_meta), ((k_int)64LL), "kontur.c:66438:16") != ((u8)10LL))) {
 		k_int _r18 = ((k_int)(((k_int)0LL)));
 		k_String_drop(&__kontur_v_meta);
 		{
@@ -651448,7 +651486,7 @@ static k_int k__sv_cached(k_int __kontur_v_job, k_int __kontur_v_path, k_int __k
 	}
 	k_str _eval22 = k_String_view(__kontur_v_meta);
 	k_int _eval23 = ((k_int)65LL);
-	k_int _evaluated24 = k__sh_store(k_str_slice(_eval22, _eval23, 0, true, "kontur.c:66439:36"));
+	k_int _evaluated24 = k__sh_store(k_str_slice(_eval22, _eval23, 0, true, "kontur.c:66445:36"));
 	k_int __kontur_v_reflection = ((k_int)(_evaluated24));
 	k_int _evaluated25 = k__sh_read(((k_int)(__kontur_v_input)), ((k_int)(((k_int)6LL))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)0LL))));
 	k_int __kontur_v_data = ((k_int)(_evaluated25));
@@ -651462,7 +651500,7 @@ static k_int k__sv_cached(k_int __kontur_v_job, k_int __kontur_v_path, k_int __k
 	k_String _t2 = {0};
 	k_str _eval32 = k_String_view(__kontur_v_meta);
 	k_int _eval33 = ((k_int)64LL);
-	k_str _eval34 = k_str_slice(_eval32, 0, _eval33, false, "kontur.c:66442:16");
+	k_str _eval34 = k_str_slice(_eval32, 0, _eval33, false, "kontur.c:66448:16");
 	k_String _evaluated35 = (k_String_drop(&_t2), _t2 = k__tr_text(((k_int)(__kontur_v_actual))), _t2);
 	k_String _eval36 = _evaluated35;
 	bool _evaluated37 = ((void)_eval34, (void)_eval36, (!k_str_eq(_eval34, k_String_view(_eval36))));
@@ -653580,7 +653618,7 @@ static k_String k__cp_json_condition(k_int __kontur_v_type_id, k_str __kontur_v_
 			return _r17;
 		}
 	}
-	k_panic("kontur.c:66770:5", "конец процедуры без return");
+	k_panic("kontur.c:66776:5", "конец процедуры без return");
 }
 
 static bool k__cp_json_plain(k_str __kontur_v_key) {
@@ -654755,7 +654793,7 @@ static k_int k__cp_binary_width(k_int __kontur_v_element, bool __kontur_v_compac
 		_lazy5 = _lazy6;
 	}
 	if (_lazy5) {
-		k_int _r8 = ((k_int)(((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67019:21"))));
+		k_int _r8 = ((k_int)(((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67025:21"))));
 		return _r8;
 	}
 	k_int _r9 = ((k_int)(((k_int)0LL)));
@@ -654801,7 +654839,7 @@ static k__CpBinaryBlock k__cp_binary_shape(k_int __kontur_v_t, bool __kontur_v_c
 		}
 		bool _lazy18 = _lazy17;
 		if (!_lazy18) {
-			_lazy18 = (((k_int)__kontur_v_count) > ((k_int)k_sdiv((i64)(((k_int)2147483646LL)), (i64)((__kontur_v_part).__kontur_v_width), "kontur.c:67045:63")));
+			_lazy18 = (((k_int)__kontur_v_count) > ((k_int)k_sdiv((i64)(((k_int)2147483646LL)), (i64)((__kontur_v_part).__kontur_v_width), "kontur.c:67051:63")));
 		}
 		if (_lazy18) {
 			k__CpBinaryBlock _r19 = ((k__CpBinaryBlock){0});
@@ -654958,7 +654996,7 @@ static void k__cp_binary_write_sequence(k_int __kontur_v_output, k_int __kontur_
 		i64 _evaluated30 = ((i64)_evaluated29);
 		i64 _eval31 = _evaluated30;
 		i64 _eval32 = ((i64)8LL);
-		i64 _evaluated33 = ((void)_eval31, (void)_eval32, ((i64)k_sdiv((i64)(_eval31), (i64)(_eval32), "kontur.c:67093:49")));
+		i64 _evaluated33 = ((void)_eval31, (void)_eval32, ((i64)k_sdiv((i64)(_eval31), (i64)(_eval32), "kontur.c:67099:49")));
 		i64 __kontur_v_element_size = _evaluated33;
 		k_String _t2 = {0};
 		k_int _eval34 = ((k_int)(__kontur_v_output));
@@ -655247,7 +655285,7 @@ static void k__cp_binary_read_sequence(k_int __kontur_v_output, k_int __kontur_v
 		i64 _evaluated56 = ((i64)_evaluated55);
 		i64 _eval57 = _evaluated56;
 		i64 _eval58 = ((i64)8LL);
-		i64 _evaluated59 = ((void)_eval57, (void)_eval58, ((i64)k_sdiv((i64)(_eval57), (i64)(_eval58), "kontur.c:67155:49")));
+		i64 _evaluated59 = ((void)_eval57, (void)_eval58, ((i64)k_sdiv((i64)(_eval57), (i64)(_eval58), "kontur.c:67161:49")));
 		i64 __kontur_v_element_size = _evaluated59;
 		k__cp_put(((k_int)(__kontur_v_output)), k_c_k__CpLittleEndian);
 		(void)(((void)0));
@@ -655415,7 +655453,7 @@ static void k__cp_binary_encode(k_int __kontur_v_output, k_int __kontur_v_type_i
 				k_text_str(&_tx22, K_STR("\t"));
 				k_text_str(&_tx22, k_String_view(__kontur_v_fixed));
 				k_text_str(&_tx22, K_STR("(out, (u64)*x, "));
-				k_text_int(&_tx22, (i64)((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67202:58")));
+				k_text_int(&_tx22, (i64)((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67208:58")));
 				k_str _evaluated23 = (k_text_str(&_tx22, K_STR(");\n")), k_text_temp(&_tx22));
 				k_str _eval24 = _evaluated23;
 				((void)_eval21, (void)_eval24, k__cp_put(_eval21, _eval24));
@@ -655444,7 +655482,7 @@ static void k__cp_binary_encode(k_int __kontur_v_output, k_int __kontur_v_type_i
 				k_String _evaluated32 = (k_String_drop(&_t2), _t2 = k__cp_binary_proc(K_STR("write_float")), _t2);
 				k_text_str(&_tx31, k_String_view(_evaluated32));
 				k_text_str(&_tx31, K_STR("(out, bits, "));
-				k_text_int(&_tx31, (i64)((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67207:79")));
+				k_text_int(&_tx31, (i64)((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67213:79")));
 				k_str _evaluated33 = (k_text_str(&_tx31, K_STR(", (f64)*x);\n")), k_text_temp(&_tx31));
 				k_str _eval34 = _evaluated33;
 				((void)_eval30, (void)_eval34, k__cp_put(_eval30, _eval34));
@@ -655457,7 +655495,7 @@ static void k__cp_binary_encode(k_int __kontur_v_output, k_int __kontur_v_type_i
 				k_text_str(&_tx36, K_STR("\t"));
 				k_text_str(&_tx36, k_String_view(__kontur_v_fixed));
 				k_text_str(&_tx36, K_STR("(out, bits, "));
-				k_text_int(&_tx36, (i64)((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67209:55")));
+				k_text_int(&_tx36, (i64)((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67215:55")));
 				k_str _evaluated37 = (k_text_str(&_tx36, K_STR(");\n")), k_text_temp(&_tx36));
 				k_str _eval38 = _evaluated37;
 				((void)_eval35, (void)_eval38, k__cp_put(_eval35, _eval38));
@@ -655744,7 +655782,7 @@ static void k__cp_binary_decode(k_int __kontur_v_output, k_int __kontur_v_type_i
 				if ((__kontur_v_kind == kV13_k__TcTypeKind_Bool)) {
 					_choice28 = ((i64)1LL);
 				} else {
-					_choice28 = ((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67265:56"));
+					_choice28 = ((i64)k_sdiv((i64)(__kontur_v_bits), (i64)(((i64)8LL)), "kontur.c:67271:56"));
 				}
 				i64 __kontur_v_size = _choice28;
 				k_int _eval29 = ((k_int)(__kontur_v_output));
@@ -656528,7 +656566,7 @@ static void k__cg_begin(k_int __kontur_v_output, k_int __kontur_v_procedure, boo
 	if (_lazy1) {
 		_lazy1 = (__kontur_v_output != ((k_int)0LL));
 	}
-	((_lazy1) ? (void)0 : k_panic("kontur.c:67462:11", "assert не выполнился"));
+	((_lazy1) ? (void)0 : k_panic("kontur.c:67468:11", "assert не выполнился"));
 	(void)(((void)0));
 	k__CgContext _assigned2 = ((k__CgContext){.__kontur_v_output = ((k_int)(__kontur_v_output)), .__kontur_v_procedure = ((k_int)(__kontur_v_procedure)), .__kontur_v_indent = ((k_int)(((k_int)1LL))), .__kontur_v_frame = __kontur_v_frame, .__kontur_v_scalar_result = __kontur_v_scalar});
 	k__cg = _assigned2;
@@ -656553,7 +656591,7 @@ static void k__cg_end(void) {
 	if (_lazy2) {
 		_lazy2 = ((k__cg_loops).len == ((k_int)0LL));
 	}
-	((_lazy2) ? (void)0 : k_panic("kontur.c:67471:11", "assert не выполнился"));
+	((_lazy2) ? (void)0 : k_panic("kontur.c:67477:11", "assert не выполнился"));
 	(void)(((void)0));
 	bool _lazy3 = ((k__cg).__kontur_v_indent == ((k_int)1LL));
 	if (_lazy3) {
@@ -656563,14 +656601,14 @@ static void k__cg_end(void) {
 	if (_lazy4) {
 		_lazy4 = (k__cg_pre_base == ((k_int)0LL));
 	}
-	((_lazy4) ? (void)0 : k_panic("kontur.c:67472:11", "assert не выполнился"));
+	((_lazy4) ? (void)0 : k_panic("kontur.c:67478:11", "assert не выполнился"));
 	(void)(((void)0));
 	if ((k__cg).__kontur_v_frame) {
 		k_int _start5 = ((k_int)0LL);
 		k_int _limit6 = (k__cg_frame_slots).len;
 		for (k_int __kontur_v_i = _start5, _end7 = _limit6; __kontur_v_i < _end7; __kontur_v_i++) {
 			{
-				k__CgSlot __kontur_v_slot = (*List_k__CgSlot_at(&k__cg_frame_slots, ((k_int)((u64)(((k_int)((u64)((k__cg_frame_slots).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_i))), "kontur.c:67477:35"));
+				k__CgSlot __kontur_v_slot = (*List_k__CgSlot_at(&k__cg_frame_slots, ((k_int)((u64)(((k_int)((u64)((k__cg_frame_slots).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_i))), "kontur.c:67483:35"));
 				kc_tc_expr_set(((k_int)((__kontur_v_slot).__kontur_v_expression)), ((k_int)(((k_int)50LL))), ((k_int)((__kontur_v_slot).__kontur_v_previous)));
 				(void)(((void)0));
 			}
@@ -656596,7 +656634,7 @@ static k_int k__cg_scope_count(void) {
 static k_int k__cg_current_loop(void) {
 	k_int _choice1 = {0};
 	if (((k__cg_loops).len != ((k_int)0LL))) {
-		_choice1 = ((k_int)((*List_int_at(&k__cg_loops, ((k_int)((u64)((k__cg_loops).len) - (u64)(((k_int)1LL)))), "kontur.c:67490:60"))));
+		_choice1 = ((k_int)((*List_int_at(&k__cg_loops, ((k_int)((u64)((k__cg_loops).len) - (u64)(((k_int)1LL)))), "kontur.c:67496:60"))));
 	} else {
 		_choice1 = ((k_int)(((k_int)0LL)));
 	}
@@ -656694,7 +656732,7 @@ static void k__cg_flush(void) {
 	k_int _limit2 = (k__cg_pending).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			k__cg_line(k_String_view((*List_String_at(&k__cg_pending, __kontur_v_i, "kontur.c:67533:27"))));
+			k__cg_line(k_String_view((*List_String_at(&k__cg_pending, __kontur_v_i, "kontur.c:67539:27"))));
 			(void)(((void)0));
 		}
 	}
@@ -656729,7 +656767,7 @@ static void k__cg_log(k_int __kontur_v_expr, k_str __kontur_v_why) {
 	k_int _limit4 = k__cg_depth;
 	for (k_int __kontur_v_i = _start3, _end5 = _limit4; __kontur_v_i < _end5; __kontur_v_i++) {
 		{
-			if (((*List_k__CgScope_at(&k__cg_scopes, __kontur_v_i, "kontur.c:67550:21"))).__kontur_v_loop) {
+			if (((*List_k__CgScope_at(&k__cg_scopes, __kontur_v_i, "kontur.c:67556:21"))).__kontur_v_loop) {
 				bool _assigned6 = true;
 				__kontur_v_loop = _assigned6;
 				break;
@@ -656821,7 +656859,7 @@ static k_int k__cg_symbol(k_int __kontur_v_e) {
 static k__LexKind k__cg_op(k_int __kontur_v_e) {
 	k_int _evaluated1 = kc_tc_expr(((k_int)(__kontur_v_e)), ((k_int)(((k_int)1LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__LexKind _evaluated3 = ((k__LexKind)k_check_enum((int64_t)(_evaluated2), 95, "LexKind", false, "kontur.c:67589:39"));
+	k__LexKind _evaluated3 = ((k__LexKind)k_check_enum((int64_t)(_evaluated2), 95, "LexKind", false, "kontur.c:67595:39"));
 	k__LexKind _r4 = _evaluated3;
 	return _r4;
 }
@@ -656850,7 +656888,7 @@ static k_int k__cg_args(k_int __kontur_v_e) {
 static k__TcSymbolKind k__cg_symbol_kind(k_int __kontur_v_symbol) {
 	k_int _evaluated1 = kc_tc_symbol(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)0LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__TcSymbolKind _evaluated3 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated2), 8, "TcSymbolKind", false, "kontur.c:67597:63"));
+	k__TcSymbolKind _evaluated3 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated2), 8, "TcSymbolKind", false, "kontur.c:67603:63"));
 	k__TcSymbolKind _r4 = _evaluated3;
 	return _r4;
 }
@@ -656914,7 +656952,7 @@ static k_String k__cg_web_finite(u64 __kontur_v_bits) {
 	for (k_int __kontur_v_i = _start7, _end9 = _limit8; __kontur_v_i < _end9; __kontur_v_i++) {
 		{
 			k_int __kontur_v_shift = ((k_int)(((k_int)((u64)(((k_int)48LL)) - (u64)(((k_int)((u64)(((k_int)4LL)) * (u64)(__kontur_v_i))))))));
-			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_digits, (((k_int)((u64)((__kontur_v_fraction) >> ((__kontur_v_shift) & 63)))) & ((k_int)15LL)), "kontur.c:67621:24"));
+			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_digits, (((k_int)((u64)((__kontur_v_fraction) >> ((__kontur_v_shift) & 63)))) & ((k_int)15LL)), "kontur.c:67627:24"));
 			(void)(((void)0));
 			if (((__kontur_v_fraction & ((u64)((u64)(((u64)((u64)(((u64)1ULL)) << ((__kontur_v_shift) & 63)))) - (u64)(((u64)1ULL))))) == ((u64)0ULL))) {
 				break;
@@ -657339,7 +657377,7 @@ static k_String k__cg_string_reason(k_int __kontur_v_e) {
 			return _r86;
 		}
 	}
-	k_panic("kontur.c:67661:5", "конец процедуры без return");
+	k_panic("kontur.c:67667:5", "конец процедуры без return");
 }
 
 static k_String k__cg_copy_reason(k_int __kontur_v_e) {
@@ -657412,7 +657450,7 @@ static k_String k__cg_copy_reason(k_int __kontur_v_e) {
 		if (_evaluated38) {
 			k_int _evaluated39 = kc_da_read(((k_int)(((k_int)2LL))), ((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)2LL))));
 			i64 _evaluated40 = ((i64)_evaluated39);
-			k__ParameterMode _evaluated41 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated40), 3, "ParameterMode", false, "kontur.c:67708:29"));
+			k__ParameterMode _evaluated41 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated40), 3, "ParameterMode", false, "kontur.c:67714:29"));
 			k__ParameterMode _eval42 = _evaluated41;
 			k__ParameterMode _eval43 = kV16_k__ParameterMode_Read;
 			bool _evaluated44 = ((void)_eval42, (void)_eval43, (_eval42 == _eval43));
@@ -658587,7 +658625,7 @@ static k_String k__cg_operator(k__LexKind __kontur_v_op) {
 			return _r20;
 		}
 	}
-	k_panic("kontur.c:67901:5", "конец процедуры без return");
+	k_panic("kontur.c:67907:5", "конец процедуры без return");
 }
 
 static k_String k__cg_operation(k__LexKind __kontur_v_op) {
@@ -658637,7 +658675,7 @@ static k_String k__cg_operation(k__LexKind __kontur_v_op) {
 			return _r15;
 		}
 	}
-	k_panic("kontur.c:67944:5", "конец процедуры без return");
+	k_panic("kontur.c:67950:5", "конец процедуры без return");
 }
 
 static bool k__cg_signed(k_int __kontur_v_type_id) {
@@ -659112,7 +659150,7 @@ static k_String k__cg_int_operation(k__LexKind __kontur_v_op, k_int __kontur_v_t
 		}
 	}
 	k_String_drop(&__kontur_v_name);
-	k_panic("kontur.c:67996:5", "конец процедуры без return");
+	k_panic("kontur.c:68002:5", "конец процедуры без return");
 }
 
 static k_String k__cg_float(k_int __kontur_v_e, k_int __kontur_v_type_id) {
@@ -659212,7 +659250,7 @@ static k_String k__cg_float(k_int __kontur_v_e, k_int __kontur_v_type_id) {
 	k_int _limit28 = (__kontur_v_spelling).len;
 	for (k_int __kontur_v_i = _start27, _end29 = _limit28; __kontur_v_i < _end29; __kontur_v_i++) {
 		{
-			u8 __kontur_v_byte = k_str_at(k_String_view(__kontur_v_spelling), __kontur_v_i, "kontur.c:68063:25");
+			u8 __kontur_v_byte = k_str_at(k_String_view(__kontur_v_spelling), __kontur_v_i, "kontur.c:68069:25");
 			bool _lazy30 = (__kontur_v_byte == ((u8)46LL));
 			if (!_lazy30) {
 				_lazy30 = (__kontur_v_byte == ((u8)101LL));
@@ -659475,14 +659513,14 @@ static k_String k__cg_unary(k_int __kontur_v_e) {
 			return _r82;
 		}
 	}
-	k_panic("kontur.c:68081:5", "конец процедуры без return");
+	k_panic("kontur.c:68087:5", "конец процедуры без return");
 }
 
 static void k__cg_indent(k_int __kontur_v_delta) {
 	k_int _old1 = (k__cg).__kontur_v_indent;
 	k_int _rhs2 = ((k_int)(__kontur_v_delta));
 	(k__cg).__kontur_v_indent = ((k_int)((u64)(_old1) + (u64)(_rhs2)));
-	((((k__cg).__kontur_v_indent >= ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:68129:11", "assert не выполнился"));
+	((((k__cg).__kontur_v_indent >= ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:68135:11", "assert не выполнился"));
 	(void)(((void)0));
 }
 
@@ -659491,7 +659529,7 @@ static k_int k__cg_at(k_int __kontur_v_index) {
 	if (_lazy1) {
 		_lazy1 = (__kontur_v_index < ((k_int)((u64)(k__cg_depth) - (u64)(k__cg_scope_base))));
 	}
-	((_lazy1) ? (void)0 : k_panic("kontur.c:68154:11", "assert не выполнился"));
+	((_lazy1) ? (void)0 : k_panic("kontur.c:68160:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _r2 = ((k_int)(((k_int)((u64)(((k_int)((u64)(k__cg_scope_base) + (u64)(__kontur_v_index)))) + (u64)(((k_int)1LL))))));
 	return _r2;
@@ -659504,7 +659542,7 @@ static k_int k__cg_scope(bool __kontur_v_loop) {
 	} else {
 		k_int _index1 = k__cg_depth;
 		bool _assigned2 = __kontur_v_loop;
-		((*List_k__CgScope_at(&k__cg_scopes, _index1, "kontur.c:68162:18"))).__kontur_v_loop = _assigned2;
+		((*List_k__CgScope_at(&k__cg_scopes, _index1, "kontur.c:68168:18"))).__kontur_v_loop = _assigned2;
 	}
 	k_int _old3 = k__cg_depth;
 	k_int _rhs4 = ((k_int)(((k_int)1LL)));
@@ -659514,12 +659552,12 @@ static k_int k__cg_scope(bool __kontur_v_loop) {
 }
 
 static void k__cg_pop(void) {
-	(((k__cg_depth > k__cg_scope_base)) ? (void)0 : k_panic("kontur.c:68169:11", "assert не выполнился"));
+	(((k__cg_depth > k__cg_scope_base)) ? (void)0 : k_panic("kontur.c:68175:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _old1 = k__cg_depth;
 	k_int _rhs2 = ((k_int)(((k_int)1LL)));
 	k__cg_depth = ((k_int)((u64)(_old1) - (u64)(_rhs2)));
-	List_k__CgAction_clear(&((*List_k__CgScope_at(&k__cg_scopes, k__cg_depth, "kontur.c:68171:14"))).__kontur_v_items);
+	List_k__CgAction_clear(&((*List_k__CgScope_at(&k__cg_scopes, k__cg_depth, "kontur.c:68177:14"))).__kontur_v_items);
 	(void)(((void)0));
 }
 
@@ -659528,9 +659566,9 @@ static void k__cg_own(k_int __kontur_v_scope, k_int __kontur_v_symbol) {
 	if (_lazy1) {
 		_lazy1 = (__kontur_v_scope <= k__cg_depth);
 	}
-	((_lazy1) ? (void)0 : k_panic("kontur.c:68175:11", "assert не выполнился"));
+	((_lazy1) ? (void)0 : k_panic("kontur.c:68181:11", "assert не выполнился"));
 	(void)(((void)0));
-	List_k__CgAction * _eval2 = &((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:68176:14"))).__kontur_v_items;
+	List_k__CgAction * _eval2 = &((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:68182:14"))).__kontur_v_items;
 	k_int _evaluated3 = k__cg_symbol_type(((k_int)(__kontur_v_symbol)));
 	k_int _eval4 = ((k_int)(_evaluated3));
 	k_String _evaluated5 = k__cg_name(((k_int)(__kontur_v_symbol)));
@@ -659546,9 +659584,9 @@ static void k__cg_own_value(k_str __kontur_v_name, k_int __kontur_v_type_id) {
 	if (_lazy1) {
 		_lazy1 = (__kontur_v_type_id != ((k_int)0LL));
 	}
-	((_lazy1) ? (void)0 : k_panic("kontur.c:68180:11", "assert не выполнился"));
+	((_lazy1) ? (void)0 : k_panic("kontur.c:68186:11", "assert не выполнился"));
 	(void)(((void)0));
-	List_k__CgAction * _eval2 = &((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(k__cg_depth) - (u64)(((k_int)1LL)))), "kontur.c:68181:14"))).__kontur_v_items;
+	List_k__CgAction * _eval2 = &((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(k__cg_depth) - (u64)(((k_int)1LL)))), "kontur.c:68187:14"))).__kontur_v_items;
 	k_int _eval3 = ((k_int)(__kontur_v_type_id));
 	k_String _evaluated4 = k_String_from(__kontur_v_name);
 	k_String _eval5 = _evaluated4;
@@ -659559,9 +659597,9 @@ static void k__cg_own_value(k_str __kontur_v_name, k_int __kontur_v_type_id) {
 }
 
 static void k__cg_cleanup(k_str __kontur_v_text) {
-	(((k__cg_depth > k__cg_scope_base)) ? (void)0 : k_panic("kontur.c:68185:11", "assert не выполнился"));
+	(((k__cg_depth > k__cg_scope_base)) ? (void)0 : k_panic("kontur.c:68191:11", "assert не выполнился"));
 	(void)(((void)0));
-	List_k__CgAction * _eval1 = &((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(k__cg_depth) - (u64)(((k_int)1LL)))), "kontur.c:68186:14"))).__kontur_v_items;
+	List_k__CgAction * _eval1 = &((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(k__cg_depth) - (u64)(((k_int)1LL)))), "kontur.c:68192:14"))).__kontur_v_items;
 	k_String _evaluated2 = k_String_from(__kontur_v_text);
 	k_String _eval3 = _evaluated2;
 	k__CgAction _evaluated4 = ((void)_eval3, ((k__CgAction){.__kontur_v_text = _eval3}));
@@ -659575,9 +659613,9 @@ static void k__cg_defer(k_int __kontur_v_statement, bool __kontur_v_on_error) {
 	if (_lazy1) {
 		_lazy1 = (__kontur_v_statement != ((k_int)0LL));
 	}
-	((_lazy1) ? (void)0 : k_panic("kontur.c:68190:11", "assert не выполнился"));
+	((_lazy1) ? (void)0 : k_panic("kontur.c:68196:11", "assert не выполнился"));
 	(void)(((void)0));
-	List_k__CgAction_push(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(k__cg_depth) - (u64)(((k_int)1LL)))), "kontur.c:68191:14"))).__kontur_v_items, ((k__CgAction){.__kontur_v_statement = ((k_int)(__kontur_v_statement)), .__kontur_v_on_error = __kontur_v_on_error}));
+	List_k__CgAction_push(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(k__cg_depth) - (u64)(((k_int)1LL)))), "kontur.c:68197:14"))).__kontur_v_items, ((k__CgAction){.__kontur_v_statement = ((k_int)(__kontur_v_statement)), .__kontur_v_on_error = __kontur_v_on_error}));
 	(void)(((void)0));
 }
 
@@ -659586,7 +659624,7 @@ static void k__cg_loop_stack(k_int __kontur_v_statement) {
 		List_int_push(&k__cg_loops, ((k_int)(__kontur_v_statement)));
 		(void)(((void)0));
 	} else {
-		((((k__cg_loops).len != ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:68198:15", "assert не выполнился"));
+		((((k__cg_loops).len != ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:68204:15", "assert не выполнился"));
 		(void)(((void)0));
 		Opt_int _evaluated1 = List_int_pop(&k__cg_loops);
 		(void)(_evaluated1);
@@ -659753,7 +659791,7 @@ static k_String k__cg_condition(k_str __kontur_v_value) {
 	bool _evaluated4 = _lazy3;
 	bool _lazy5 = _evaluated4;
 	if (!_lazy5) {
-		_lazy5 = (k_str_at(__kontur_v_value, ((k_int)0LL), "kontur.c:68250:59") != ((u8)40LL));
+		_lazy5 = (k_str_at(__kontur_v_value, ((k_int)0LL), "kontur.c:68256:59") != ((u8)40LL));
 	}
 	bool _evaluated6 = _lazy5;
 	if (_evaluated6) {
@@ -659768,7 +659806,7 @@ static k_String k__cg_condition(k_str __kontur_v_value) {
 		bool _condition9 = (__kontur_v_i < (__kontur_v_value).len);
 		if (!_condition9) break;
 		{
-			k_int __kontur_v_c = ((k_int)(((k_int)k_str_at(__kontur_v_value, __kontur_v_i, "kontur.c:68257:23"))));
+			k_int __kontur_v_c = ((k_int)(((k_int)k_str_at(__kontur_v_value, __kontur_v_i, "kontur.c:68263:23"))));
 			if ((__kontur_v_quote != ((k_int)0LL))) {
 				if ((__kontur_v_c == ((k_int)92LL))) {
 					k_int _old10 = __kontur_v_i;
@@ -659803,7 +659841,7 @@ static k_String k__cg_condition(k_str __kontur_v_value) {
 									k_str _eval19 = __kontur_v_value;
 									k_int _eval20 = ((k_int)1LL);
 									k_int _eval21 = __kontur_v_i;
-									k_String _evaluated22 = k_String_from(k_str_slice(_eval19, _eval20, _eval21, false, "kontur.c:68272:33"));
+									k_String _evaluated22 = k_String_from(k_str_slice(_eval19, _eval20, _eval21, false, "kontur.c:68278:33"));
 									k_String _r23 = _evaluated22;
 									return _r23;
 								}
@@ -660036,7 +660074,7 @@ static bool k__cg_simple_condition(k_int __kontur_v_e) {
 			return _r65;
 		}
 	}
-	k_panic("kontur.c:68300:5", "конец процедуры без return");
+	k_panic("kontur.c:68306:5", "конец процедуры без return");
 }
 
 static bool k__cg_hoists(k_int __kontur_v_e) {
@@ -660109,7 +660147,7 @@ static k_String k__cg_save(k_str __kontur_v_type_name, k_str __kontur_v_value) {
 	bool _evaluated4 = _lazy3;
 	bool _lazy5 = _evaluated4;
 	if (_lazy5) {
-		_lazy5 = (k_str_at(__kontur_v_type_name, ((k_int)((u64)((__kontur_v_type_name).len) - (u64)(((k_int)1LL)))), "kontur.c:68354:72") == ((u8)42LL));
+		_lazy5 = (k_str_at(__kontur_v_type_name, ((k_int)((u64)((__kontur_v_type_name).len) - (u64)(((k_int)1LL)))), "kontur.c:68360:72") == ((u8)42LL));
 	}
 	bool _evaluated6 = _lazy5;
 	k_str _choice7 = {0};
@@ -661649,7 +661687,7 @@ static k_String k__cg_ident(k_int __kontur_v_e) {
 			return _r51;
 		}
 	}
-	k_panic("kontur.c:68621:5", "конец процедуры без return");
+	k_panic("kontur.c:68627:5", "конец процедуры без return");
 }
 
 static k_String k__cg_simd(k_int __kontur_v_e, k_int __kontur_v_source_type) {
@@ -661941,7 +661979,7 @@ static k_String k__cg_raw(k_int __kontur_v_e) {
 			return _r84;
 		}
 	}
-	k_panic("kontur.c:68679:5", "конец процедуры без return");
+	k_panic("kontur.c:68685:5", "конец процедуры без return");
 }
 
 static k_int k__cg_field_type(k_int __kontur_v_t, k_int __kontur_v_i) {
@@ -663055,7 +663093,7 @@ static k_String k__cg_place(k_int __kontur_v_e) {
 			return _r36;
 		}
 	}
-	k_panic("kontur.c:68931:5", "конец процедуры без return");
+	k_panic("kontur.c:68937:5", "конец процедуры без return");
 }
 
 static k_String k__cg_list_address(k_int __kontur_v_e) {
@@ -663154,7 +663192,7 @@ static k_String k__cg_address(k_int __kontur_v_e) {
 			return _r10;
 		}
 	}
-	k_panic("kontur.c:68970:5", "конец процедуры без return");
+	k_panic("kontur.c:68976:5", "конец процедуры без return");
 }
 
 static k_String k__cg_address_temp(k_int __kontur_v_e) {
@@ -663340,7 +663378,7 @@ static k_String k__cg_field(k_int __kontur_v_e) {
 		for (k_int __kontur_v_i = _start30, _end32 = _limit31; __kontur_v_i < _end32; __kontur_v_i++) {
 			k_TempMark _tm33 = k_temp_mark();
 			{
-				u8 __kontur_v_c = k_str_at(k_String_view(__kontur_v_name), __kontur_v_i, "kontur.c:69023:22");
+				u8 __kontur_v_c = k_str_at(k_String_view(__kontur_v_name), __kontur_v_i, "kontur.c:69029:22");
 				bool _lazy34 = (__kontur_v_c == ((u8)120LL));
 				if (!_lazy34) {
 					_lazy34 = (__kontur_v_c == ((u8)114LL));
@@ -664154,13 +664192,13 @@ static k_String k__cg_c_array_value(k_int __kontur_v_arg, k_int __kontur_v_t, k_
 		k_str _eval6 = __kontur_v_value;
 		k_int _eval7 = ((k_int)0LL);
 		k_int _eval8 = (__kontur_v_head).len;
-		_lazy5 = k_str_eq(k_str_slice(_eval6, _eval7, _eval8, false, "kontur.c:69167:36"), k_String_view(__kontur_v_head));
+		_lazy5 = k_str_eq(k_str_slice(_eval6, _eval7, _eval8, false, "kontur.c:69173:36"), k_String_view(__kontur_v_head));
 	}
 	bool _lazy9 = _lazy5;
 	if (_lazy9) {
 		k_str _eval10 = __kontur_v_value;
 		k_int _eval11 = ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)3LL))));
-		_lazy9 = k_str_eq(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:69167:66"), K_STR("}})"));
+		_lazy9 = k_str_eq(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:69173:66"), K_STR("}})"));
 	}
 	if (_lazy9) {
 		k_int _assigned12 = ((k_int)(((k_int)((u64)((__kontur_v_head).len) - (u64)(((k_int)2LL))))));
@@ -664174,20 +664212,20 @@ static k_String k__cg_c_array_value(k_int __kontur_v_arg, k_int __kontur_v_t, k_
 		k_str _eval16 = __kontur_v_value;
 		k_int _eval17 = __kontur_v_from;
 		k_int _eval18 = ((k_int)((u64)(__kontur_v_from) + (u64)(((k_int)2LL))));
-		_lazy15 = k_str_eq(k_str_slice(_eval16, _eval17, _eval18, false, "kontur.c:69171:32"), K_STR("{{"));
+		_lazy15 = k_str_eq(k_str_slice(_eval16, _eval17, _eval18, false, "kontur.c:69177:32"), K_STR("{{"));
 	}
 	bool _lazy19 = _lazy15;
 	if (_lazy19) {
 		k_str _eval20 = __kontur_v_value;
 		k_int _eval21 = ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)2LL))));
 		k_int _eval22 = __kontur_v_end;
-		_lazy19 = k_str_eq(k_str_slice(_eval20, _eval21, _eval22, false, "kontur.c:69171:67"), K_STR("}}"));
+		_lazy19 = k_str_eq(k_str_slice(_eval20, _eval21, _eval22, false, "kontur.c:69177:67"), K_STR("}}"));
 	}
 	if (_lazy19) {
 		k_str _eval23 = __kontur_v_value;
 		k_int _eval24 = ((k_int)((u64)(__kontur_v_from) + (u64)(((k_int)1LL))));
 		k_int _eval25 = ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL))));
-		k_String _evaluated26 = k_String_from(k_str_slice(_eval23, _eval24, _eval25, false, "kontur.c:69172:21"));
+		k_String _evaluated26 = k_String_from(k_str_slice(_eval23, _eval24, _eval25, false, "kontur.c:69178:21"));
 		k_String _r27 = _evaluated26;
 		k_String_drop(&__kontur_v_head);
 		return _r27;
@@ -664195,7 +664233,7 @@ static k_String k__cg_c_array_value(k_int __kontur_v_arg, k_int __kontur_v_t, k_
 	k_str _eval28 = __kontur_v_value;
 	k_int _eval29 = __kontur_v_from;
 	k_int _eval30 = __kontur_v_end;
-	if ((!k_str_eq(k_str_slice(_eval28, _eval29, _eval30, false, "kontur.c:69174:13"), K_STR("{0}")))) {
+	if ((!k_str_eq(k_str_slice(_eval28, _eval29, _eval30, false, "kontur.c:69180:13"), K_STR("{0}")))) {
 		k_String _t2 = {0};
 		k_String _t3 = {0};
 		k_int _eval31 = ((k_int)(__kontur_v_arg));
@@ -664229,7 +664267,7 @@ static k_String k__cg_c_array_value(k_int __kontur_v_arg, k_int __kontur_v_t, k_
 	k_str _eval43 = __kontur_v_value;
 	k_int _eval44 = __kontur_v_from;
 	k_int _eval45 = __kontur_v_end;
-	k_String _evaluated46 = k_String_from(k_str_slice(_eval43, _eval44, _eval45, false, "kontur.c:69177:17"));
+	k_String _evaluated46 = k_String_from(k_str_slice(_eval43, _eval44, _eval45, false, "kontur.c:69183:17"));
 	k_String _r47 = _evaluated46;
 	k_String_drop(&__kontur_v_head);
 	return _r47;
@@ -666170,7 +666208,7 @@ static k_String k__cg_invoked_argument(k_int __kontur_v_e, k_int __kontur_v_proc
 	i64 __kontur_v_type_id = _evaluated3;
 	k_int _evaluated4 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(__kontur_v_i)), ((k_int)(((k_int)1LL))));
 	i64 _evaluated5 = ((i64)_evaluated4);
-	k__ParameterMode _evaluated6 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated5), 3, "ParameterMode", false, "kontur.c:69640:26"));
+	k__ParameterMode _evaluated6 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated5), 3, "ParameterMode", false, "kontur.c:69646:26"));
 	k__ParameterMode __kontur_v_mode = _evaluated6;
 	if ((__kontur_v_mode == kV16_k__ParameterMode_Mutate)) {
 		k_int _evaluated7 = k__tc_generic_place(((k_int)(__kontur_v_a)));
@@ -666649,7 +666687,7 @@ static k_String k__cg_proc_call(k_int __kontur_v_e, k_str __kontur_v_error_out) 
 			k_String _assigned76 = _evaluated75;
 			{
 				k_String _n77 = _assigned76;
-				k_String *_p78 = List_String_at(&__kontur_v_arguments, _index74, "kontur.c:69728:18");
+				k_String *_p78 = List_String_at(&__kontur_v_arguments, _index74, "kontur.c:69734:18");
 				k_String_drop(_p78);
 				*_p78 = _n77;
 			}
@@ -669037,7 +669075,7 @@ static k_String k__cg_plain_text(k_str __kontur_v_tx, k_int __kontur_v_a, k_str 
 				k_text_str(&_tx69, K_STR("k_text_"));
 				k_str _eval70 = k_String_view(__kontur_v_name);
 				k_int _eval71 = ((k_int)2LL);
-				k_text_str(&_tx69, k_str_slice(_eval70, _eval71, 0, true, "kontur.c:70207:33"));
+				k_text_str(&_tx69, k_str_slice(_eval70, _eval71, 0, true, "kontur.c:70213:33"));
 				k_text_str(&_tx69, K_STR("(&"));
 				k_text_str(&_tx69, __kontur_v_tx);
 				k_text_str(&_tx69, K_STR(", "));
@@ -669091,7 +669129,7 @@ static k_String k__cg_plain_text(k_str __kontur_v_tx, k_int __kontur_v_a, k_str 
 			return _r92;
 		}
 	}
-	k_panic("kontur.c:70171:5", "конец процедуры без return");
+	k_panic("kontur.c:70177:5", "конец процедуры без return");
 }
 
 static k_String k__cg_put_text(k_str __kontur_v_tx, k_int __kontur_v_a, k_str __kontur_v_spec) {
@@ -669601,8 +669639,8 @@ static k_String k__cg_format(k_int __kontur_v_e, bool __kontur_v_owned) {
 		if (!_condition105) break;
 		k_TempMark _tm106 = k_temp_mark();
 		{
-			u8 __kontur_v_c = k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:70314:18");
-			u8 __kontur_v_next = k_str_at(k_String_view(__kontur_v_text), ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:70315:21");
+			u8 __kontur_v_c = k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:70320:18");
+			u8 __kontur_v_next = k_str_at(k_String_view(__kontur_v_text), ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:70321:21");
 			bool _lazy107 = (__kontur_v_c == ((u8)123LL));
 			if (!_lazy107) {
 				_lazy107 = (__kontur_v_c == ((u8)125LL));
@@ -669615,7 +669653,7 @@ static k_String k__cg_format(k_int __kontur_v_e, bool __kontur_v_owned) {
 				k_str _eval109 = k_String_view(__kontur_v_text);
 				k_int _eval110 = __kontur_v_start;
 				k_int _eval111 = ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL))));
-				k_String_push(&__kontur_v_literal, k_str_slice(_eval109, _eval110, _eval111, false, "kontur.c:70317:30"));
+				k_String_push(&__kontur_v_literal, k_str_slice(_eval109, _eval110, _eval111, false, "kontur.c:70323:30"));
 				(void)(((void)0));
 			} else {
 				bool _lazy112 = (__kontur_v_c == ((u8)123LL));
@@ -669626,7 +669664,7 @@ static k_String k__cg_format(k_int __kontur_v_e, bool __kontur_v_owned) {
 					k_str _eval113 = k_String_view(__kontur_v_text);
 					k_int _eval114 = __kontur_v_start;
 					k_int _eval115 = __kontur_v_i;
-					k_String_push(&__kontur_v_literal, k_str_slice(_eval113, _eval114, _eval115, false, "kontur.c:70319:30"));
+					k_String_push(&__kontur_v_literal, k_str_slice(_eval113, _eval114, _eval115, false, "kontur.c:70325:30"));
 					(void)(((void)0));
 					k__cg_flush_literal(&__kontur_v_parts, &__kontur_v_literal, k_String_view(__kontur_v_tx));
 					(void)(((void)0));
@@ -669693,7 +669731,7 @@ static k_String k__cg_format(k_int __kontur_v_e, bool __kontur_v_owned) {
 	}
 	k_str _eval141 = k_String_view(__kontur_v_text);
 	k_int _eval142 = __kontur_v_start;
-	k_String_push(&__kontur_v_literal, k_str_slice(_eval141, _eval142, 0, true, "kontur.c:70340:22"));
+	k_String_push(&__kontur_v_literal, k_str_slice(_eval141, _eval142, 0, true, "kontur.c:70346:22"));
 	(void)(((void)0));
 	k_String _t5 = {0};
 	k_String _t6 = {0};
@@ -669814,7 +669852,7 @@ static k_String k__cg_format(k_int __kontur_v_e, bool __kontur_v_owned) {
 			}
 			k_temp_back(_tm183);
 		}
-		k_String _evaluated186 = k_String_clone((*List_String_at(&__kontur_v_parts, ((k_int)((u64)((__kontur_v_parts).len) - (u64)(((k_int)1LL)))), "kontur.c:70363:21")));
+		k_String _evaluated186 = k_String_clone((*List_String_at(&__kontur_v_parts, ((k_int)((u64)((__kontur_v_parts).len) - (u64)(((k_int)1LL)))), "kontur.c:70369:21")));
 		k_String _r187 = _evaluated186;
 		k_String_drop(&__kontur_v_literal);
 		k_String_drop(&__kontur_v_text);
@@ -669876,7 +669914,7 @@ static k_String k__cg_argument_source(k_int __kontur_v_a) {
 		k_str _eval14 = k_String_view(__kontur_v_line);
 		k_int _eval15 = (__kontur_v_span).__kontur_v_first;
 		k_int _eval16 = (__kontur_v_span).__kontur_v_end;
-		k_String _evaluated17 = k__sh_trim(k_str_slice(_eval14, _eval15, _eval16, false, "kontur.c:70381:28"));
+		k_String _evaluated17 = k__sh_trim(k_str_slice(_eval14, _eval15, _eval16, false, "kontur.c:70387:28"));
 		k_String _r18 = _evaluated17;
 		k_String_drop(&__kontur_v_line);
 		return _r18;
@@ -669887,7 +669925,7 @@ static k_String k__cg_argument_source(k_int __kontur_v_a) {
 	k_Text _tx20 = (k_Text){0};
 	k_str _eval21 = k_String_view(__kontur_v_line);
 	k_int _eval22 = (__kontur_v_span).__kontur_v_first;
-	k_String _evaluated23 = (k_String_drop(&_t1), _t1 = k__sh_trim(k_str_slice(_eval21, _eval22, 0, true, "kontur.c:70384:26")), _t1);
+	k_String _evaluated23 = (k_String_drop(&_t1), _t1 = k__sh_trim(k_str_slice(_eval21, _eval22, 0, true, "kontur.c:70390:26")), _t1);
 	k_text_str(&_tx20, k_String_view(_evaluated23));
 	k_String _formatted24 = (k_text_str(&_tx20, K_STR(" …")), k_text_owned(&_tx20));
 	k_String _r25 = k_String_take(&_formatted24);
@@ -670139,7 +670177,7 @@ static k_String k__cg_spawn(k_int __kontur_v_e, bool __kontur_v_task_call) {
 			k_String _assigned49 = _evaluated48;
 			{
 				k_String _n50 = _assigned49;
-				k_String *_p51 = List_String_at(&__kontur_v_arguments, _index47, "kontur.c:70443:18");
+				k_String *_p51 = List_String_at(&__kontur_v_arguments, _index47, "kontur.c:70449:18");
 				k_String_drop(_p51);
 				*_p51 = _n50;
 			}
@@ -671558,7 +671596,7 @@ static k_String k__cg_collections(k_int __kontur_v_e, k_int __kontur_v_recv, k_i
 		}
 	}
 	k_String_drop(&__kontur_v_name);
-	k_panic("kontur.c:70633:5", "конец процедуры без return");
+	k_panic("kontur.c:70639:5", "конец процедуры без return");
 }
 
 static k_String k__cg_call(k_int __kontur_v_e, bool __kontur_v_owned) {
@@ -672750,7 +672788,7 @@ static k_String k__cg_call(k_int __kontur_v_e, bool __kontur_v_owned) {
 			return _r446;
 		}
 	}
-	k_panic("kontur.c:70698:5", "конец процедуры без return");
+	k_panic("kontur.c:70704:5", "конец процедуры без return");
 }
 
 static void k__cg_open(void) {
@@ -674734,59 +674772,72 @@ static void k__cg_multi_assign(k_int __kontur_v_s, List_int *__kontur_v_targets)
 				k_text_free(&_tx37);
 				k_String_drop(&_t1);
 				List_String * _eval41 = &__kontur_v_values;
-				k_String _evaluated42 = k_String_take(&__kontur_v_held);
-				k_String _eval43 = _evaluated42;
-				((void)_eval41, (void)_eval43, List_String_push(_eval41, _eval43));
+				bool _evaluated42 = k__da_discard(((k_int)(__kontur_v_dest)));
+				k_String _choice43 = {0};
+				if (_evaluated42) {
+					k_String _evaluated44 = k_String_take(&__kontur_v_held);
+					_choice43 = _evaluated44;
+				} else {
+					k_str _eval45 = k_String_view(__kontur_v_held);
+					k_int _evaluated46 = k__cg_type(((k_int)(__kontur_v_dest)));
+					k_int _eval47 = ((k_int)(_evaluated46));
+					k_String _evaluated48 = ((void)_eval45, (void)_eval47, k__cg_hoisted(_eval45, _eval47));
+					_choice43 = _evaluated48;
+				}
+				k_String _evaluated49 = k_String_take(&_choice43);
+				k_String _eval50 = _evaluated49;
+				((void)_eval41, (void)_eval50, List_String_push(_eval41, _eval50));
 				(void)(((void)0));
+				k_String_drop(&_choice43);
 				k_String_drop(&__kontur_v_held);
 			}
 			k_String_drop(&__kontur_v_x);
 		}
 		k_temp_back(_tm4);
 	}
-	k_int _start44 = ((k_int)0LL);
-	k_int _limit45 = ((*__kontur_v_targets)).len;
-	for (k_int __kontur_v_i = _start44, _end46 = _limit45; __kontur_v_i < _end46; __kontur_v_i++) {
-		k_TempMark _tm47 = k_temp_mark();
+	k_int _start51 = ((k_int)0LL);
+	k_int _limit52 = ((*__kontur_v_targets)).len;
+	for (k_int __kontur_v_i = _start51, _end53 = _limit52; __kontur_v_i < _end53; __kontur_v_i++) {
+		k_TempMark _tm54 = k_temp_mark();
 		{
 			k_int __kontur_v_dest = ((k_int)((__kontur_v_targets)->data[__kontur_v_i]));
-			bool _evaluated48 = k__da_discard(((k_int)(__kontur_v_dest)));
-			if (_evaluated48) {
-				if ((((*List_String_at(&__kontur_v_values, __kontur_v_i, "kontur.c:71295:22"))).len > ((k_int)0LL))) {
-					k_Text _tx49 = (k_Text){.temporary = true};
-					k_text_str(&_tx49, K_STR("(void)"));
-					k_text_str(&_tx49, k_String_view((*List_String_at(&__kontur_v_values, __kontur_v_i, "kontur.c:71296:39"))));
-					k_str _evaluated50 = (k_text_str(&_tx49, K_STR(";")), k_text_temp(&_tx49));
-					k__cg_line(_evaluated50);
-					(void)(((void)0));
-					k_text_free(&_tx49);
-				}
-			} else {
-				k_int _evaluated51 = k__kc_arena_string_memory(((k_int)(__kontur_v_dest)));
-				k_int _eval52 = ((k_int)(_evaluated51));
-				k_int _eval53 = ((k_int)(((k_int)0LL)));
-				bool _evaluated54 = ((void)_eval52, (void)_eval53, (_eval52 != _eval53));
-				if (_evaluated54) {
-					k_String _evaluated55 = k__cg_place(((k_int)(__kontur_v_dest)));
-					k_String __kontur_v_place = _evaluated55;
-					k__cg_flush();
-					(void)(((void)0));
+			bool _evaluated55 = k__da_discard(((k_int)(__kontur_v_dest)));
+			if (_evaluated55) {
+				if ((((*List_String_at(&__kontur_v_values, __kontur_v_i, "kontur.c:71301:22"))).len > ((k_int)0LL))) {
 					k_Text _tx56 = (k_Text){.temporary = true};
-					k_text_str(&_tx56, k_String_view(__kontur_v_place));
-					k_text_str(&_tx56, K_STR(" = "));
-					k_text_str(&_tx56, k_String_view((*List_String_at(&__kontur_v_values, __kontur_v_i, "kontur.c:71301:39"))));
+					k_text_str(&_tx56, K_STR("(void)"));
+					k_text_str(&_tx56, k_String_view((*List_String_at(&__kontur_v_values, __kontur_v_i, "kontur.c:71302:39"))));
 					k_str _evaluated57 = (k_text_str(&_tx56, K_STR(";")), k_text_temp(&_tx56));
 					k__cg_line(_evaluated57);
 					(void)(((void)0));
 					k_text_free(&_tx56);
+				}
+			} else {
+				k_int _evaluated58 = k__kc_arena_string_memory(((k_int)(__kontur_v_dest)));
+				k_int _eval59 = ((k_int)(_evaluated58));
+				k_int _eval60 = ((k_int)(((k_int)0LL)));
+				bool _evaluated61 = ((void)_eval59, (void)_eval60, (_eval59 != _eval60));
+				if (_evaluated61) {
+					k_String _evaluated62 = k__cg_place(((k_int)(__kontur_v_dest)));
+					k_String __kontur_v_place = _evaluated62;
+					k__cg_flush();
+					(void)(((void)0));
+					k_Text _tx63 = (k_Text){.temporary = true};
+					k_text_str(&_tx63, k_String_view(__kontur_v_place));
+					k_text_str(&_tx63, K_STR(" = "));
+					k_text_str(&_tx63, k_String_view((*List_String_at(&__kontur_v_values, __kontur_v_i, "kontur.c:71307:39"))));
+					k_str _evaluated64 = (k_text_str(&_tx63, K_STR(";")), k_text_temp(&_tx63));
+					k__cg_line(_evaluated64);
+					(void)(((void)0));
+					k_text_free(&_tx63);
 					k_String_drop(&__kontur_v_place);
 				} else {
-					k__cg_store(((k_int)(__kontur_v_dest)), k_String_view((*List_String_at(&__kontur_v_values, __kontur_v_i, "kontur.c:71303:34"))));
+					k__cg_store(((k_int)(__kontur_v_dest)), k_String_view((*List_String_at(&__kontur_v_values, __kontur_v_i, "kontur.c:71309:34"))));
 					(void)(((void)0));
 				}
 			}
 		}
-		k_temp_back(_tm47);
+		k_temp_back(_tm54);
 	}
 	List_String_drop(&__kontur_v_values);
 }
@@ -674938,7 +674989,7 @@ static void k__cg_assign(k_int __kontur_v_statement) {
 	i64 __kontur_v_values = _evaluated4;
 	k_int _evaluated5 = kc_sc_statement(((k_int)(__kontur_v_statement)), ((k_int)(((k_int)30LL))));
 	i64 _evaluated6 = ((i64)_evaluated5);
-	k__LexKind _evaluated7 = ((k__LexKind)k_check_enum((int64_t)(_evaluated6), 95, "LexKind", false, "kontur.c:71343:18"));
+	k__LexKind _evaluated7 = ((k__LexKind)k_check_enum((int64_t)(_evaluated6), 95, "LexKind", false, "kontur.c:71349:18"));
 	k__LexKind __kontur_v_op = _evaluated7;
 	bool _lazy8 = (__kontur_v_count == ((i64)1LL));
 	if (_lazy8) {
@@ -675018,7 +675069,7 @@ static void k__cg_change_plain(k_int __kontur_v_delta) {
 	k_int _old1 = (k__cg).__kontur_v_frame_plain;
 	k_int _rhs2 = ((k_int)(__kontur_v_delta));
 	(k__cg).__kontur_v_frame_plain = ((k_int)((u64)(_old1) + (u64)(_rhs2)));
-	((((k__cg).__kontur_v_frame_plain >= ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:71376:11", "assert не выполнился"));
+	((((k__cg).__kontur_v_frame_plain >= ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:71382:11", "assert не выполнился"));
 	(void)(((void)0));
 }
 
@@ -675054,7 +675105,7 @@ static k_int k__cg_declaration(k_int __kontur_v_s, k_int __kontur_v_index) {
 static k__StmtKind k__cg_statement_kind(k_int __kontur_v_s) {
 	k_int _evaluated1 = kc_sc_statement(((k_int)(__kontur_v_s)), ((k_int)(((k_int)0LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__StmtKind _evaluated3 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated2), 14, "StmtKind", false, "kontur.c:71389:53"));
+	k__StmtKind _evaluated3 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated2), 14, "StmtKind", false, "kontur.c:71395:53"));
 	k__StmtKind _r4 = _evaluated3;
 	return _r4;
 }
@@ -675098,16 +675149,16 @@ static void k__cg_statement(k_int __kontur_v_s) {
 
 static void k__cg_unwind(k_int __kontur_v_scope) {
 	k_int __kontur_v_procedure = ((k_int)((k__cg).__kontur_v_procedure));
-	k_int __kontur_v_count = ((k_int)((((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71407:23"))).__kontur_v_items).len));
+	k_int __kontur_v_count = ((k_int)((((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71413:23"))).__kontur_v_items).len));
 	k_int _start1 = ((k_int)0LL);
 	k_int _limit2 = __kontur_v_count;
 	for (k_int __kontur_v_offset = _start1, _end3 = _limit2; __kontur_v_offset < _end3; __kontur_v_offset++) {
 		k_TempMark _tm4 = k_temp_mark();
 		{
 			k_int __kontur_v_i = ((k_int)(((k_int)((u64)(((k_int)((u64)(__kontur_v_count) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_offset)))));
-			k_int __kontur_v_statement = ((k_int)(((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71410:31"))).__kontur_v_items, __kontur_v_i, "kontur.c:71410:48"))).__kontur_v_statement));
+			k_int __kontur_v_statement = ((k_int)(((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71416:31"))).__kontur_v_items, __kontur_v_i, "kontur.c:71416:48"))).__kontur_v_statement));
 			if ((__kontur_v_statement != ((k_int)0LL))) {
-				bool __kontur_v_conditional = ((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71412:37"))).__kontur_v_items, __kontur_v_i, "kontur.c:71412:54"))).__kontur_v_on_error;
+				bool __kontur_v_conditional = ((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71418:37"))).__kontur_v_items, __kontur_v_i, "kontur.c:71418:54"))).__kontur_v_on_error;
 				if (__kontur_v_conditional) {
 					k_int __kontur_v_condition = ((k_int)((k__cg).__kontur_v_ret_error));
 					if ((__kontur_v_condition == ((k_int)0LL))) {
@@ -675140,14 +675191,14 @@ static void k__cg_unwind(k_int __kontur_v_scope) {
 				k_temp_back(_tm4);
 				continue;
 			}
-			k_int __kontur_v_t = ((k_int)(((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71429:23"))).__kontur_v_items, __kontur_v_i, "kontur.c:71429:40"))).__kontur_v_type_id));
+			k_int __kontur_v_t = ((k_int)(((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71435:23"))).__kontur_v_items, __kontur_v_i, "kontur.c:71435:40"))).__kontur_v_type_id));
 			if ((__kontur_v_t == ((k_int)0LL))) {
-				k__cg_line(k_String_view(((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71431:30"))).__kontur_v_items, __kontur_v_i, "kontur.c:71431:47"))).__kontur_v_text));
+				k__cg_line(k_String_view(((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71437:30"))).__kontur_v_items, __kontur_v_i, "kontur.c:71437:47"))).__kontur_v_text));
 				(void)(((void)0));
 				k_temp_back(_tm4);
 				continue;
 			}
-			k_str __kontur_v_name = k_String_view(((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71434:26"))).__kontur_v_items, __kontur_v_i, "kontur.c:71434:43"))).__kontur_v_text);
+			k_str __kontur_v_name = k_String_view(((*List_k__CgAction_at(&((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:71440:26"))).__kontur_v_items, __kontur_v_i, "kontur.c:71440:43"))).__kontur_v_text);
 			bool _lazy8 = (__kontur_v_procedure != ((k_int)0LL));
 			if (_lazy8) {
 				k_int _evaluated9 = kc_tc_proc(((k_int)(__kontur_v_procedure)), ((k_int)(((k_int)21LL))));
@@ -676862,6 +676913,27 @@ static void k__cg_frame_send(k_int __kontur_v_call, k_str __kontur_v_sel) {
 	k_str _eval45 = K_STR("");
 	((void)_eval39, (void)_eval41, (void)_eval42, (void)_eval43, (void)_eval44, (void)_eval45, k__cg_wait(_eval39, _eval41, _eval42, _eval43, _eval44, _eval45));
 	(void)(((void)0));
+	k_int _evaluated46 = kc_tc_type(((k_int)(__kontur_v_elem)), ((k_int)(((k_int)12LL))));
+	i64 _evaluated47 = ((i64)_evaluated46);
+	i64 _eval48 = _evaluated47;
+	i64 _eval49 = ((i64)0LL);
+	bool _evaluated50 = ((void)_eval48, (void)_eval49, (_eval48 != _eval49));
+	if (_evaluated50) {
+		k_String _t3 = {0};
+		k_Text _tx51 = (k_Text){0};
+		k_text_str(&_tx51, K_STR("if (!"));
+		k_text_str(&_tx51, __kontur_v_sel);
+		k_text_str(&_tx51, K_STR("[0].ok) "));
+		k_String _evaluated52 = (k_String_drop(&_t3), _t3 = k__cp_drop(((k_int)(__kontur_v_elem))), _t3);
+		k_text_str(&_tx51, k_String_view(_evaluated52));
+		k_text_str(&_tx51, K_STR("(&"));
+		k_text_str(&_tx51, k_String_view(__kontur_v_source));
+		k_str _evaluated53 = (k_text_str(&_tx51, K_STR(");")), k_text_temp(&_tx51));
+		k__cg_line(_evaluated53);
+		(void)(((void)0));
+		k_text_free(&_tx51);
+		k_String_drop(&_t3);
+	}
 	k_String_drop(&__kontur_v_source);
 	k_String_drop(&__kontur_v_value);
 	k_String_drop(&__kontur_v_ch);
@@ -677074,7 +677146,7 @@ static bool k__cg_frame_wait_stmt(k_int __kontur_v_s) {
 			return _r20;
 		}
 	}
-	k_panic("kontur.c:71936:5", "конец процедуры без return");
+	k_panic("kontur.c:71945:5", "конец процедуры без return");
 }
 
 static k__CgSelectArm k__cg_select_arm(k_int __kontur_v_call, k_str __kontur_v_sel, k_int __kontur_v_index) {
@@ -677509,12 +677581,12 @@ static void k__cg_select(k_int __kontur_v_s) {
 	for (k_int __kontur_v_i = _start56, _end58 = _limit57; __kontur_v_i < _end58; __kontur_v_i++) {
 		k_TempMark _tm59 = k_temp_mark();
 		{
-			if ((((*List_k__CgSelectArm_at(&__kontur_v_arms, __kontur_v_i, "kontur.c:72068:16"))).__kontur_v_index >= ((k_int)0LL))) {
+			if ((((*List_k__CgSelectArm_at(&__kontur_v_arms, __kontur_v_i, "kontur.c:72077:16"))).__kontur_v_index >= ((k_int)0LL))) {
 				bool _eval60 = (__kontur_v_i == ((k_int)0LL));
 				k_Text _tx61 = (k_Text){.temporary = true};
 				k_text_str(&_tx61, k_String_view(__kontur_v_pick));
 				k_text_str(&_tx61, K_STR(" == "));
-				k_text_int(&_tx61, (i64)((*List_k__CgSelectArm_at(&__kontur_v_arms, __kontur_v_i, "kontur.c:72069:51"))).__kontur_v_index);
+				k_text_int(&_tx61, (i64)((*List_k__CgSelectArm_at(&__kontur_v_arms, __kontur_v_i, "kontur.c:72078:51"))).__kontur_v_index);
 				k_str _evaluated62 = (k_text_temp(&_tx61));
 				k_str _eval63 = _evaluated62;
 				((void)_eval60, (void)_eval63, k__cg_case_start(_eval60, _eval63));
@@ -677532,7 +677604,7 @@ static void k__cg_select(k_int __kontur_v_s) {
 			}
 			k_int _evaluated68 = k__cg_case(((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_i)));
 			k_int _eval69 = ((k_int)(_evaluated68));
-			k__CgSelectArm _eval70 = (*List_k__CgSelectArm_at(&__kontur_v_arms, __kontur_v_i, "kontur.c:72073:43"));
+			k__CgSelectArm _eval70 = (*List_k__CgSelectArm_at(&__kontur_v_arms, __kontur_v_i, "kontur.c:72082:43"));
 			k_str _eval71 = k_String_view(__kontur_v_sel);
 			((void)_eval69, (void)_eval70, (void)_eval71, k__cg_select_body(_eval69, &_eval70, _eval71));
 			(void)(((void)0));
@@ -677851,81 +677923,79 @@ static k_String k__cg_return_value(k_int __kontur_v_s, k_int __kontur_v_t, k_int
 			k_int _evaluated24 = kc_sc_item(((k_int)(((k_int)0LL))), ((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_i)));
 			i64 _evaluated25 = ((i64)_evaluated24);
 			bool _evaluated26 = k__cg_hoists(((k_int)(_evaluated25)));
-			if (_evaluated26) {
-				k_int _assigned27 = ((k_int)(__kontur_v_i));
-				__kontur_v_last = _assigned27;
+			bool _lazy27 = _evaluated26;
+			if (!_lazy27) {
+				k_int _evaluated28 = kc_sc_item(((k_int)(((k_int)0LL))), ((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_i)));
+				i64 _evaluated29 = ((i64)_evaluated28);
+				bool _evaluated30 = k__kc_expression_has_effect(((k_int)(_evaluated29)));
+				_lazy27 = _evaluated30;
+			}
+			bool _evaluated31 = _lazy27;
+			if (_evaluated31) {
+				k_int _assigned32 = ((k_int)(__kontur_v_i));
+				__kontur_v_last = _assigned32;
 			}
 		}
 	}
-	k_int _start28 = ((k_int)0LL);
-	k_int _limit29 = __kontur_v_count;
-	for (k_int __kontur_v_i = _start28, _end30 = _limit29; __kontur_v_i < _end30; __kontur_v_i++) {
+	k_int _start33 = ((k_int)0LL);
+	k_int _limit34 = __kontur_v_count;
+	for (k_int __kontur_v_i = _start33, _end35 = _limit34; __kontur_v_i < _end35; __kontur_v_i++) {
 		{
-			k_int _evaluated31 = k__cg_field_type(((k_int)(__kontur_v_t)), ((k_int)(__kontur_v_i)));
-			k_int __kontur_v_field = ((k_int)(_evaluated31));
-			k_int _evaluated32 = kc_sc_item(((k_int)(((k_int)0LL))), ((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_i)));
-			i64 _evaluated33 = ((i64)_evaluated32);
-			k_int _eval34 = ((k_int)(_evaluated33));
-			k_int _eval35 = ((k_int)(__kontur_v_field));
-			k_String _evaluated36 = ((void)_eval34, (void)_eval35, k__cg_value(_eval34, _eval35));
-			k_String __kontur_v_value = _evaluated36;
-			bool _lazy37 = (__kontur_v_i < __kontur_v_last);
-			if (_lazy37) {
-				k_int _evaluated38 = kc_tc_type(((k_int)(__kontur_v_field)), ((k_int)(((k_int)12LL))));
-				i64 _evaluated39 = ((i64)_evaluated38);
-				i64 _eval40 = _evaluated39;
-				i64 _eval41 = ((i64)0LL);
-				bool _evaluated42 = ((void)_eval40, (void)_eval41, (_eval40 != _eval41));
-				_lazy37 = _evaluated42;
-			}
-			bool _evaluated43 = _lazy37;
-			if (_evaluated43) {
+			k_int _evaluated36 = k__cg_field_type(((k_int)(__kontur_v_t)), ((k_int)(__kontur_v_i)));
+			k_int __kontur_v_field = ((k_int)(_evaluated36));
+			k_int _evaluated37 = kc_sc_item(((k_int)(((k_int)0LL))), ((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_i)));
+			i64 _evaluated38 = ((i64)_evaluated37);
+			k_int _eval39 = ((k_int)(_evaluated38));
+			k_int _eval40 = ((k_int)(__kontur_v_field));
+			k_String _evaluated41 = ((void)_eval39, (void)_eval40, k__cg_value(_eval39, _eval40));
+			k_String __kontur_v_value = _evaluated41;
+			if ((__kontur_v_i < __kontur_v_last)) {
 				k_String _t1 = {0};
 				k_String _t2 = {0};
-				k_String _evaluated44 = (k_String_drop(&_t1), _t1 = k__cp_type(((k_int)(__kontur_v_field))), _t1);
-				k_str _eval45 = k_String_view(_evaluated44);
-				k_str _eval46 = k_String_view(__kontur_v_value);
-				k_String _evaluated47 = (k_String_drop(&_t2), _t2 = ((void)_eval45, (void)_eval46, k__cg_save(_eval45, _eval46)), _t2);
-				k_str _eval48 = k_String_view(_evaluated47);
-				k_int _eval49 = ((k_int)(__kontur_v_field));
-				k_String _evaluated50 = ((void)_eval48, (void)_eval49, k__cg_hoisted(_eval48, _eval49));
-				k_String _assigned51 = _evaluated50;
+				k_String _evaluated42 = (k_String_drop(&_t1), _t1 = k__cp_type(((k_int)(__kontur_v_field))), _t1);
+				k_str _eval43 = k_String_view(_evaluated42);
+				k_str _eval44 = k_String_view(__kontur_v_value);
+				k_String _evaluated45 = (k_String_drop(&_t2), _t2 = ((void)_eval43, (void)_eval44, k__cg_save(_eval43, _eval44)), _t2);
+				k_str _eval46 = k_String_view(_evaluated45);
+				k_int _eval47 = ((k_int)(__kontur_v_field));
+				k_String _evaluated48 = ((void)_eval46, (void)_eval47, k__cg_hoisted(_eval46, _eval47));
+				k_String _assigned49 = _evaluated48;
 				{
-					k_String _n52 = _assigned51;
-					k_String *_p53 = &__kontur_v_value;
-					k_String_drop(_p53);
-					*_p53 = _n52;
+					k_String _n50 = _assigned49;
+					k_String *_p51 = &__kontur_v_value;
+					k_String_drop(_p51);
+					*_p51 = _n50;
 				}
 				k_String_drop(&_t2);
 				k_String_drop(&_t1);
 			}
-			List_String * _eval54 = &__kontur_v_parts;
-			k_String _evaluated55 = k_String_take(&__kontur_v_value);
-			k_String _eval56 = _evaluated55;
-			((void)_eval54, (void)_eval56, List_String_push(_eval54, _eval56));
+			List_String * _eval52 = &__kontur_v_parts;
+			k_String _evaluated53 = k_String_take(&__kontur_v_value);
+			k_String _eval54 = _evaluated53;
+			((void)_eval52, (void)_eval54, List_String_push(_eval52, _eval54));
 			(void)(((void)0));
 			k_String_drop(&__kontur_v_value);
 		}
 	}
-	bool _assigned57 = false;
-	(k__cg).__kontur_v_returning = _assigned57;
+	bool _assigned55 = false;
+	(k__cg).__kontur_v_returning = _assigned55;
 	k_String _t3 = {0};
 	k_String _t4 = {0};
-	k_Text _tx58 = (k_Text){0};
-	k_text_str(&_tx58, K_STR("("));
-	k_String _evaluated59 = (k_String_drop(&_t3), _t3 = k__cp_type(((k_int)(__kontur_v_t))), _t3);
-	k_text_str(&_tx58, k_String_view(_evaluated59));
-	k_text_str(&_tx58, K_STR("){"));
-	k_String _evaluated60 = (k_String_drop(&_t4), _t4 = k__cg_join(__kontur_v_parts, K_STR(", ")), _t4);
-	k_text_str(&_tx58, k_String_view(_evaluated60));
-	k_String _formatted61 = (k_text_str(&_tx58, K_STR("}")), k_text_owned(&_tx58));
-	k_String _r62 = k_String_take(&_formatted61);
-	k_String_drop(&_formatted61);
-	k_text_free(&_tx58);
+	k_Text _tx56 = (k_Text){0};
+	k_text_str(&_tx56, K_STR("("));
+	k_String _evaluated57 = (k_String_drop(&_t3), _t3 = k__cp_type(((k_int)(__kontur_v_t))), _t3);
+	k_text_str(&_tx56, k_String_view(_evaluated57));
+	k_text_str(&_tx56, K_STR("){"));
+	k_String _evaluated58 = (k_String_drop(&_t4), _t4 = k__cg_join(__kontur_v_parts, K_STR(", ")), _t4);
+	k_text_str(&_tx56, k_String_view(_evaluated58));
+	k_String _formatted59 = (k_text_str(&_tx56, K_STR("}")), k_text_owned(&_tx56));
+	k_String _r60 = k_String_take(&_formatted59);
+	k_String_drop(&_formatted59);
+	k_text_free(&_tx56);
 	k_String_drop(&_t4);
 	k_String_drop(&_t3);
 	List_String_drop(&__kontur_v_parts);
-	return _r62;
+	return _r60;
 }
 
 static bool k__cg_clean(void) {
@@ -677939,7 +678009,7 @@ static bool k__cg_clean(void) {
 			k_int _eval7 = ((k_int)(_evaluated6));
 			k_int _eval8 = ((k_int)(((k_int)1LL)));
 			k_int _evaluated9 = ((void)_eval7, (void)_eval8, ((k_int)((u64)(_eval7) - (u64)(_eval8))));
-			k__CgScope _evaluated10 = (*List_k__CgScope_at(_eval5, _evaluated9, "kontur.c:72158:21"));
+			k__CgScope _evaluated10 = (*List_k__CgScope_at(_eval5, _evaluated9, "kontur.c:72167:21"));
 			List_k__CgAction _evaluated11 = (_evaluated10).__kontur_v_items;
 			k_int _evaluated12 = (_evaluated11).len;
 			k_int _eval13 = ((k_int)(_evaluated12));
@@ -678646,7 +678716,7 @@ static void k__cg_local_storage(k_int __kontur_v_s, k_int __kontur_v_symbol, k_i
 	}
 }
 
-static void k__cg_local_cleanup(k_int __kontur_v_symbol) {
+static void k__cg_local_cleanup(k_int __kontur_v_symbol, k_int __kontur_v_scope) {
 	k_String _t1 = {0};
 	k_String _t2 = {0};
 	k_int _evaluated1 = kc_tc_symbol(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)4LL))));
@@ -678743,17 +678813,15 @@ static void k__cg_local_cleanup(k_int __kontur_v_symbol) {
 		k_String_drop(&__kontur_v_rows);
 	}
 	if (((__kontur_v_cleanup).len != ((k_int)0LL))) {
-		k__cg_cleanup(k_String_view(__kontur_v_cleanup));
+		List_k__CgAction * _eval40 = &((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:72369:18"))).__kontur_v_items;
+		k_String _evaluated41 = k_String_take(&__kontur_v_cleanup);
+		k_String _eval42 = _evaluated41;
+		k__CgAction _evaluated43 = ((void)_eval42, ((k__CgAction){.__kontur_v_text = _eval42}));
+		k__CgAction _eval44 = _evaluated43;
+		((void)_eval40, (void)_eval44, List_k__CgAction_push(_eval40, _eval44));
 		(void)(((void)0));
 	} else {
-		k_int _evaluated40 = k__cg_scope_count();
-		k_int _eval41 = ((k_int)(_evaluated40));
-		k_int _eval42 = ((k_int)(((k_int)1LL)));
-		k_int _evaluated43 = ((void)_eval41, (void)_eval42, ((k_int)((u64)(_eval41) - (u64)(_eval42))));
-		k_int _evaluated44 = k__cg_at(((k_int)(_evaluated43)));
-		k_int _eval45 = ((k_int)(_evaluated44));
-		k_int _eval46 = ((k_int)(__kontur_v_symbol));
-		((void)_eval45, (void)_eval46, k__cg_own(_eval45, _eval46));
+		k__cg_own(((k_int)(__kontur_v_scope)), ((k_int)(__kontur_v_symbol)));
 		(void)(((void)0));
 	}
 	k_String_drop(&__kontur_v_cleanup);
@@ -679154,6 +679222,8 @@ static void k__cg_variables(k_int __kontur_v_s) {
 				}
 				k_String_drop(&_t4);
 				k_String_drop(&_t3);
+				k__cg_local_cleanup(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)((u64)(__kontur_v_temps) - (u64)(((k_int)1LL)))))));
+				(void)(((void)0));
 				k_String_drop(&__kontur_v_part);
 			}
 			k_temp_back(_tm29);
@@ -679165,26 +679235,17 @@ static void k__cg_variables(k_int __kontur_v_s) {
 		i64 _limit52 = __kontur_v_count;
 		for (i64 __kontur_v_i = _start51, _end53 = _limit52; __kontur_v_i < _end53; __kontur_v_i++) {
 			{
-				k_int _eval54 = ((k_int)(__kontur_v_s));
-				k_int _evaluated55 = k__cg_declaration(((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_i)));
-				k_int _eval56 = ((k_int)(_evaluated55));
-				k_int _eval57 = ((k_int)(__kontur_v_i));
-				((void)_eval54, (void)_eval56, (void)_eval57, k__cg_variable(_eval54, _eval56, _eval57));
+				k_int _evaluated54 = k__cg_declaration(((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_i)));
+				k_int __kontur_v_symbol = ((k_int)(_evaluated54));
+				k__cg_variable(((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_symbol)), ((k_int)(__kontur_v_i)));
+				(void)(((void)0));
+				k__cg_local_cleanup(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)((u64)(__kontur_v_temps) - (u64)(((k_int)1LL)))))));
 				(void)(((void)0));
 			}
 		}
 	}
 	k__cg_end_scope(((k_int)(__kontur_v_temps)));
 	(void)(((void)0));
-	i64 _start58 = ((i64)0LL);
-	i64 _limit59 = __kontur_v_count;
-	for (i64 __kontur_v_i = _start58, _end60 = _limit59; __kontur_v_i < _end60; __kontur_v_i++) {
-		{
-			k_int _evaluated61 = k__cg_declaration(((k_int)(__kontur_v_s)), ((k_int)(__kontur_v_i)));
-			k__cg_local_cleanup(((k_int)(_evaluated61)));
-			(void)(((void)0));
-		}
-	}
 }
 
 static k_String k__cg_give_counter(k_int __kontur_v_s) {
@@ -679416,7 +679477,7 @@ static void k__cg_jump(k_int __kontur_v_s, bool __kontur_v_stop) {
 			k_int __kontur_v_scope = ((k_int)(_evaluated7));
 			k__cg_unwind(((k_int)(__kontur_v_scope)));
 			(void)(((void)0));
-			if (((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:72530:21"))).__kontur_v_loop) {
+			if (((*List_k__CgScope_at(&k__cg_scopes, ((k_int)((u64)(__kontur_v_scope) - (u64)(((k_int)1LL)))), "kontur.c:72539:21"))).__kontur_v_loop) {
 				if ((__kontur_v_loops == ((i64)0LL))) {
 					break;
 				}
@@ -680257,7 +680318,7 @@ static k_String k__cg_temp(k_int __kontur_v_id) {
 	return _r18;
 }
 static bool k__cg_frame_name(u8 v1) {
-#line 72788 "kontur.c"
+#line 72797 "kontur.c"
 	bool v2;
 	bool v3;
 	bool v4;
@@ -680268,14 +680329,14 @@ static bool k__cg_frame_name(u8 v1) {
 	bool v9;
 	goto b1;
 b1:
-#line 72788 "kontur.c"
+#line 72797 "kontur.c"
 	v2 = k__sh_alpha(v1);
 	if (v2) { goto b2; } else { goto b3; }
 b2:
 	v3 = 1;
 	{ bool p5 = v3; v5 = p5; } goto b4;
 b3:
-#line 72788 "kontur.c"
+#line 72797 "kontur.c"
 	v4 = k__digit(v1);
 	{ bool p5 = v4; v5 = p5; } goto b4;
 b4:
@@ -680296,7 +680357,7 @@ static k_int k__cg_frame_space(k_str __kontur_v_s, k_int __kontur_v_start) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_i < (__kontur_v_s).len);
 		if (_lazy1) {
-			_lazy1 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72792:23") == ((u8)32LL));
+			_lazy1 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72801:23") == ((u8)32LL));
 		}
 		bool _condition2 = _lazy1;
 		if (!_condition2) break;
@@ -680317,7 +680378,7 @@ static k_int k__cg_initializer_end(k_str __kontur_v_s, k_int __kontur_v_start) {
 		bool _condition1 = (__kontur_v_i < (__kontur_v_s).len);
 		if (!_condition1) break;
 		{
-			u8 __kontur_v_ch = k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72803:16");
+			u8 __kontur_v_ch = k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72812:16");
 			bool _lazy2 = (__kontur_v_depth == ((k_int)0LL));
 			if (_lazy2) {
 				bool _lazy3 = (__kontur_v_ch == ((u8)44LL));
@@ -680367,12 +680428,12 @@ static k_int k__cg_initializer_end(k_str __kontur_v_s, k_int __kontur_v_start) {
 						for (;;) {
 							bool _lazy16 = (__kontur_v_i < (__kontur_v_s).len);
 							if (_lazy16) {
-								_lazy16 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72813:31") != __kontur_v_ch);
+								_lazy16 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72822:31") != __kontur_v_ch);
 							}
 							bool _condition17 = _lazy16;
 							if (!_condition17) break;
 							{
-								bool _lazy18 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72814:21") == ((u8)92LL));
+								bool _lazy18 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72823:21") == ((u8)92LL));
 								if (_lazy18) {
 									_lazy18 = (((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))) < (__kontur_v_s).len);
 								}
@@ -680407,7 +680468,7 @@ static k_int k__cg_frame_type(k_str __kontur_v_s, k_int __kontur_v_start) {
 		bool _condition1 = (__kontur_v_i < (__kontur_v_s).len);
 		if (!_condition1) break;
 		{
-			bool _lazy2 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72831:13") == ((u8)102LL));
+			bool _lazy2 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72840:13") == ((u8)102LL));
 			if (_lazy2) {
 				bool _evaluated3 = k__kf_prefix(__kontur_v_s, ((k_int)(__kontur_v_i)), K_STR("fr->"));
 				_lazy2 = _evaluated3;
@@ -680420,9 +680481,9 @@ static k_int k__cg_frame_type(k_str __kontur_v_s, k_int __kontur_v_start) {
 				}
 				bool _lazy6 = _lazy5;
 				if (!_lazy6) {
-					bool _lazy7 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) - (u64)(((k_int)1LL)))), "kontur.c:72832:43") != ((u8)32LL));
+					bool _lazy7 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) - (u64)(((k_int)1LL)))), "kontur.c:72841:43") != ((u8)32LL));
 					if (_lazy7) {
-						_lazy7 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) - (u64)(((k_int)1LL)))), "kontur.c:72832:62") != ((u8)42LL));
+						_lazy7 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) - (u64)(((k_int)1LL)))), "kontur.c:72841:62") != ((u8)42LL));
 					}
 					_lazy6 = _lazy7;
 				}
@@ -680433,22 +680494,22 @@ static k_int k__cg_frame_type(k_str __kontur_v_s, k_int __kontur_v_start) {
 				k_int _r9 = ((k_int)(__kontur_v_i));
 				return _r9;
 			}
-			bool _evaluated10 = k__sh_alpha(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72837:22"));
+			bool _evaluated10 = k__sh_alpha(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72846:22"));
 			if (_evaluated10) {
 				bool _assigned11 = true;
 				__kontur_v_letter = _assigned11;
 			} else {
-				bool _lazy12 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72839:20") != ((u8)32LL));
+				bool _lazy12 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72848:20") != ((u8)32LL));
 				if (_lazy12) {
-					_lazy12 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72839:35") != ((u8)42LL));
+					_lazy12 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72848:35") != ((u8)42LL));
 				}
 				bool _lazy13 = _lazy12;
 				if (_lazy13) {
-					_lazy13 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72839:50") != ((u8)95LL));
+					_lazy13 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72848:50") != ((u8)95LL));
 				}
 				bool _lazy14 = _lazy13;
 				if (_lazy14) {
-					bool _evaluated15 = k__digit(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72839:72"));
+					bool _evaluated15 = k__digit(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72848:72"));
 					bool _evaluated16 = (!_evaluated15);
 					_lazy14 = _evaluated16;
 				}
@@ -680472,9 +680533,9 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_start < (__kontur_v_s).len);
 		if (_lazy1) {
-			bool _lazy2 = (k_str_at(__kontur_v_s, __kontur_v_start, "kontur.c:72849:28") == ((u8)9LL));
+			bool _lazy2 = (k_str_at(__kontur_v_s, __kontur_v_start, "kontur.c:72858:28") == ((u8)9LL));
 			if (!_lazy2) {
-				_lazy2 = (k_str_at(__kontur_v_s, __kontur_v_start, "kontur.c:72849:45") == ((u8)32LL));
+				_lazy2 = (k_str_at(__kontur_v_s, __kontur_v_start, "kontur.c:72858:45") == ((u8)32LL));
 			}
 			_lazy1 = _lazy2;
 		}
@@ -680506,7 +680567,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 	for (;;) {
 		bool _lazy11 = (__kontur_v_last > __kontur_v_type_start);
 		if (_lazy11) {
-			_lazy11 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_last) - (u64)(((k_int)1LL)))), "kontur.c:72859:31") == ((u8)32LL));
+			_lazy11 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_last) - (u64)(((k_int)1LL)))), "kontur.c:72868:31") == ((u8)32LL));
 		}
 		bool _condition12 = _lazy11;
 		if (!_condition12) break;
@@ -680519,7 +680580,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 	k_str _eval15 = __kontur_v_s;
 	k_int _eval16 = __kontur_v_type_start;
 	k_int _eval17 = __kontur_v_last;
-	k_str __kontur_v_t = k_str_slice(_eval15, _eval16, _eval17, false, "kontur.c:72862:12");
+	k_str __kontur_v_t = k_str_slice(_eval15, _eval16, _eval17, false, "kontur.c:72871:12");
 	List_String _t1 = {0};
 	List_String *_l18 = (List_String_drop(&_t1), _t1 = List_String_of((k_String[6]){k_String_lit(K_STR("return")), k_String_lit(K_STR("else")), k_String_lit(K_STR("case")), k_String_lit(K_STR("goto")), k_String_lit(K_STR("do")), k_String_lit(K_STR("sizeof"))}, 6), &_t1);
 	for (k_int _i19 = 0; _i19 < _l18->len; _i19++) {
@@ -680529,7 +680590,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 			if (!_lazy20) {
 				bool _lazy21 = ((__kontur_v_t).len > (__kontur_v_word).len);
 				if (_lazy21) {
-					_lazy21 = (k_str_at(__kontur_v_t, (__kontur_v_word).len, "kontur.c:72864:47") == ((u8)32LL));
+					_lazy21 = (k_str_at(__kontur_v_t, (__kontur_v_word).len, "kontur.c:72873:47") == ((u8)32LL));
 				}
 				bool _lazy22 = _lazy21;
 				if (_lazy22) {
@@ -680550,7 +680611,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 	}
 	List_String_drop(&_t1);
 	k_str _choice28 = {0};
-	if ((k_str_at(__kontur_v_t, ((k_int)((u64)((__kontur_v_t).len) - (u64)(((k_int)1LL)))), "kontur.c:72868:13") == ((u8)42LL))) {
+	if ((k_str_at(__kontur_v_t, ((k_int)((u64)((__kontur_v_t).len) - (u64)(((k_int)1LL)))), "kontur.c:72877:13") == ((u8)42LL))) {
 		_choice28 = K_STR("");
 	} else {
 		_choice28 = K_STR(" ");
@@ -680572,7 +680633,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 			for (;;) {
 				bool _lazy33 = (__kontur_v_i < (__kontur_v_s).len);
 				if (_lazy33) {
-					bool _evaluated34 = k__cg_frame_name(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72876:41"));
+					bool _evaluated34 = k__cg_frame_name(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72885:41"));
 					_lazy33 = _evaluated34;
 				}
 				bool _evaluated35 = _lazy33;
@@ -680587,18 +680648,18 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 			k_str _eval39 = __kontur_v_s;
 			k_int _eval40 = __kontur_v_begin;
 			k_int _eval41 = __kontur_v_i;
-			k_str __kontur_v_name = k_str_slice(_eval39, _eval40, _eval41, false, "kontur.c:72879:19");
+			k_str __kontur_v_name = k_str_slice(_eval39, _eval40, _eval41, false, "kontur.c:72888:19");
 			k_int _assigned42 = ((k_int)(__kontur_v_i));
 			__kontur_v_begin = _assigned42;
 			bool _lazy43 = (__kontur_v_i < (__kontur_v_s).len);
 			if (_lazy43) {
-				_lazy43 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72881:26") == ((u8)91LL));
+				_lazy43 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72890:26") == ((u8)91LL));
 			}
 			if (_lazy43) {
 				for (;;) {
 					bool _lazy44 = (__kontur_v_i < (__kontur_v_s).len);
 					if (_lazy44) {
-						_lazy44 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72882:31") != ((u8)93LL));
+						_lazy44 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72891:31") != ((u8)93LL));
 					}
 					bool _condition45 = _lazy44;
 					if (!_condition45) break;
@@ -680617,7 +680678,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 			k_str _eval50 = __kontur_v_s;
 			k_int _eval51 = __kontur_v_begin;
 			k_int _eval52 = __kontur_v_i;
-			k_str __kontur_v_dims = k_str_slice(_eval50, _eval51, _eval52, false, "kontur.c:72889:19");
+			k_str __kontur_v_dims = k_str_slice(_eval50, _eval51, _eval52, false, "kontur.c:72898:19");
 			if ((!__kontur_v_member)) {
 				k_String * _eval53 = &__kontur_v_locals;
 				k_String *_append55 = _eval53;
@@ -680668,7 +680729,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 			__kontur_v_i = _assigned71;
 			bool _lazy72 = (__kontur_v_i < (__kontur_v_s).len);
 			if (_lazy72) {
-				_lazy72 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72900:26") == ((u8)61LL));
+				_lazy72 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72909:26") == ((u8)61LL));
 			}
 			if (_lazy72) {
 				k_int _evaluated73 = k__cg_frame_space(__kontur_v_s, ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))))));
@@ -680680,7 +680741,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 				k_str _eval77 = __kontur_v_s;
 				k_int _eval78 = __kontur_v_begin;
 				k_int _eval79 = __kontur_v_i;
-				k_str __kontur_v_value = k_str_slice(_eval77, _eval78, _eval79, false, "kontur.c:72903:24");
+				k_str __kontur_v_value = k_str_slice(_eval77, _eval78, _eval79, false, "kontur.c:72912:24");
 				if (((__kontur_v_assignments).len != ((k_int)0LL))) {
 					k_String_push(&__kontur_v_assignments, K_STR(", "));
 					(void)(((void)0));
@@ -680758,10 +680819,10 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 				bool _evaluated102 = _lazy101;
 				bool _lazy103 = _evaluated102;
 				if (_lazy103) {
-					bool _evaluated104 = k__sh_alpha(k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:72918:108"));
+					bool _evaluated104 = k__sh_alpha(k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:72927:108"));
 					bool _lazy105 = _evaluated104;
 					if (!_lazy105) {
-						_lazy105 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:72918:121") == ((u8)95LL));
+						_lazy105 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:72927:121") == ((u8)95LL));
 					}
 					bool _evaluated106 = _lazy105;
 					_lazy103 = _evaluated106;
@@ -680782,7 +680843,7 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 	}
 	bool _lazy112 = (__kontur_v_i < (__kontur_v_s).len);
 	if (_lazy112) {
-		_lazy112 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72923:22") == ((u8)59LL));
+		_lazy112 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:72932:22") == ((u8)59LL));
 	}
 	bool _lazy113 = _lazy112;
 	if (_lazy113) {
@@ -680801,16 +680862,16 @@ static k_String k__cg_frame_decl(k_str __kontur_v_s) {
 	k_Text _tx116 = (k_Text){0};
 	k_str _eval117 = __kontur_v_s;
 	k_int _eval118 = __kontur_v_start;
-	k_text_str(&_tx116, k_str_slice(_eval117, 0, _eval118, false, "kontur.c:72926:15"));
+	k_text_str(&_tx116, k_str_slice(_eval117, 0, _eval118, false, "kontur.c:72935:15"));
 	k_text_str(&_tx116, k_String_view(__kontur_v_locals));
 	k_str _eval119 = __kontur_v_s;
 	k_int _eval120 = __kontur_v_start;
 	k_int _eval121 = __kontur_v_type_start;
-	k_text_str(&_tx116, k_str_slice(_eval119, _eval120, _eval121, false, "kontur.c:72926:35"));
+	k_text_str(&_tx116, k_str_slice(_eval119, _eval120, _eval121, false, "kontur.c:72935:35"));
 	k_text_str(&_tx116, k_String_view(__kontur_v_assignments));
 	k_str _eval122 = __kontur_v_s;
 	k_int _eval123 = __kontur_v_i;
-	k_text_str(&_tx116, k_str_slice(_eval122, _eval123, 0, true, "kontur.c:72926:70"));
+	k_text_str(&_tx116, k_str_slice(_eval122, _eval123, 0, true, "kontur.c:72935:70"));
 	k_String _formatted124 = (k_text_owned(&_tx116));
 	k_String _r125 = k_String_take(&_formatted124);
 	k_String_drop(&_formatted124);
@@ -682271,7 +682332,7 @@ static void k__cg_lane_map(k_int __kontur_v_s) {
 		(void)(((void)0));
 		k_text_free(&_tx30);
 	} else {
-		i64 __kontur_v_threshold = ((i64)k_sdiv((i64)(((i64)((u64)(((i64)((u64)(((i64)16000000LL)) + (u64)(__kontur_v_cost)))) - (u64)(((i64)1LL))))), (i64)(__kontur_v_cost), "kontur.c:73183:44"));
+		i64 __kontur_v_threshold = ((i64)k_sdiv((i64)(((i64)((u64)(((i64)((u64)(((i64)16000000LL)) + (u64)(__kontur_v_cost)))) - (u64)(((i64)1LL))))), (i64)(__kontur_v_cost), "kontur.c:73192:44"));
 		k_int _choice32 = {0};
 		if ((__kontur_v_steps == ((i64)1LL))) {
 			_choice32 = ((k_int)(((k_int)1048576LL)));
@@ -682490,7 +682551,7 @@ static bool k__cg_soa_expression(k_int __kontur_v_e, k_int __kontur_v_element) {
 			return _r95;
 		}
 	}
-	k_panic("kontur.c:73195:5", "конец процедуры без return");
+	k_panic("kontur.c:73204:5", "конец процедуры без return");
 }
 
 static bool k__cg_soa_independent(k_int __kontur_v_s, k_int __kontur_v_element) {
@@ -683316,7 +683377,7 @@ static k_String k__cg_iteration_element(k_int __kontur_v_it, k_int __kontur_v_t,
 			return _r36;
 		}
 	}
-	k_panic("kontur.c:73379:5", "конец процедуры без return");
+	k_panic("kontur.c:73388:5", "конец процедуры без return");
 }
 
 static bool k__cg_container(k_int __kontur_v_s, k_int __kontur_v_it, k_int __kontur_v_t, k_int __kontur_v_val, k_int __kontur_v_key, k_str __kontur_v_counter) {
@@ -684597,7 +684658,7 @@ static bool k__cg_fold_term(k_int __kontur_v_e, k_int __kontur_v_item) {
 			return _r36;
 		}
 	}
-	k_panic("kontur.c:73646:5", "конец процедуры без return");
+	k_panic("kontur.c:73655:5", "конец процедуры без return");
 }
 
 static bool k__cg_fold_guard(k_int __kontur_v_e, k_int __kontur_v_item) {
@@ -684647,7 +684708,7 @@ static bool k__cg_fold_guard(k_int __kontur_v_e, k_int __kontur_v_item) {
 			return _r27;
 		}
 	}
-	k_panic("kontur.c:73671:5", "конец процедуры без return");
+	k_panic("kontur.c:73680:5", "конец процедуры без return");
 }
 static bool k__cg_labeled(int64_t v1) {
 	int64_t v2;
@@ -684905,7 +684966,7 @@ static k_int k__cg_sum_target(k_int __kontur_v_add, k_int __kontur_v_each, k_int
 	bool _lazy5 = _evaluated4;
 	if (!_lazy5) {
 		k_int _evaluated6 = k__kb_s(((k_int)(__kontur_v_add)), ((k_int)(((k_int)16LL))));
-		k__LexKind _evaluated7 = ((k__LexKind)k_check_enum((int64_t)(_evaluated6), 95, "LexKind", false, "kontur.c:73713:50"));
+		k__LexKind _evaluated7 = ((k__LexKind)k_check_enum((int64_t)(_evaluated6), 95, "LexKind", false, "kontur.c:73722:50"));
 		k__LexKind _eval8 = _evaluated7;
 		k__LexKind _eval9 = kV10_k__LexKind_PlusAssign;
 		bool _evaluated10 = ((void)_eval8, (void)_eval9, (_eval8 != _eval9));
@@ -685218,14 +685279,14 @@ static k_int k__cg_plan_fold(k_int __kontur_v_decl, k_int __kontur_v_symbol, k_i
 		k_int __kontur_v_prior = ((k_int)(_evaluated123));
 		bool _lazy124 = (__kontur_v_prior != ((k_int)0LL));
 		if (_lazy124) {
-			_lazy124 = (((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_prior) - (u64)(((k_int)1LL)))), "kontur.c:73762:34"))).__kontur_v_reader == __kontur_v_fill);
+			_lazy124 = (((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_prior) - (u64)(((k_int)1LL)))), "kontur.c:73771:34"))).__kontur_v_reader == __kontur_v_fill);
 		}
 		bool _lazy125 = _lazy124;
 		if (_lazy125) {
-			_lazy125 = (((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_prior) - (u64)(((k_int)1LL)))), "kontur.c:73762:72"))).__kontur_v_next != ((k_int)0LL));
+			_lazy125 = (((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_prior) - (u64)(((k_int)1LL)))), "kontur.c:73771:72"))).__kontur_v_next != ((k_int)0LL));
 		}
 		if (_lazy125) {
-			k_int _r126 = ((k_int)(((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_prior) - (u64)(((k_int)1LL)))), "kontur.c:73763:28"))).__kontur_v_next));
+			k_int _r126 = ((k_int)(((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_prior) - (u64)(((k_int)1LL)))), "kontur.c:73772:28"))).__kontur_v_next));
 			return _r126;
 		}
 	}
@@ -685539,9 +685600,9 @@ static bool k__cg_fold_decl(k_int __kontur_v_s, k_int __kontur_v_symbol) {
 	i64 __kontur_v_storage = _evaluated4;
 	k__cg_storage_set(((k_int)(__kontur_v_storage)), kV12_k__CgStorage_Fold, ((k_int)(__kontur_v_fold)));
 	(void)(((void)0));
-	k__cg_storage_set(((k_int)(__kontur_v_storage)), kV12_k__CgStorage_RowLoop, ((k_int)(((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_fold) - (u64)(((k_int)1LL)))), "kontur.c:73844:56"))).__kontur_v_row_loop)));
+	k__cg_storage_set(((k_int)(__kontur_v_storage)), kV12_k__CgStorage_RowLoop, ((k_int)(((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_fold) - (u64)(((k_int)1LL)))), "kontur.c:73853:56"))).__kontur_v_row_loop)));
 	(void)(((void)0));
-	if ((((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_fold) - (u64)(((k_int)1LL)))), "kontur.c:73845:16"))).__kontur_v_sum == ((k_int)0LL))) {
+	if ((((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_fold) - (u64)(((k_int)1LL)))), "kontur.c:73854:16"))).__kontur_v_sum == ((k_int)0LL))) {
 		k_String _evaluated5 = k__cg_fresh(K_STR("fused_sum"));
 		k_String __kontur_v_sum = _evaluated5;
 		k_int _evaluated6 = k__tc_native_text(k_String_view(__kontur_v_sum));
@@ -685553,8 +685614,8 @@ static bool k__cg_fold_decl(k_int __kontur_v_s, k_int __kontur_v_symbol) {
 			{
 				k_int _index8 = ((k_int)((u64)(__kontur_v_step) - (u64)(((k_int)1LL))));
 				k_int _assigned9 = ((k_int)(__kontur_v_name));
-				((*List_k__CgFold_at(&k__cg_folds, _index8, "kontur.c:73850:21"))).__kontur_v_sum = _assigned9;
-				k_int _assigned10 = ((k_int)(((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_step) - (u64)(((k_int)1LL)))), "kontur.c:73851:28"))).__kontur_v_next));
+				((*List_k__CgFold_at(&k__cg_folds, _index8, "kontur.c:73859:21"))).__kontur_v_sum = _assigned9;
+				k_int _assigned10 = ((k_int)(((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_step) - (u64)(((k_int)1LL)))), "kontur.c:73860:28"))).__kontur_v_next));
 				__kontur_v_step = _assigned10;
 			}
 		}
@@ -685572,7 +685633,7 @@ static bool k__cg_fold_decl(k_int __kontur_v_s, k_int __kontur_v_symbol) {
 }
 
 static void k__cg_fold_item(k_int __kontur_v_fold, k_str __kontur_v_value) {
-	k__CgFold __kontur_v_step = (*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_fold) - (u64)(((k_int)1LL)))), "kontur.c:73859:21"));
+	k__CgFold __kontur_v_step = (*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_fold) - (u64)(((k_int)1LL)))), "kontur.c:73868:21"));
 	k_int __kontur_v_item = ((k_int)((__kontur_v_step).__kontur_v_item));
 	k_String _evaluated1 = k__cg_name(((k_int)(__kontur_v_item)));
 	k_String __kontur_v_saved = _evaluated1;
@@ -686018,7 +686079,7 @@ static k_String k__cg_list_chain(k_int __kontur_v_e) {
 	for (k_int __kontur_v_offset = _start140, _end142 = _limit141; __kontur_v_offset < _end142; __kontur_v_offset++) {
 		k_TempMark _tm143 = k_temp_mark();
 		{
-			k_int __kontur_v_stage = ((k_int)((*List_int_at(&__kontur_v_stages, ((k_int)((u64)(((k_int)((u64)((__kontur_v_stages).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_offset))), "kontur.c:73944:24"))));
+			k_int __kontur_v_stage = ((k_int)((*List_int_at(&__kontur_v_stages, ((k_int)((u64)(((k_int)((u64)((__kontur_v_stages).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_offset))), "kontur.c:73953:24"))));
 			k_int _evaluated144 = k__cg_full(((k_int)(__kontur_v_stage)), ((k_int)(((k_int)1LL))));
 			k_int _eval145 = ((k_int)(_evaluated144));
 			k_int _eval146 = ((k_int)(((k_int)7LL)));
@@ -686765,10 +686826,10 @@ static bool k__cg_packed_sum(k_int __kontur_v_loop) {
 	k_int __kontur_v_id = ((k_int)(_evaluated19));
 	bool _lazy20 = (__kontur_v_id != ((k_int)0LL));
 	if (_lazy20) {
-		_lazy20 = (((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_id) - (u64)(((k_int)1LL)))), "kontur.c:74111:27"))).__kontur_v_reader == __kontur_v_loop);
+		_lazy20 = (((*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_id) - (u64)(((k_int)1LL)))), "kontur.c:74120:27"))).__kontur_v_reader == __kontur_v_loop);
 	}
 	if (_lazy20) {
-		k__CgFold __kontur_v_step = (*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_id) - (u64)(((k_int)1LL)))), "kontur.c:74112:25"));
+		k__CgFold __kontur_v_step = (*List_k__CgFold_at(&k__cg_folds, ((k_int)((u64)(__kontur_v_id) - (u64)(((k_int)1LL)))), "kontur.c:74121:25"));
 		if (((__kontur_v_step).__kontur_v_next == ((k_int)0LL))) {
 			k_String _t1 = {0};
 			k_int _eval21 = ((k_int)((__kontur_v_step).__kontur_v_dst));
@@ -687565,7 +687626,7 @@ static bool k__cg_range_scalar(k_int __kontur_v_e, k_int __kontur_v_lane, k__CgR
 			return _r112;
 		}
 	}
-	k_panic("kontur.c:74260:5", "конец процедуры без return");
+	k_panic("kontur.c:74269:5", "конец процедуры без return");
 }
 
 static bool k__cg_single_update(k_int __kontur_v_s) {
@@ -687779,7 +687840,7 @@ static bool k__cg_keeps_headers(k_int __kontur_v_s, k__CgRangeAccess *__kontur_v
 			return _r113;
 		}
 	}
-	k_panic("kontur.c:74307:5", "конец процедуры без return");
+	k_panic("kontur.c:74316:5", "конец процедуры без return");
 }
 
 static k_int k__cg_unit_cursor(k__CgRangeAccess *__kontur_v_access, k_int __kontur_v_s) {
@@ -687787,7 +687848,7 @@ static k_int k__cg_unit_cursor(k__CgRangeAccess *__kontur_v_access, k_int __kont
 	k_int _evaluated2 = k__cg_right(((k_int)(_evaluated1)));
 	k_int _evaluated3 = k__kb_length_symbol(((k_int)(_evaluated2)));
 	k_int _eval4 = ((k_int)(_evaluated3));
-	k_int _evaluated5 = k__cg_symbol(((k_int)((*List_int_at(&((*__kontur_v_access)).__kontur_v_lists, ((k_int)0LL), "kontur.c:74346:76")))));
+	k_int _evaluated5 = k__cg_symbol(((k_int)((*List_int_at(&((*__kontur_v_access)).__kontur_v_lists, ((k_int)0LL), "kontur.c:74355:76")))));
 	k_int _eval6 = ((k_int)(_evaluated5));
 	bool _evaluated7 = ((void)_eval4, (void)_eval6, (_eval4 == _eval6));
 	if (_evaluated7) {
@@ -687846,7 +687907,7 @@ static k_int k__cg_unit_cursor(k__CgRangeAccess *__kontur_v_access, k_int __kont
 					bool _lazy40 = __kontur_v_advances;
 					if (!_lazy40) {
 						k_int _evaluated41 = k__kb_s(((k_int)(__kontur_v_write)), ((k_int)(((k_int)16LL))));
-						k__LexKind _evaluated42 = ((k__LexKind)k_check_enum((int64_t)(_evaluated41), 95, "LexKind", false, "kontur.c:74360:35"));
+						k__LexKind _evaluated42 = ((k__LexKind)k_check_enum((int64_t)(_evaluated41), 95, "LexKind", false, "kontur.c:74369:35"));
 						k__LexKind _eval43 = _evaluated42;
 						k__LexKind _eval44 = kV10_k__LexKind_PlusAssign;
 						bool _evaluated45 = ((void)_eval43, (void)_eval44, (_eval43 != _eval44));
@@ -688031,7 +688092,7 @@ static bool k__cg_match_exchange(k_int __kontur_v_then, k_int __kontur_v_elem, k
 	bool _lazy35 = _evaluated34;
 	if (_lazy35) {
 		k_int _evaluated36 = k__kb_s(((k_int)(__kontur_v_put)), ((k_int)(((k_int)16LL))));
-		k__LexKind _evaluated37 = ((k__LexKind)k_check_enum((int64_t)(_evaluated36), 95, "LexKind", false, "kontur.c:74394:47"));
+		k__LexKind _evaluated37 = ((k__LexKind)k_check_enum((int64_t)(_evaluated36), 95, "LexKind", false, "kontur.c:74403:47"));
 		k__LexKind _eval38 = _evaluated37;
 		k__LexKind _eval39 = kV10_k__LexKind_Assign;
 		bool _evaluated40 = ((void)_eval38, (void)_eval39, (_eval38 == _eval39));
@@ -688070,7 +688131,7 @@ static bool k__cg_match_exchange(k_int __kontur_v_then, k_int __kontur_v_elem, k
 	bool _lazy62 = _evaluated61;
 	if (_lazy62) {
 		k_int _evaluated63 = k__kb_s(((k_int)(__kontur_v_restore)), ((k_int)(((k_int)16LL))));
-		k__LexKind _evaluated64 = ((k__LexKind)k_check_enum((int64_t)(_evaluated63), 95, "LexKind", false, "kontur.c:74396:51"));
+		k__LexKind _evaluated64 = ((k__LexKind)k_check_enum((int64_t)(_evaluated63), 95, "LexKind", false, "kontur.c:74405:51"));
 		k__LexKind _eval65 = _evaluated64;
 		k__LexKind _eval66 = kV10_k__LexKind_Assign;
 		bool _evaluated67 = ((void)_eval65, (void)_eval66, (_eval65 == _eval66));
@@ -688120,7 +688181,7 @@ static bool k__cg_match_exchange(k_int __kontur_v_then, k_int __kontur_v_elem, k
 	bool _lazy97 = _evaluated96;
 	if (_lazy97) {
 		k_int _evaluated98 = k__kb_s(((k_int)(__kontur_v_step)), ((k_int)(((k_int)16LL))));
-		k__LexKind _evaluated99 = ((k__LexKind)k_check_enum((int64_t)(_evaluated98), 95, "LexKind", false, "kontur.c:74399:48"));
+		k__LexKind _evaluated99 = ((k__LexKind)k_check_enum((int64_t)(_evaluated98), 95, "LexKind", false, "kontur.c:74408:48"));
 		k__LexKind _eval100 = _evaluated99;
 		k__LexKind _eval101 = kV10_k__LexKind_PlusAssign;
 		bool _evaluated102 = ((void)_eval100, (void)_eval101, (_eval100 == _eval101));
@@ -688807,7 +688868,7 @@ static bool k__cg_snapshot_range(k_int __kontur_v_s, k_str __kontur_v_start, k_s
 			}
 		}
 		k_int _eval55 = ((k_int)(__kontur_v_s));
-		k_int _evaluated56 = k__cg_symbol(((k_int)((*List_int_at(&(__kontur_v_access).__kontur_v_lists, ((k_int)0LL), "kontur.c:74546:50")))));
+		k_int _evaluated56 = k__cg_symbol(((k_int)((*List_int_at(&(__kontur_v_access).__kontur_v_lists, ((k_int)0LL), "kontur.c:74555:50")))));
 		k_int _eval57 = ((k_int)(_evaluated56));
 		k_int _eval58 = ((k_int)(__kontur_v_cursor));
 		k_str _eval59 = __kontur_v_start;
@@ -688848,7 +688909,7 @@ static bool k__cg_snapshot_range(k_int __kontur_v_s, k_str __kontur_v_start, k_s
 		{
 			k_int _evaluated69 = k__cg_symbol(((k_int)((&(__kontur_v_access).__kontur_v_lists)->data[__kontur_v_i])));
 			k_int _eval70 = ((k_int)(_evaluated69));
-			k_str _eval71 = k_String_view((*List_String_at(&__kontur_v_saved, __kontur_v_i, "kontur.c:74562:52")));
+			k_str _eval71 = k_String_view((*List_String_at(&__kontur_v_saved, __kontur_v_i, "kontur.c:74571:52")));
 			((void)_eval70, (void)_eval71, k__cg_rename(_eval70, _eval71));
 			(void)(((void)0));
 		}
@@ -688953,7 +689014,7 @@ static bool k__cg_disjoint_range(k_int __kontur_v_s, k_str __kontur_v_start, k_s
 		return _r46;
 	}
 	k_String _t1 = {0};
-	k_String _evaluated47 = (k_String_drop(&_t1), _t1 = k__cg_expr(((k_int)((*List_int_at(&(__kontur_v_access).__kontur_v_lists, ((k_int)0LL), "kontur.c:74582:40"))))), _t1);
+	k_String _evaluated47 = (k_String_drop(&_t1), _t1 = k__cg_expr(((k_int)((*List_int_at(&(__kontur_v_access).__kontur_v_lists, ((k_int)0LL), "kontur.c:74591:40"))))), _t1);
 	k_String _evaluated48 = k__cg_span(k_String_view(_evaluated47));
 	k_String __kontur_v_dst = _evaluated48;
 	k_String_drop(&_t1);
@@ -688964,7 +689025,7 @@ static bool k__cg_disjoint_range(k_int __kontur_v_s, k_str __kontur_v_start, k_s
 		k_TempMark _tm52 = k_temp_mark();
 		{
 			k_String _t2 = {0};
-			k_String _evaluated53 = (k_String_drop(&_t2), _t2 = k__cg_expr(((k_int)((*List_int_at(&(__kontur_v_access).__kontur_v_lists, __kontur_v_i, "kontur.c:74585:44"))))), _t2);
+			k_String _evaluated53 = (k_String_drop(&_t2), _t2 = k__cg_expr(((k_int)((*List_int_at(&(__kontur_v_access).__kontur_v_lists, __kontur_v_i, "kontur.c:74594:44"))))), _t2);
 			k_String _evaluated54 = k__cg_span(k_String_view(_evaluated53));
 			k_String __kontur_v_src = _evaluated54;
 			k_String_drop(&_t2);
@@ -689896,7 +689957,7 @@ static bool k__cg_column_value(k_int __kontur_v_e, k_int __kontur_v_lane) {
 			return _r71;
 		}
 	}
-	k_panic("kontur.c:74726:5", "конец процедуры без return");
+	k_panic("kontur.c:74735:5", "конец процедуры без return");
 }
 
 static bool k__cg_column_step(k_int __kontur_v_body) {
@@ -690079,7 +690140,7 @@ static bool k__cg_column_step(k_int __kontur_v_body) {
 				return _r112;
 			}
 			k_int _evaluated113 = k__kb_s(((k_int)(__kontur_v_a)), ((k_int)(((k_int)16LL))));
-			k__LexKind _evaluated114 = ((k__LexKind)k_check_enum((int64_t)(_evaluated113), 95, "LexKind", false, "kontur.c:74781:22"));
+			k__LexKind _evaluated114 = ((k__LexKind)k_check_enum((int64_t)(_evaluated113), 95, "LexKind", false, "kontur.c:74790:22"));
 			k__LexKind __kontur_v_op = _evaluated114;
 			bool _lazy115 = (__kontur_v_op != kV10_k__LexKind_Assign);
 			if (_lazy115) {
@@ -690236,11 +690297,11 @@ static void k__cg_column_chunk(k_int __kontur_v_procedure, List_String __kontur_
 			k_text_str(&_tx33, K_STR(".data + "));
 			k_text_str(&_tx33, __kontur_v_lo);
 			k_text_str(&_tx33, K_STR(", "));
-			k_text_str(&_tx33, k_String_view((*List_String_at(&__kontur_v_items, __kontur_v_i, "kontur.c:74805:57"))));
+			k_text_str(&_tx33, k_String_view((*List_String_at(&__kontur_v_items, __kontur_v_i, "kontur.c:74814:57"))));
 			k_text_str(&_tx33, K_STR(", (size_t)"));
 			k_text_str(&_tx33, __kontur_v_size);
 			k_text_str(&_tx33, K_STR(" * sizeof(*"));
-			k_text_str(&_tx33, k_String_view((*List_String_at(&__kontur_v_items, __kontur_v_i, "kontur.c:74805:94"))));
+			k_text_str(&_tx33, k_String_view((*List_String_at(&__kontur_v_items, __kontur_v_i, "kontur.c:74814:94"))));
 			k_str _evaluated34 = (k_text_str(&_tx33, K_STR("));")), k_text_temp(&_tx33));
 			k__cg_line(_evaluated34);
 			(void)(((void)0));
@@ -690374,7 +690435,7 @@ static bool k__cg_column_tiles(k_int __kontur_v_s, k_int __kontur_v_call, k_str 
 			k_int __kontur_v_arg = ((k_int)(_evaluated72));
 			k_int _evaluated73 = kc_tc_parameter(((k_int)(((k_int)__kontur_v_p))), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)1LL))));
 			i64 _evaluated74 = ((i64)_evaluated73);
-			k__ParameterMode _evaluated75 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated74), 3, "ParameterMode", false, "kontur.c:74825:25"));
+			k__ParameterMode _evaluated75 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated74), 3, "ParameterMode", false, "kontur.c:74834:25"));
 			k__ParameterMode _eval76 = _evaluated75;
 			k__ParameterMode _eval77 = kV16_k__ParameterMode_Mutate;
 			bool _evaluated78 = ((void)_eval76, (void)_eval77, (_eval76 != _eval77));
@@ -690499,7 +690560,7 @@ static bool k__cg_column_tiles(k_int __kontur_v_s, k_int __kontur_v_call, k_str 
 		return _r151;
 	}
 	k_Text _tx152 = (k_Text){0};
-	k_text_str(&_tx152, k_String_view((*List_String_at(&__kontur_v_columns, ((k_int)0LL), "kontur.c:74842:24"))));
+	k_text_str(&_tx152, k_String_view((*List_String_at(&__kontur_v_columns, ((k_int)0LL), "kontur.c:74851:24"))));
 	k_String _formatted153 = (k_text_str(&_tx152, K_STR(".len")), k_text_owned(&_tx152));
 	k_String __kontur_v_length = k_String_take(&_formatted153);
 	k_String_drop(&_formatted153);
@@ -690528,7 +690589,7 @@ static bool k__cg_column_tiles(k_int __kontur_v_s, k_int __kontur_v_call, k_str 
 	for (i64 __kontur_v_i = _start157, _end159 = _limit158; __kontur_v_i < _end159; __kontur_v_i++) {
 		k_TempMark _tm160 = k_temp_mark();
 		{
-			k_str __kontur_v_x = k_String_view((*List_String_at(&__kontur_v_columns, __kontur_v_i, "kontur.c:74847:21")));
+			k_str __kontur_v_x = k_String_view((*List_String_at(&__kontur_v_columns, __kontur_v_i, "kontur.c:74856:21")));
 			k_Text _tx161 = (k_Text){.temporary = true};
 			k_text_str(&_tx161, K_STR("    && "));
 			k_text_str(&_tx161, __kontur_v_x);
@@ -690543,7 +690604,7 @@ static bool k__cg_column_tiles(k_int __kontur_v_s, k_int __kontur_v_call, k_str 
 			for (i64 __kontur_v_j = _start163, _end165 = _limit164; __kontur_v_j < _end165; __kontur_v_j++) {
 				k_TempMark _tm166 = k_temp_mark();
 				{
-					k_str __kontur_v_y = k_String_view((*List_String_at(&__kontur_v_columns, __kontur_v_j, "kontur.c:74850:25")));
+					k_str __kontur_v_y = k_String_view((*List_String_at(&__kontur_v_columns, __kontur_v_j, "kontur.c:74859:25")));
 					k_Text _tx167 = (k_Text){.temporary = true};
 					k_text_str(&_tx167, K_STR("    && k_mem_apart("));
 					k_text_str(&_tx167, __kontur_v_x);
@@ -691485,7 +691546,7 @@ static void k__cg_parallel_merge(k_int __kontur_v_s, k__CgParallel *__kontur_v_p
 			k_String _evaluated7 = k__cg_reduction_target(((k_int)(__kontur_v_symbol)));
 			k_String __kontur_v_a = _evaluated7;
 			k_Text _tx8 = (k_Text){0};
-			k_text_str(&_tx8, k_String_view((*List_String_at(&((*__kontur_v_plan)).__kontur_v_parts, __kontur_v_i, "kontur.c:75053:26"))));
+			k_text_str(&_tx8, k_String_view((*List_String_at(&((*__kontur_v_plan)).__kontur_v_parts, __kontur_v_i, "kontur.c:75062:26"))));
 			k_text_str(&_tx8, K_STR("["));
 			k_text_str(&_tx8, k_String_view(__kontur_v_k));
 			k_String _formatted9 = (k_text_str(&_tx8, K_STR("]")), k_text_owned(&_tx8));
@@ -691607,7 +691668,7 @@ static List_k__CgCapture k__cg_parallel_bind(k_int __kontur_v_s, k__CgParallel *
 			(void)(((void)0));
 			bool _evaluated17 = (Map_int__int_ref(&((*__kontur_v_plan)).__kontur_v_slots, ((k_int)(__kontur_v_symbol))) != NULL);
 			if (_evaluated17) {
-				k_int __kontur_v_slot = ((k_int)(((k_int)((u64)((*Map_int__int_at(&((*__kontur_v_plan)).__kontur_v_slots, ((k_int)(__kontur_v_symbol)), "kontur.c:75075:31"))) - (u64)(((k_int)1LL))))));
+				k_int __kontur_v_slot = ((k_int)(((k_int)((u64)((*Map_int__int_at(&((*__kontur_v_plan)).__kontur_v_slots, ((k_int)(__kontur_v_symbol)), "kontur.c:75084:31"))) - (u64)(((k_int)1LL))))));
 				k_int _eval18 = ((k_int)(__kontur_v_symbol));
 				k_Text _tx19 = (k_Text){.temporary = true};
 				k_text_str(&_tx19, K_STR("_red"));
@@ -691928,13 +691989,13 @@ static void k__cg_parallel(k_int __kontur_v_s) {
 	if (_lazy47) {
 		_lazy47 = ((k__cg_pending).len == k__cg_pre_base);
 	}
-	((_lazy47) ? (void)0 : k_panic("kontur.c:75151:11", "assert не выполнился"));
+	((_lazy47) ? (void)0 : k_panic("kontur.c:75160:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _assigned48 = ((k_int)(__kontur_v_saved_scopes));
 	k__cg_scope_base = _assigned48;
 	k_int _assigned49 = ((k_int)(__kontur_v_saved_pre));
 	k__cg_pre_base = _assigned49;
-	((((k__cg).__kontur_v_indent == ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:75154:11", "assert не выполнился"));
+	((((k__cg).__kontur_v_indent == ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:75163:11", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _evaluated50 = kc_cp_helpers();
 	i64 _evaluated51 = ((i64)_evaluated50);
@@ -692724,7 +692785,7 @@ static bool k__cg_match_read(k_int __kontur_v_e) {
 			return _r68;
 		}
 	}
-	k_panic("kontur.c:75265:5", "конец процедуры без return");
+	k_panic("kontur.c:75274:5", "конец процедуры без return");
 }
 
 static bool k__cg_match_stream(k_int __kontur_v_decl, k_int __kontur_v_loop) {
@@ -694246,7 +694307,7 @@ static bool k__cg_compact_input(k_int __kontur_v_p, k_int __kontur_v_call, k_int
 			if (!_lazy45) {
 				k_int _evaluated46 = kc_tc_parameter(((k_int)(__kontur_v_p)), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)1LL))));
 				i64 _evaluated47 = ((i64)_evaluated46);
-				k__ParameterMode _evaluated48 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated47), 3, "ParameterMode", false, "kontur.c:75510:66"));
+				k__ParameterMode _evaluated48 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated47), 3, "ParameterMode", false, "kontur.c:75519:66"));
 				k__ParameterMode _eval49 = _evaluated48;
 				k__ParameterMode _eval50 = kV16_k__ParameterMode_Mutate;
 				bool _evaluated51 = ((void)_eval49, (void)_eval50, (_eval49 == _eval50));
@@ -694578,7 +694639,7 @@ static void k__cg_plan_reuse(void) {
 					if (!_lazy127) {
 						k_int _evaluated128 = kc_tc_parameter(((k_int)(((k_int)__kontur_v_p))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)1LL))));
 						i64 _evaluated129 = ((i64)_evaluated128);
-						k__ParameterMode _evaluated130 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated129), 3, "ParameterMode", false, "kontur.c:75571:26"));
+						k__ParameterMode _evaluated130 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated129), 3, "ParameterMode", false, "kontur.c:75580:26"));
 						k__ParameterMode _eval131 = _evaluated130;
 						k__ParameterMode _eval132 = kV16_k__ParameterMode_Read;
 						bool _evaluated133 = ((void)_eval131, (void)_eval132, (_eval131 != _eval132));
@@ -695033,7 +695094,7 @@ static k_int k__cp_utf8_width(k_str __kontur_v_text, k_int __kontur_v_start, k_i
 		k_int _r5 = ((k_int)(((k_int)0LL)));
 		return _r5;
 	}
-	u8 __kontur_v_next = k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) + (u64)(((k_int)1LL)))), "kontur.c:75673:17");
+	u8 __kontur_v_next = k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) + (u64)(((k_int)1LL)))), "kontur.c:75682:17");
 	bool _lazy6 = (__kontur_v_first == ((k_int)224LL));
 	if (_lazy6) {
 		_lazy6 = (__kontur_v_next < ((u8)160LL));
@@ -695070,7 +695131,7 @@ static k_int k__cp_utf8_width(k_str __kontur_v_text, k_int __kontur_v_start, k_i
 	k_int _limit15 = __kontur_v_n;
 	for (k_int __kontur_v_i = _start14, _end16 = _limit15; __kontur_v_i < _end16; __kontur_v_i++) {
 		{
-			if (((k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) + (u64)(__kontur_v_i))), "kontur.c:75679:17") & ((u8)192LL)) != ((u8)128LL))) {
+			if (((k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) + (u64)(__kontur_v_i))), "kontur.c:75688:17") & ((u8)192LL)) != ((u8)128LL))) {
 				k_int _r17 = ((k_int)(((k_int)0LL)));
 				return _r17;
 			}
@@ -695090,22 +695151,22 @@ static k_String k__cp_escape(k_str __kontur_v_text) {
 		bool _condition2 = (__kontur_v_i < (__kontur_v_text).len);
 		if (!_condition2) break;
 		{
-			k_int __kontur_v_ch = ((k_int)(((k_int)k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:75693:23"))));
+			k_int __kontur_v_ch = ((k_int)(((k_int)k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:75702:23"))));
 			bool _lazy3 = (__kontur_v_ch == ((k_int)192LL));
 			if (_lazy3) {
 				_lazy3 = (((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))) < (__kontur_v_text).len);
 			}
 			bool _lazy4 = _lazy3;
 			if (_lazy4) {
-				bool _lazy5 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:75694:51") == ((u8)192LL));
+				bool _lazy5 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:75703:51") == ((u8)192LL));
 				if (!_lazy5) {
-					_lazy5 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:75694:74") == ((u8)128LL));
+					_lazy5 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:75703:74") == ((u8)128LL));
 				}
 				_lazy4 = _lazy5;
 			}
 			if (_lazy4) {
 				k_int _choice6 = {0};
-				if ((k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:75695:32") == ((u8)192LL))) {
+				if ((k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:75704:32") == ((u8)192LL))) {
 					_choice6 = ((k_int)(((k_int)192LL)));
 				} else {
 					_choice6 = ((k_int)(((k_int)0LL)));
@@ -695157,7 +695218,7 @@ static k_String k__cp_escape(k_str __kontur_v_text) {
 									k_str _eval13 = __kontur_v_text;
 									k_int _eval14 = __kontur_v_i;
 									k_int _eval15 = ((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_n)));
-									k_String_push(&__kontur_v_out, k_str_slice(_eval13, _eval14, _eval15, false, "kontur.c:75713:30"));
+									k_String_push(&__kontur_v_out, k_str_slice(_eval13, _eval14, _eval15, false, "kontur.c:75722:30"));
 									(void)(((void)0));
 									k_int _old16 = __kontur_v_i;
 									k_int _rhs17 = ((k_int)(__kontur_v_n));
@@ -695510,7 +695571,7 @@ static k__TiEntry k__ti_array(k_int __kontur_v_elem, k_int __kontur_v_argument, 
 	k_String __kontur_v_name = _evaluated48;
 	bool _lazy49 = ((__kontur_v_name).len > ((k_int)0LL));
 	if (_lazy49) {
-		_lazy49 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:75852:28") == ((u8)42LL));
+		_lazy49 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:75861:28") == ((u8)42LL));
 	}
 	if (_lazy49) {
 		k_Text _tx50 = (k_Text){0};
@@ -695656,7 +695717,7 @@ static k__TiEntry k__ti_list(k_int __kontur_v_elem, k_int __kontur_v_block, k__T
 		}
 	}
 	k_String_drop(&__kontur_v_name);
-	k_panic("kontur.c:75860:5", "конец процедуры без return");
+	k_panic("kontur.c:75869:5", "конец процедуры без return");
 }
 
 static k__TiEntry k__ti_describe(k__TcTypeKind __kontur_v_kind, k_int __kontur_v_elem, k_int __kontur_v_arg, k__TiShape __kontur_v_shape) {
@@ -696085,7 +696146,7 @@ static k__TiEntry k__ti_describe(k__TcTypeKind __kontur_v_kind, k_int __kontur_v
 			k_String_drop(&__kontur_v_name);
 			return _r194;
 		} else {
-			((false) ? (void)0 : k_panic("kontur.c:75923:15", "assert не выполнился"));
+			((false) ? (void)0 : k_panic("kontur.c:75932:15", "assert не выполнился"));
 			(void)(((void)0));
 			k__TiEntry _r195 = ((k__TiEntry){0});
 			k_String_drop(&__kontur_v_name);
@@ -696093,7 +696154,7 @@ static k__TiEntry k__ti_describe(k__TcTypeKind __kontur_v_kind, k_int __kontur_v
 		}
 	}
 	k_String_drop(&__kontur_v_name);
-	k_panic("kontur.c:75875:5", "конец процедуры без return");
+	k_panic("kontur.c:75884:5", "конец процедуры без return");
 }
 
 static k_int k__ti_type(k__TcTypeKind __kontur_v_kind, k_int __kontur_v_elem, k_int __kontur_v_argument, k__TiShape __kontur_v_shape) {
@@ -696414,7 +696475,7 @@ static k_String k__ti_signature_name(k_int __kontur_v_parameters, k_int __kontur
 			i64 __kontur_v_param = _evaluated6;
 			k_int _evaluated7 = kc_tr_parameter(((k_int)(((k_int)__kontur_v_param))), ((k_int)(((k_int)0LL))));
 			i64 _evaluated8 = ((i64)_evaluated7);
-			k__ParameterMode _evaluated9 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated8), 3, "ParameterMode", false, "kontur.c:76046:30"));
+			k__ParameterMode _evaluated9 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated8), 3, "ParameterMode", false, "kontur.c:76055:30"));
 			k__ParameterMode __kontur_v_mode = _evaluated9;
 			k_int _evaluated10 = kc_tr_parameter(((k_int)(((k_int)__kontur_v_param))), ((k_int)(((k_int)1LL))));
 			i64 _evaluated11 = ((i64)_evaluated10);
@@ -696921,9 +696982,9 @@ static k_int k__ti_lookup(k_str __kontur_v_name) {
 static k_int k__ti_vector(k_int __kontur_v_width, bool __kontur_v_integer) {
 	k_int _choice1 = {0};
 	if (__kontur_v_integer) {
-		_choice1 = ((k_int)(((k__builtins).__kontur_v_ivec).a[k_check_index(__kontur_v_width, 5, "kontur.c:76218:74")]));
+		_choice1 = ((k_int)(((k__builtins).__kontur_v_ivec).a[k_check_index(__kontur_v_width, 5, "kontur.c:76227:74")]));
 	} else {
-		_choice1 = ((k_int)(((k__builtins).__kontur_v_vec).a[k_check_index(__kontur_v_width, 5, "kontur.c:76218:96")]));
+		_choice1 = ((k_int)(((k__builtins).__kontur_v_vec).a[k_check_index(__kontur_v_width, 5, "kontur.c:76227:96")]));
 	}
 	k_int _r2 = ((k_int)(_choice1));
 	return _r2;
@@ -696942,7 +697003,7 @@ K_EXPORT k_int kc_ti_lookup(k_int __kontur_v_name) {
 static bool k__ci_identifier(k_str __kontur_v_name, bool __kontur_v_readable) {
 	bool _lazy1 = ((__kontur_v_name).len == ((k_int)0LL));
 	if (!_lazy1) {
-		bool _evaluated2 = k__digit(k_str_at(__kontur_v_name, ((k_int)0LL), "kontur.c:76228:35"));
+		bool _evaluated2 = k__digit(k_str_at(__kontur_v_name, ((k_int)0LL), "kontur.c:76237:35"));
 		_lazy1 = _evaluated2;
 	}
 	bool _evaluated3 = _lazy1;
@@ -696961,7 +697022,7 @@ static bool k__ci_identifier(k_str __kontur_v_name, bool __kontur_v_readable) {
 		bool _condition8 = (__kontur_v_i < (__kontur_v_name).len);
 		if (!_condition8) break;
 		{
-			u8 __kontur_v_ch = k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76233:19");
+			u8 __kontur_v_ch = k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76242:19");
 			bool _lazy9 = (__kontur_v_ch < ((u8)128LL));
 			if (_lazy9) {
 				bool _evaluated10 = k__letter(__kontur_v_ch);
@@ -696988,7 +697049,7 @@ static bool k__ci_identifier(k_str __kontur_v_name, bool __kontur_v_readable) {
 				bool _r18 = false;
 				return _r18;
 			}
-			u8 __kontur_v_tail = k_str_at(__kontur_v_name, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:76241:21");
+			u8 __kontur_v_tail = k_str_at(__kontur_v_name, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:76250:21");
 			bool _lazy19 = (__kontur_v_ch == ((u8)208LL));
 			if (_lazy19) {
 				bool _lazy20 = (__kontur_v_tail >= ((u8)144LL));
@@ -697042,10 +697103,10 @@ static k_String k__ci_encoded(k_str __kontur_v_name, k_str __kontur_v_prefix) {
 	k_int _limit4 = (__kontur_v_name).len;
 	for (k_int __kontur_v_i = _start3, _end5 = _limit4; __kontur_v_i < _end5; __kontur_v_i++) {
 		{
-			k_int __kontur_v_ch = ((k_int)(((k_int)k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76257:23"))));
-			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_digits, ((k_int)((__kontur_v_ch) >> ((((k_int)4LL)) & 63))), "kontur.c:76258:24"));
+			k_int __kontur_v_ch = ((k_int)(((k_int)k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76266:23"))));
+			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_digits, ((k_int)((__kontur_v_ch) >> ((((k_int)4LL)) & 63))), "kontur.c:76267:24"));
 			(void)(((void)0));
-			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_digits, (__kontur_v_ch & ((k_int)15LL)), "kontur.c:76259:24"));
+			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_digits, (__kontur_v_ch & ((k_int)15LL)), "kontur.c:76268:24"));
 			(void)(((void)0));
 		}
 	}
@@ -697086,7 +697147,7 @@ static k_String k__ci_local(k_str __kontur_v_name) {
 		k_text_str(&_tx4, __kontur_v_prefix);
 		k_str _eval5 = __kontur_v_name;
 		k_int _eval6 = ((k_int)9LL);
-		k_text_str(&_tx4, k_str_slice(_eval5, _eval6, 0, true, "kontur.c:76275:30"));
+		k_text_str(&_tx4, k_str_slice(_eval5, _eval6, 0, true, "kontur.c:76284:30"));
 		k_String _formatted7 = (k_text_owned(&_tx4));
 		k_String _r8 = k_String_take(&_formatted7);
 		k_String_drop(&_formatted7);
@@ -697113,7 +697174,7 @@ static k_String k__ci_local(k_str __kontur_v_name) {
 	k_int _limit16 = (__kontur_v_name).len;
 	for (k_int __kontur_v_i = _start15, _end17 = _limit16; __kontur_v_i < _end17; __kontur_v_i++) {
 		{
-			if ((k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76281:16") >= ((u8)128LL))) {
+			if ((k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76290:16") >= ((u8)128LL))) {
 				k_String _evaluated18 = k__ci_encoded(__kontur_v_name, K_STR("__kontur_u_"));
 				k_String _r19 = _evaluated18;
 				return _r19;
@@ -697139,7 +697200,7 @@ static k_String k__ci_upper(k_str __kontur_v_name) {
 	k_int _limit3 = (__kontur_v_name).len;
 	for (k_int __kontur_v_i = _start2, _end4 = _limit3; __kontur_v_i < _end4; __kontur_v_i++) {
 		{
-			u8 __kontur_v_c = k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76292:18");
+			u8 __kontur_v_c = k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76301:18");
 			bool _lazy5 = (__kontur_v_c >= ((u8)97LL));
 			if (_lazy5) {
 				_lazy5 = (__kontur_v_c <= ((u8)122LL));
@@ -697177,7 +697238,7 @@ static k_String k__ti_part(k_int __kontur_v_t) {
 			k_text_str(&_tx6, K_STR("Const_neg_"));
 			k_str _eval7 = k_String_view(__kontur_v_text);
 			k_int _eval8 = ((k_int)1LL);
-			k_text_str(&_tx6, k_str_slice(_eval7, _eval8, 0, true, "kontur.c:76304:36"));
+			k_text_str(&_tx6, k_str_slice(_eval7, _eval8, 0, true, "kontur.c:76313:36"));
 			k_String _formatted9 = (k_text_owned(&_tx6));
 			k_String _r10 = k_String_take(&_formatted9);
 			k_String_drop(&_formatted9);
@@ -697378,7 +697439,7 @@ static k_String k__ti_part(k_int __kontur_v_t) {
 			k_text_str(&_tx90, K_STR("C_"));
 			k_str _eval91 = k_String_view(__kontur_v_code);
 			k_int _eval92 = ((k_int)7LL);
-			k_String _evaluated93 = (k_String_drop(&_t12), _t12 = k__ci_component(k_str_slice(_eval91, _eval92, 0, true, "kontur.c:76346:41")), _t12);
+			k_String _evaluated93 = (k_String_drop(&_t12), _t12 = k__ci_component(k_str_slice(_eval91, _eval92, 0, true, "kontur.c:76355:41")), _t12);
 			k_text_str(&_tx90, k_String_view(_evaluated93));
 			k_String _formatted94 = (k_text_owned(&_tx90));
 			k_String _r95 = k_String_take(&_formatted94);
@@ -697395,7 +697456,7 @@ static k_String k__ti_part(k_int __kontur_v_t) {
 			k_text_str(&_tx97, K_STR("C_"));
 			k_str _eval98 = k_String_view(__kontur_v_code);
 			k_int _eval99 = ((k_int)6LL);
-			k_String _evaluated100 = (k_String_drop(&_t13), _t13 = k__ci_component(k_str_slice(_eval98, _eval99, 0, true, "kontur.c:76349:41")), _t13);
+			k_String _evaluated100 = (k_String_drop(&_t13), _t13 = k__ci_component(k_str_slice(_eval98, _eval99, 0, true, "kontur.c:76358:41")), _t13);
 			k_text_str(&_tx97, k_String_view(_evaluated100));
 			k_String _formatted101 = (k_text_owned(&_tx97));
 			k_String _r102 = k_String_take(&_formatted101);
@@ -697940,7 +698001,7 @@ static bool k__conditional_enabled(k_str __kontur_v_chain, k_str __kontur_v_id) 
 			for (;;) {
 				bool _lazy2 = (__kontur_v_stop < (__kontur_v_chain).len);
 				if (_lazy2) {
-					_lazy2 = (k_str_at(__kontur_v_chain, __kontur_v_stop, "kontur.c:76514:38") != ((u8)44LL));
+					_lazy2 = (k_str_at(__kontur_v_chain, __kontur_v_stop, "kontur.c:76523:38") != ((u8)44LL));
 				}
 				bool _condition3 = _lazy2;
 				if (!_condition3) break;
@@ -697955,7 +698016,7 @@ static bool k__conditional_enabled(k_str __kontur_v_chain, k_str __kontur_v_id) 
 			for (;;) {
 				bool _lazy6 = (__kontur_v_first < __kontur_v_last);
 				if (_lazy6) {
-					bool _evaluated7 = k__sh_space(k_str_at(__kontur_v_chain, __kontur_v_first, "kontur.c:76518:43"));
+					bool _evaluated7 = k__sh_space(k_str_at(__kontur_v_chain, __kontur_v_first, "kontur.c:76527:43"));
 					_lazy6 = _evaluated7;
 				}
 				bool _evaluated8 = _lazy6;
@@ -697970,7 +698031,7 @@ static bool k__conditional_enabled(k_str __kontur_v_chain, k_str __kontur_v_id) 
 			for (;;) {
 				bool _lazy12 = (__kontur_v_last > __kontur_v_first);
 				if (_lazy12) {
-					bool _evaluated13 = k__sh_space(k_str_at(__kontur_v_chain, ((k_int)((u64)(__kontur_v_last) - (u64)(((k_int)1LL)))), "kontur.c:76521:43"));
+					bool _evaluated13 = k__sh_space(k_str_at(__kontur_v_chain, ((k_int)((u64)(__kontur_v_last) - (u64)(((k_int)1LL)))), "kontur.c:76530:43"));
 					_lazy12 = _evaluated13;
 				}
 				bool _evaluated14 = _lazy12;
@@ -697985,7 +698046,7 @@ static bool k__conditional_enabled(k_str __kontur_v_chain, k_str __kontur_v_id) 
 			k_str _eval18 = __kontur_v_chain;
 			k_int _eval19 = __kontur_v_first;
 			k_int _eval20 = __kontur_v_last;
-			if (k_str_eq(k_str_slice(_eval18, _eval19, _eval20, false, "kontur.c:76524:17"), __kontur_v_id)) {
+			if (k_str_eq(k_str_slice(_eval18, _eval19, _eval20, false, "kontur.c:76533:17"), __kontur_v_id)) {
 				bool _r21 = true;
 				return _r21;
 			}
@@ -698002,7 +698063,7 @@ static void k__cli_define(k_str __kontur_v_text) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_end < (__kontur_v_text).len);
 		if (_lazy1) {
-			_lazy1 = (k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:76536:31") != ((u8)61LL));
+			_lazy1 = (k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:76545:31") != ((u8)61LL));
 		}
 		bool _condition2 = _lazy1;
 		if (!_condition2) break;
@@ -698014,10 +698075,10 @@ static void k__cli_define(k_str __kontur_v_text) {
 	}
 	k_str _eval5 = __kontur_v_text;
 	k_int _eval6 = __kontur_v_end;
-	k_str __kontur_v_name = k_str_slice(_eval5, 0, _eval6, false, "kontur.c:76539:18");
+	k_str __kontur_v_name = k_str_slice(_eval5, 0, _eval6, false, "kontur.c:76548:18");
 	bool _lazy7 = ((__kontur_v_name).len == ((k_int)0LL));
 	if (!_lazy7) {
-		bool _evaluated8 = k__letter(k_str_at(__kontur_v_name, ((k_int)0LL), "kontur.c:76540:37"));
+		bool _evaluated8 = k__letter(k_str_at(__kontur_v_name, ((k_int)0LL), "kontur.c:76549:37"));
 		bool _evaluated9 = (!_evaluated8);
 		_lazy7 = _evaluated9;
 	}
@@ -698071,11 +698132,11 @@ static void k__cli_define(k_str __kontur_v_text) {
 	for (k_int __kontur_v_i = _start27, _end29 = _limit28; __kontur_v_i < _end29; __kontur_v_i++) {
 		k_TempMark _tm30 = k_temp_mark();
 		{
-			bool _evaluated31 = k__letter(k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76545:24"));
+			bool _evaluated31 = k__letter(k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76554:24"));
 			bool _evaluated32 = (!_evaluated31);
 			bool _lazy33 = _evaluated32;
 			if (_lazy33) {
-				bool _evaluated34 = k__digit(k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76545:43"));
+				bool _evaluated34 = k__digit(k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:76554:43"));
 				bool _evaluated35 = (!_evaluated34);
 				_lazy33 = _evaluated35;
 			}
@@ -698111,7 +698172,7 @@ static void k__cli_define(k_str __kontur_v_text) {
 	if ((__kontur_v_end < (__kontur_v_text).len)) {
 		k_str _eval46 = __kontur_v_text;
 		k_int _eval47 = ((k_int)((u64)(__kontur_v_end) + (u64)(((k_int)1LL))));
-		k_int _evaluated48 = k__tc_native_text(k_str_slice(_eval46, _eval47, 0, true, "kontur.c:76550:50"));
+		k_int _evaluated48 = k__tc_native_text(k_str_slice(_eval46, _eval47, 0, true, "kontur.c:76559:50"));
 		_choice45 = ((k_int)(_evaluated48));
 	} else {
 		k_int _evaluated49 = k__tc_native_text(K_STR("true"));
@@ -698163,7 +698224,7 @@ static k_int k__build_flag(k_str __kontur_v_name) {
 	if (_evaluated12) {
 		k_str _eval13 = __kontur_v_name;
 		k_int _eval14 = ((k_int)9LL);
-		k_str __kontur_v_id = k_str_slice(_eval13, _eval14, 0, true, "kontur.c:76569:20");
+		k_str __kontur_v_id = k_str_slice(_eval13, _eval14, 0, true, "kontur.c:76578:20");
 		{
 			k_str _s15 = __kontur_v_id;
 			if (k_str_eq(_s15, K_STR("gl")) || k_str_eq(_s15, K_STR("gl2")) || k_str_eq(_s15, K_STR("gles")) || k_str_eq(_s15, K_STR("gles2")) || k_str_eq(_s15, K_STR("vulkan")) || k_str_eq(_s15, K_STR("d3d11")) || k_str_eq(_s15, K_STR("d3d12")) || k_str_eq(_s15, K_STR("metal")) || k_str_eq(_s15, K_STR("webgl1")) || k_str_eq(_s15, K_STR("webgl2")) || k_str_eq(_s15, K_STR("webgpu")) || k_str_eq(_s15, K_STR("noop"))) {
@@ -698195,7 +698256,7 @@ static k__LexKind k__when_kind(k__WhenCursor __kontur_v_w) {
 	if (((__kontur_v_w).__kontur_v_at < (__kontur_v_w).__kontur_v_end)) {
 		k_int _evaluated2 = kc_token_kind(((k_int)((__kontur_v_w).__kontur_v_at)));
 		i64 _evaluated3 = ((i64)_evaluated2);
-		k__LexKind _evaluated4 = ((k__LexKind)k_check_enum((int64_t)(_evaluated3), 95, "LexKind", false, "kontur.c:76596:66"));
+		k__LexKind _evaluated4 = ((k__LexKind)k_check_enum((int64_t)(_evaluated3), 95, "LexKind", false, "kontur.c:76605:66"));
 		_choice1 = _evaluated4;
 	} else {
 		_choice1 = kV10_k__LexKind_EOF;
@@ -698289,7 +698350,7 @@ static k__WhenValue k__when_atom(k__WhenCursor *__kontur_v_w) {
 			((*__kontur_v_w)).__kontur_v_at = ((k_int)((u64)(_old34) + (u64)(_rhs35)));
 			k_int _evaluated36 = kc_token_kind(((k_int)(__kontur_v_at)));
 			i64 _evaluated37 = ((i64)_evaluated36);
-			k__LexKind _evaluated38 = ((k__LexKind)k_check_enum((int64_t)(_evaluated37), 95, "LexKind", false, "kontur.c:76624:40"));
+			k__LexKind _evaluated38 = ((k__LexKind)k_check_enum((int64_t)(_evaluated37), 95, "LexKind", false, "kontur.c:76633:40"));
 			k__LexKind _eval39 = _evaluated38;
 			k__LexKind _eval40 = kV10_k__LexKind_KwTrue;
 			bool _evaluated41 = ((void)_eval39, (void)_eval40, (_eval39 == _eval40));
@@ -698318,7 +698379,7 @@ static k__WhenValue k__when_atom(k__WhenCursor *__kontur_v_w) {
 			if (_lazy55) {
 				k_int _evaluated56 = kc_token_kind(((k_int)(((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL)))))));
 				i64 _evaluated57 = ((i64)_evaluated56);
-				k__LexKind _evaluated58 = ((k__LexKind)k_check_enum((int64_t)(_evaluated57), 95, "LexKind", false, "kontur.c:76629:61"));
+				k__LexKind _evaluated58 = ((k__LexKind)k_check_enum((int64_t)(_evaluated57), 95, "LexKind", false, "kontur.c:76638:61"));
 				k__LexKind _eval59 = _evaluated58;
 				k__LexKind _eval60 = kV10_k__LexKind_Dot;
 				bool _evaluated61 = ((void)_eval59, (void)_eval60, (_eval59 == _eval60));
@@ -698335,7 +698396,7 @@ static k__WhenValue k__when_atom(k__WhenCursor *__kontur_v_w) {
 				k_String _t2 = {0};
 				k_int _evaluated66 = kc_token_kind(((k_int)(((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL)))))));
 				i64 _evaluated67 = ((i64)_evaluated66);
-				k__LexKind _evaluated68 = ((k__LexKind)k_check_enum((int64_t)(_evaluated67), 95, "LexKind", false, "kontur.c:76632:23"));
+				k__LexKind _evaluated68 = ((k__LexKind)k_check_enum((int64_t)(_evaluated67), 95, "LexKind", false, "kontur.c:76641:23"));
 				k__LexKind _eval69 = _evaluated68;
 				k__LexKind _eval70 = kV10_k__LexKind_Ident;
 				bool _evaluated71 = ((void)_eval69, (void)_eval70, (_eval69 == _eval70));
@@ -698805,7 +698866,7 @@ static k_int k__when_semis(k_int __kontur_v_at, k_int __kontur_v_limit) {
 		if (_lazy1) {
 			k_int _evaluated2 = kc_token_kind(((k_int)(__kontur_v_at)));
 			i64 _evaluated3 = ((i64)_evaluated2);
-			k__LexKind _evaluated4 = ((k__LexKind)k_check_enum((int64_t)(_evaluated3), 95, "LexKind", false, "kontur.c:76726:30"));
+			k__LexKind _evaluated4 = ((k__LexKind)k_check_enum((int64_t)(_evaluated3), 95, "LexKind", false, "kontur.c:76735:30"));
 			k__LexKind _eval5 = _evaluated4;
 			k__LexKind _eval6 = kV10_k__LexKind_Semi;
 			bool _evaluated7 = ((void)_eval5, (void)_eval6, (_eval5 == _eval6));
@@ -698840,7 +698901,7 @@ static k_int k__when_branches(k_int __kontur_v_start, k_int __kontur_v_limit, k_
 					{
 						k_int _evaluated2 = kc_token_kind(((k_int)(__kontur_v_at)));
 						i64 _evaluated3 = ((i64)_evaluated2);
-						k__LexKind _evaluated4 = ((k__LexKind)k_check_enum((int64_t)(_evaluated3), 95, "LexKind", false, "kontur.c:76741:32"));
+						k__LexKind _evaluated4 = ((k__LexKind)k_check_enum((int64_t)(_evaluated3), 95, "LexKind", false, "kontur.c:76750:32"));
 						k__LexKind __kontur_v_kind = _evaluated4;
 						bool _lazy5 = (__kontur_v_kind == kV10_k__LexKind_LBrace);
 						if (!_lazy5) {
@@ -698856,7 +698917,7 @@ static k_int k__when_branches(k_int __kontur_v_start, k_int __kontur_v_limit, k_
 							if (_lazy8) {
 								k_int _evaluated9 = kc_token_kind(((k_int)(((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL)))))));
 								i64 _evaluated10 = ((i64)_evaluated9);
-								k__LexKind _evaluated11 = ((k__LexKind)k_check_enum((int64_t)(_evaluated10), 95, "LexKind", false, "kontur.c:76743:67"));
+								k__LexKind _evaluated11 = ((k__LexKind)k_check_enum((int64_t)(_evaluated10), 95, "LexKind", false, "kontur.c:76752:67"));
 								k__LexKind _eval12 = _evaluated11;
 								k__LexKind _eval13 = kV10_k__LexKind_LBrace;
 								bool _evaluated14 = ((void)_eval12, (void)_eval13, (_eval12 != _eval13));
@@ -698879,7 +698940,7 @@ static k_int k__when_branches(k_int __kontur_v_start, k_int __kontur_v_limit, k_
 				if (_lazy19) {
 					k_int _evaluated20 = kc_token_kind(((k_int)(((k_int)((u64)(__kontur_v_last) - (u64)(((k_int)1LL)))))));
 					i64 _evaluated21 = ((i64)_evaluated20);
-					k__LexKind _evaluated22 = ((k__LexKind)k_check_enum((int64_t)(_evaluated21), 95, "LexKind", false, "kontur.c:76749:39"));
+					k__LexKind _evaluated22 = ((k__LexKind)k_check_enum((int64_t)(_evaluated21), 95, "LexKind", false, "kontur.c:76758:39"));
 					k__LexKind _eval23 = _evaluated22;
 					k__LexKind _eval24 = kV10_k__LexKind_Semi;
 					bool _evaluated25 = ((void)_eval23, (void)_eval24, (_eval23 == _eval24));
@@ -698902,7 +698963,7 @@ static k_int k__when_branches(k_int __kontur_v_start, k_int __kontur_v_limit, k_
 			if (!_lazy33) {
 				k_int _evaluated34 = kc_token_kind(((k_int)(__kontur_v_at)));
 				i64 _evaluated35 = ((i64)_evaluated34);
-				k__LexKind _evaluated36 = ((k__LexKind)k_check_enum((int64_t)(_evaluated35), 95, "LexKind", false, "kontur.c:76755:34"));
+				k__LexKind _evaluated36 = ((k__LexKind)k_check_enum((int64_t)(_evaluated35), 95, "LexKind", false, "kontur.c:76764:34"));
 				k__LexKind _eval37 = _evaluated36;
 				k__LexKind _eval38 = kV10_k__LexKind_LBrace;
 				bool _evaluated39 = ((void)_eval37, (void)_eval38, (_eval37 != _eval38));
@@ -698945,7 +699006,7 @@ static k_int k__when_branches(k_int __kontur_v_start, k_int __kontur_v_limit, k_
 				{
 					k_int _evaluated51 = kc_token_kind(((k_int)(__kontur_v_at)));
 					i64 _evaluated52 = ((i64)_evaluated51);
-					k__LexKind _evaluated53 = ((k__LexKind)k_check_enum((int64_t)(_evaluated52), 95, "LexKind", false, "kontur.c:76763:28"));
+					k__LexKind _evaluated53 = ((k__LexKind)k_check_enum((int64_t)(_evaluated52), 95, "LexKind", false, "kontur.c:76772:28"));
 					k__LexKind __kontur_v_kind = _evaluated53;
 					if ((__kontur_v_kind == kV10_k__LexKind_EOF)) {
 						break;
@@ -699002,7 +699063,7 @@ static k_int k__when_branches(k_int __kontur_v_start, k_int __kontur_v_limit, k_
 			if (!_lazy71) {
 				k_int _evaluated72 = kc_token_kind(((k_int)(__kontur_v_next)));
 				i64 _evaluated73 = ((i64)_evaluated72);
-				k__LexKind _evaluated74 = ((k__LexKind)k_check_enum((int64_t)(_evaluated73), 95, "LexKind", false, "kontur.c:76782:48"));
+				k__LexKind _evaluated74 = ((k__LexKind)k_check_enum((int64_t)(_evaluated73), 95, "LexKind", false, "kontur.c:76791:48"));
 				k__LexKind _eval75 = _evaluated74;
 				k__LexKind _eval76 = kV10_k__LexKind_KwElse;
 				bool _evaluated77 = ((void)_eval75, (void)_eval76, (_eval75 != _eval76));
@@ -699018,7 +699079,7 @@ static k_int k__when_branches(k_int __kontur_v_start, k_int __kontur_v_limit, k_
 			if (!_lazy80) {
 				k_int _evaluated81 = kc_token_kind(((k_int)(__kontur_v_at)));
 				i64 _evaluated82 = ((i64)_evaluated81);
-				k__LexKind _evaluated83 = ((k__LexKind)k_check_enum((int64_t)(_evaluated82), 95, "LexKind", false, "kontur.c:76786:42"));
+				k__LexKind _evaluated83 = ((k__LexKind)k_check_enum((int64_t)(_evaluated82), 95, "LexKind", false, "kontur.c:76795:42"));
 				k__LexKind _eval84 = _evaluated83;
 				k__LexKind _eval85 = kV10_k__LexKind_KwWhen;
 				bool _evaluated86 = ((void)_eval84, (void)_eval85, (_eval84 != _eval85));
@@ -699440,7 +699501,7 @@ static k_int k__eb_path(k_int __kontur_v_e, k_str __kontur_v_relative) {
 	if (!_lazy3) {
 		bool _lazy4 = ((__kontur_v_relative).len > ((k_int)1LL));
 		if (_lazy4) {
-			_lazy4 = (k_str_at(__kontur_v_relative, ((k_int)1LL), "kontur.c:76928:65") == ((u8)58LL));
+			_lazy4 = (k_str_at(__kontur_v_relative, ((k_int)1LL), "kontur.c:76937:65") == ((u8)58LL));
 		}
 		_lazy3 = _lazy4;
 	}
@@ -700331,14 +700392,14 @@ static k_int k__eb_intern(k_int __kontur_v_path, k_int __kontur_v_data, k_int __
 				k_int _r7 = ((k_int)(__kontur_v_index));
 				return _r7;
 			}
-			k_int _assigned8 = ((k_int)((*List_int_at(&k__eb_previous, __kontur_v_index, "kontur.c:77152:28"))));
+			k_int _assigned8 = ((k_int)((*List_int_at(&k__eb_previous, __kontur_v_index, "kontur.c:77161:28"))));
 			__kontur_v_index = _assigned8;
 		}
 	}
 	k_int _evaluated9 = kc_eb_store(((k_int)(__kontur_v_path)), ((k_int)(__kontur_v_data)), ((k_int)(__kontur_v_size)));
 	i64 _evaluated10 = ((i64)_evaluated9);
 	i64 __kontur_v_id = _evaluated10;
-	(((((k_int)__kontur_v_id) == (k__eb_previous).len)) ? (void)0 : k_panic("kontur.c:77155:11", "assert не выполнился"));
+	(((((k_int)__kontur_v_id) == (k__eb_previous).len)) ? (void)0 : k_panic("kontur.c:77164:11", "assert не выполнился"));
 	(void)(((void)0));
 	List_int_push(&k__eb_previous, ((k_int)(__kontur_v_head)));
 	(void)(((void)0));
@@ -700353,7 +700414,7 @@ static k_int k__eb_intern(k_int __kontur_v_path, k_int __kontur_v_data, k_int __
 }
 
 static void k__eb_shader(k_int __kontur_v_e, k_int __kontur_v_file, k_int __kontur_v_path, k_int __kontur_v_data, k_int __kontur_v_input, bool __kontur_v_formula, k__EbOptions *__kontur_v_options) {
-	(((((*__kontur_v_options)).__kontur_v_stage != ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:77163:15", "assert не выполнился"));
+	(((((*__kontur_v_options)).__kontur_v_stage != ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:77172:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _evaluated1 = k__sh_read(((k_int)(__kontur_v_input)), ((k_int)(((k_int)6LL))), ((k_int)(((k_int)1LL))), ((k_int)(((k_int)0LL))));
 	k_int __kontur_v_length = ((k_int)(_evaluated1));
@@ -700954,7 +701015,7 @@ static k_int k__asm_columns(k_str __kontur_v_text, k_int __kontur_v_first, k_int
 	k_int _limit2 = __kontur_v_limit;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			if (((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:77318:17") & ((u8)192LL)) != ((u8)128LL))) {
+			if (((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:77327:17") & ((u8)192LL)) != ((u8)128LL))) {
 				k_int _old4 = __kontur_v_columns;
 				k_int _rhs5 = ((k_int)(((k_int)1LL)));
 				__kontur_v_columns = ((k_int)((u64)(_old4) + (u64)(_rhs5)));
@@ -700989,7 +701050,7 @@ static k_int k__asm_column(k_int __kontur_v_token, k_int __kontur_v_offset) {
 			for (;;) {
 				bool _lazy10 = (__kontur_v_i < (__kontur_v_line).len);
 				if (_lazy10) {
-					_lazy10 = ((k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77333:34") & ((u8)192LL)) == ((u8)128LL));
+					_lazy10 = ((k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77342:34") & ((u8)192LL)) == ((u8)128LL));
 				}
 				bool _condition11 = _lazy10;
 				if (!_condition11) break;
@@ -701006,7 +701067,7 @@ static k_int k__asm_column(k_int __kontur_v_token, k_int __kontur_v_offset) {
 	}
 	bool _lazy16 = (__kontur_v_i < (__kontur_v_line).len);
 	if (_lazy16) {
-		_lazy16 = (k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77338:32") == ((u8)114LL));
+		_lazy16 = (k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77347:32") == ((u8)114LL));
 	}
 	bool __kontur_v_raw = _lazy16;
 	k_int _choice17 = {0};
@@ -701018,7 +701079,7 @@ static k_int k__asm_column(k_int __kontur_v_token, k_int __kontur_v_offset) {
 	k_int __kontur_v_width = ((k_int)(_choice17));
 	bool _lazy18 = (((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_width))) > (__kontur_v_line).len);
 	if (!_lazy18) {
-		_lazy18 = (k_str_at(k_String_view(__kontur_v_line), ((k_int)((u64)(((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_width)))) - (u64)(((k_int)1LL)))), "kontur.c:77340:36") != ((u8)34LL));
+		_lazy18 = (k_str_at(k_String_view(__kontur_v_line), ((k_int)((u64)(((k_int)((u64)(__kontur_v_i) + (u64)(__kontur_v_width)))) - (u64)(((k_int)1LL)))), "kontur.c:77349:36") != ((u8)34LL));
 	}
 	if (_lazy18) {
 		k_String _t1 = {0};
@@ -701048,7 +701109,7 @@ static k_int k__asm_column(k_int __kontur_v_token, k_int __kontur_v_offset) {
 		bool _condition31 = _lazy30;
 		if (!_condition31) break;
 		{
-			u8 __kontur_v_ch = k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77347:19");
+			u8 __kontur_v_ch = k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77356:19");
 			k_int _old32 = __kontur_v_i;
 			k_int _rhs33 = ((k_int)(((k_int)1LL)));
 			__kontur_v_i = ((k_int)((u64)(_old32) + (u64)(_rhs33)));
@@ -701064,7 +701125,7 @@ static k_int k__asm_column(k_int __kontur_v_token, k_int __kontur_v_offset) {
 				_lazy37 = (__kontur_v_i < (__kontur_v_line).len);
 			}
 			if (_lazy37) {
-				u8 __kontur_v_esc = k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77351:24");
+				u8 __kontur_v_esc = k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77360:24");
 				k_int _old38 = __kontur_v_i;
 				k_int _rhs39 = ((k_int)(((k_int)1LL)));
 				__kontur_v_i = ((k_int)((u64)(_old38) + (u64)(_rhs39)));
@@ -701074,7 +701135,7 @@ static k_int k__asm_column(k_int __kontur_v_token, k_int __kontur_v_offset) {
 				}
 				bool _lazy41 = _lazy40;
 				if (_lazy41) {
-					k_int _evaluated42 = k__hex_digit(k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77353:65"));
+					k_int _evaluated42 = k__hex_digit(k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77362:65"));
 					k_int _eval43 = ((k_int)(_evaluated42));
 					k_int _eval44 = ((k_int)(((k_int)0LL)));
 					bool _evaluated45 = ((void)_eval43, (void)_eval44, (_eval43 >= _eval44));
@@ -701083,7 +701144,7 @@ static k_int k__asm_column(k_int __kontur_v_token, k_int __kontur_v_offset) {
 				bool _evaluated46 = _lazy41;
 				bool _lazy47 = _evaluated46;
 				if (_lazy47) {
-					k_int _evaluated48 = k__hex_digit(k_str_at(k_String_view(__kontur_v_line), ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:77353:92"));
+					k_int _evaluated48 = k__hex_digit(k_str_at(k_String_view(__kontur_v_line), ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:77362:92"));
 					k_int _eval49 = ((k_int)(_evaluated48));
 					k_int _eval50 = ((k_int)(((k_int)0LL)));
 					bool _evaluated51 = ((void)_eval49, (void)_eval50, (_eval49 >= _eval50));
@@ -701091,12 +701152,12 @@ static k_int k__asm_column(k_int __kontur_v_token, k_int __kontur_v_offset) {
 				}
 				bool _evaluated52 = _lazy47;
 				if (_evaluated52) {
-					k_int _evaluated53 = k__hex_digit(k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77354:39"));
+					k_int _evaluated53 = k__hex_digit(k_str_at(k_String_view(__kontur_v_line), __kontur_v_i, "kontur.c:77363:39"));
 					k_int _eval54 = ((k_int)(_evaluated53));
 					k_int _eval55 = ((k_int)(((k_int)16LL)));
 					k_int _evaluated56 = ((void)_eval54, (void)_eval55, ((k_int)((u64)(_eval54) * (u64)(_eval55))));
 					k_int _eval57 = ((k_int)(_evaluated56));
-					k_int _evaluated58 = k__hex_digit(k_str_at(k_String_view(__kontur_v_line), ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:77354:65"));
+					k_int _evaluated58 = k__hex_digit(k_str_at(k_String_view(__kontur_v_line), ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:77363:65"));
 					k_int _eval59 = ((k_int)(_evaluated58));
 					k_int _evaluated60 = ((void)_eval57, (void)_eval59, ((k_int)((u64)(_eval57) + (u64)(_eval59))));
 					u8 _evaluated61 = ((u8)_evaluated60);
@@ -701191,7 +701252,7 @@ static void k__asm_line(k__AsmTemplate *__kontur_v_code, k_int __kontur_v_token)
 		if (!_condition2) break;
 		k_TempMark _tm3 = k_temp_mark();
 		{
-			u8 __kontur_v_ch = k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77384:19");
+			u8 __kontur_v_ch = k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77393:19");
 			k_int _old4 = __kontur_v_i;
 			k_int _rhs5 = ((k_int)(((k_int)1LL)));
 			__kontur_v_i = ((k_int)((u64)(_old4) + (u64)(_rhs5)));
@@ -701205,7 +701266,7 @@ static void k__asm_line(k__AsmTemplate *__kontur_v_code, k_int __kontur_v_token)
 			}
 			bool _lazy8 = _lazy7;
 			if (_lazy8) {
-				_lazy8 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77386:60") == __kontur_v_ch);
+				_lazy8 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77395:60") == __kontur_v_ch);
 			}
 			if (_lazy8) {
 				if (((*__kontur_v_code)).__kontur_v_amd64) {
@@ -701222,7 +701283,7 @@ static void k__asm_line(k__AsmTemplate *__kontur_v_code, k_int __kontur_v_token)
 					k_int __kontur_v_start = ((k_int)(__kontur_v_i));
 					bool _lazy11 = (__kontur_v_i < (__kontur_v_text).len);
 					if (_lazy11) {
-						bool _evaluated12 = k__letter(k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77394:43"));
+						bool _evaluated12 = k__letter(k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77403:43"));
 						_lazy11 = _evaluated12;
 					}
 					bool _evaluated13 = _lazy11;
@@ -701230,10 +701291,10 @@ static void k__asm_line(k__AsmTemplate *__kontur_v_code, k_int __kontur_v_token)
 						for (;;) {
 							bool _lazy14 = (__kontur_v_i < (__kontur_v_text).len);
 							if (_lazy14) {
-								bool _evaluated15 = k__letter(k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77395:49"));
+								bool _evaluated15 = k__letter(k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77404:49"));
 								bool _lazy16 = _evaluated15;
 								if (!_lazy16) {
-									bool _evaluated17 = k__digit(k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77395:67"));
+									bool _evaluated17 = k__digit(k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77404:67"));
 									_lazy16 = _evaluated17;
 								}
 								bool _evaluated18 = _lazy16;
@@ -701255,7 +701316,7 @@ static void k__asm_line(k__AsmTemplate *__kontur_v_code, k_int __kontur_v_token)
 					}
 					bool _lazy24 = _lazy23;
 					if (!_lazy24) {
-						_lazy24 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77399:51") != ((u8)125LL));
+						_lazy24 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77408:51") != ((u8)125LL));
 					}
 					if (_lazy24) {
 						k_int _eval25 = ((k_int)(__kontur_v_token));
@@ -701277,7 +701338,7 @@ static void k__asm_line(k__AsmTemplate *__kontur_v_code, k_int __kontur_v_token)
 					k_str _eval31 = k_String_view(__kontur_v_text);
 					k_int _eval32 = __kontur_v_start;
 					k_int _eval33 = __kontur_v_i;
-					k_str __kontur_v_name = k_str_slice(_eval31, _eval32, _eval33, false, "kontur.c:77403:26");
+					k_str __kontur_v_name = k_str_slice(_eval31, _eval32, _eval33, false, "kontur.c:77412:26");
 					Opt_int _evaluated34 = Map_String__int_get(&((*__kontur_v_code)).__kontur_v_indices, __kontur_v_name);
 					Opt_int _r35 = _evaluated34;
 					k_int _v36;
@@ -701352,7 +701413,7 @@ static void k__asm_line(k__AsmTemplate *__kontur_v_code, k_int __kontur_v_token)
 						}
 						bool _lazy60 = _lazy59;
 						if (_lazy60) {
-							_lazy60 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77416:53") == ((u8)128LL));
+							_lazy60 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:77425:53") == ((u8)128LL));
 						}
 						if (_lazy60) {
 							k_int _eval61 = ((k_int)(__kontur_v_token));
@@ -701623,7 +701684,7 @@ static k_int k__parse_assembly(void) {
 			k_int __kontur_v_line = ((k_int)(_evaluated109));
 			k_int _evaluated110 = kc_token_kind(((k_int)(__kontur_v_line)));
 			i64 _evaluated111 = ((i64)_evaluated110);
-			k__LexKind _evaluated112 = ((k__LexKind)k_check_enum((int64_t)(_evaluated111), 95, "LexKind", false, "kontur.c:77481:19"));
+			k__LexKind _evaluated112 = ((k__LexKind)k_check_enum((int64_t)(_evaluated111), 95, "LexKind", false, "kontur.c:77490:19"));
 			k__LexKind _eval113 = _evaluated112;
 			k__LexKind _eval114 = kV10_k__LexKind_String;
 			bool _evaluated115 = ((void)_eval113, (void)_eval114, (_eval113 == _eval114));
@@ -701730,7 +701791,7 @@ static bool k__sr_import(k_int __kontur_v_file, k_str __kontur_v_path) {
 			k_String _t1 = {0};
 			k_int _evaluated8 = kc_sp_decl(((k_int)(((k_int)__kontur_v_d))), ((k_int)(((k_int)0LL))));
 			i64 _evaluated9 = ((i64)_evaluated8);
-			k__DeclKind _evaluated10 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated9), 7, "DeclKind", false, "kontur.c:77527:20"));
+			k__DeclKind _evaluated10 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated9), 7, "DeclKind", false, "kontur.c:77536:20"));
 			k__DeclKind _eval11 = _evaluated10;
 			k__DeclKind _eval12 = kV11_k__DeclKind_Import;
 			bool _evaluated13 = ((void)_eval11, (void)_eval12, (_eval11 == _eval12));
@@ -701906,7 +701967,7 @@ static void k__sr_visibility(k_int __kontur_v_owner) {
 					i64 __kontur_v_d = _evaluated26;
 					k_int _evaluated27 = kc_sp_decl(((k_int)(((k_int)__kontur_v_d))), ((k_int)(((k_int)0LL))));
 					i64 _evaluated28 = ((i64)_evaluated27);
-					k__DeclKind _evaluated29 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated28), 7, "DeclKind", false, "kontur.c:77572:24"));
+					k__DeclKind _evaluated29 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated28), 7, "DeclKind", false, "kontur.c:77581:24"));
 					k__DeclKind _eval30 = _evaluated29;
 					k__DeclKind _eval31 = kV11_k__DeclKind_Function;
 					bool _evaluated32 = ((void)_eval30, (void)_eval31, (_eval30 != _eval31));
@@ -702199,7 +702260,7 @@ static k_int k__sr_adapter(k_int __kontur_v_hook, k_int __kontur_v_wanted) {
 			k_int __kontur_v_arg = ((k_int)(_evaluated62));
 			k_int _evaluated63 = kc_tc_parameter(((k_int)(__kontur_v_hook)), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)1LL))));
 			i64 _evaluated64 = ((i64)_evaluated63);
-			k__ParameterMode _evaluated65 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated64), 3, "ParameterMode", false, "kontur.c:77659:25"));
+			k__ParameterMode _evaluated65 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated64), 3, "ParameterMode", false, "kontur.c:77668:25"));
 			k__ParameterMode _eval66 = _evaluated65;
 			k__ParameterMode _eval67 = kV16_k__ParameterMode_Mutate;
 			bool _evaluated68 = ((void)_eval66, (void)_eval67, (_eval66 == _eval67));
@@ -702329,7 +702390,7 @@ static void k__sr_script(k_int __kontur_v_registry, k_int __kontur_v_script, k_i
 			i64 __kontur_v_d = _evaluated9;
 			k_int _evaluated10 = kc_sp_decl(((k_int)(((k_int)__kontur_v_d))), ((k_int)(((k_int)0LL))));
 			i64 _evaluated11 = ((i64)_evaluated10);
-			k__DeclKind _evaluated12 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated11), 7, "DeclKind", false, "kontur.c:77704:20"));
+			k__DeclKind _evaluated12 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated11), 7, "DeclKind", false, "kontur.c:77713:20"));
 			k__DeclKind _eval13 = _evaluated12;
 			k__DeclKind _eval14 = kV11_k__DeclKind_Function;
 			bool _evaluated15 = ((void)_eval13, (void)_eval14, (_eval13 != _eval14));
@@ -702346,8 +702407,8 @@ static void k__sr_script(k_int __kontur_v_registry, k_int __kontur_v_script, k_i
 				k_temp_back(_tm7);
 				continue;
 			}
-			if (((__kontur_v_hooks).a[k_check_index(__kontur_v_slot, 6, "kontur.c:77712:17")] != ((k_int)0LL))) {
-				k_int _evaluated19 = kc_ts_proc(((k_int)((__kontur_v_hooks).a[k_check_index(__kontur_v_slot, 6, "kontur.c:77713:37")])), ((k_int)(((k_int)4LL))), ((k_int)(((k_int)0LL))));
+			if (((__kontur_v_hooks).a[k_check_index(__kontur_v_slot, 6, "kontur.c:77721:17")] != ((k_int)0LL))) {
+				k_int _evaluated19 = kc_ts_proc(((k_int)((__kontur_v_hooks).a[k_check_index(__kontur_v_slot, 6, "kontur.c:77722:37")])), ((k_int)(((k_int)4LL))), ((k_int)(((k_int)0LL))));
 				i64 _evaluated20 = ((i64)_evaluated19);
 				i64 __kontur_v_line = _evaluated20;
 				k_String _t1 = {0};
@@ -702389,11 +702450,11 @@ static void k__sr_script(k_int __kontur_v_registry, k_int __kontur_v_script, k_i
 				k_String_drop(&_t1);
 				k_int _index33 = __kontur_v_slot;
 				bool _assigned34 = true;
-				(__kontur_v_duplicate).a[k_check_index(_index33, 6, "kontur.c:77715:22")] = _assigned34;
+				(__kontur_v_duplicate).a[k_check_index(_index33, 6, "kontur.c:77724:22")] = _assigned34;
 			} else {
 				k_int _index35 = __kontur_v_slot;
 				k_int _assigned36 = ((k_int)(__kontur_v_hook));
-				(__kontur_v_hooks).a[k_check_index(_index35, 6, "kontur.c:77717:18")] = _assigned36;
+				(__kontur_v_hooks).a[k_check_index(_index35, 6, "kontur.c:77726:18")] = _assigned36;
 			}
 		}
 		k_temp_back(_tm7);
@@ -702609,7 +702670,7 @@ static void k__sr_script(k_int __kontur_v_registry, k_int __kontur_v_script, k_i
 	} else {
 		k_str _eval123 = k_String_view(__kontur_v_filename);
 		k_int _eval124 = ((k_int)((u64)((__kontur_v_filename).len) - (u64)((K_STR("_script.k")).len)));
-		k_String _evaluated125 = (k_String_drop(&_t9), _t9 = k_String_from(k_str_slice(_eval123, 0, _eval124, false, "kontur.c:77749:51")), _t9);
+		k_String _evaluated125 = (k_String_drop(&_t9), _t9 = k_String_from(k_str_slice(_eval123, 0, _eval124, false, "kontur.c:77758:51")), _t9);
 		_choice122 = k_String_view(_evaluated125);
 	}
 	k_str _evaluated126 = _choice122;
@@ -703097,19 +703158,19 @@ static k_int k__hg_insert(k__HgNode __kontur_v_node, k_str __kontur_v_role) {
 	k_int __kontur_v_id = ((k_int)((k__hg_nodes).len));
 	k_int __kontur_v_parent = ((k_int)((__kontur_v_node).__kontur_v_parent));
 	if ((__kontur_v_parent != ((k_int)0LL))) {
-		k_int __kontur_v_previous = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_parent, "kontur.c:77900:33"))).__kontur_v_last));
+		k_int __kontur_v_previous = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_parent, "kontur.c:77909:33"))).__kontur_v_last));
 		if ((__kontur_v_previous != ((k_int)0LL))) {
 			k_int _index1 = __kontur_v_previous;
 			k_int _assigned2 = ((k_int)(__kontur_v_id));
-			((*List_k__HgNode_at(&k__hg_nodes, _index1, "kontur.c:77902:25"))).__kontur_v_next = _assigned2;
+			((*List_k__HgNode_at(&k__hg_nodes, _index1, "kontur.c:77911:25"))).__kontur_v_next = _assigned2;
 		} else {
 			k_int _index3 = __kontur_v_parent;
 			k_int _assigned4 = ((k_int)(__kontur_v_id));
-			((*List_k__HgNode_at(&k__hg_nodes, _index3, "kontur.c:77905:25"))).__kontur_v_first = _assigned4;
+			((*List_k__HgNode_at(&k__hg_nodes, _index3, "kontur.c:77914:25"))).__kontur_v_first = _assigned4;
 		}
 		k_int _index5 = __kontur_v_parent;
 		k_int _assigned6 = ((k_int)(__kontur_v_id));
-		((*List_k__HgNode_at(&k__hg_nodes, _index5, "kontur.c:77907:21"))).__kontur_v_last = _assigned6;
+		((*List_k__HgNode_at(&k__hg_nodes, _index5, "kontur.c:77916:21"))).__kontur_v_last = _assigned6;
 	}
 	k__RegionRole _evaluated7 = k__hg_role(__kontur_v_role);
 	k__RegionRole _assigned8 = _evaluated7;
@@ -703128,7 +703189,7 @@ static k_int k__hg_insert(k__HgNode __kontur_v_node, k_str __kontur_v_role) {
 }
 
 static k_int k__hg_variants(k_int __kontur_v_id) {
-	k_int __kontur_v_clause = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:77916:27"))).__kontur_v_clause));
+	k_int __kontur_v_clause = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:77925:27"))).__kontur_v_clause));
 	i64 _choice1 = {0};
 	if ((__kontur_v_clause == ((k_int)0LL))) {
 		_choice1 = ((i64)0LL);
@@ -703157,61 +703218,61 @@ static k_int k__hg_place(k_int __kontur_v_symbol) {
 }
 
 static k__CallKind k__rg_call(k_int __kontur_v_node) {
-	k__CallKind _r1 = ((k__CallKind)k_check_enum((int64_t)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77922:59"))).__kontur_v_intrinsic), 86, "CallKind", false, "kontur.c:77922:50"));
+	k__CallKind _r1 = ((k__CallKind)k_check_enum((int64_t)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77931:59"))).__kontur_v_intrinsic), 86, "CallKind", false, "kontur.c:77931:50"));
 	return _r1;
 }
 
 static bool k__rg_role(k_int __kontur_v_node, k__RegionRole __kontur_v_role) {
-	bool _r1 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77924:64"))).__kontur_v_role == __kontur_v_role);
+	bool _r1 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77933:64"))).__kontur_v_role == __kontur_v_role);
 	return _r1;
 }
 
 static k_int k__kc_parent(k_int __kontur_v_node) {
-	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77926:47"))).__kontur_v_parent));
+	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77935:47"))).__kontur_v_parent));
 	return _r1;
 }
 
 static k_int k__kc_first(k_int __kontur_v_node) {
-	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77928:46"))).__kontur_v_first));
+	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77937:46"))).__kontur_v_first));
 	return _r1;
 }
 
 static k_int k__kc_next(k_int __kontur_v_node) {
-	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77930:45"))).__kontur_v_next));
+	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77939:45"))).__kontur_v_next));
 	return _r1;
 }
 
 static bool k__kc_has_role(k_int __kontur_v_node) {
-	bool _lazy1 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77932:50"))).__kontur_v_role_name != ((k_int)0LL));
+	bool _lazy1 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77941:50"))).__kontur_v_role_name != ((k_int)0LL));
 	if (_lazy1) {
-		_lazy1 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77932:83"))).__kontur_v_op != ((k_int)0LL));
+		_lazy1 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77941:83"))).__kontur_v_op != ((k_int)0LL));
 	}
 	bool _r2 = _lazy1;
 	return _r2;
 }
 
 static k_int k__kc_place(k_int __kontur_v_node) {
-	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77934:46"))).__kontur_v_place));
+	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77943:46"))).__kontur_v_place));
 	return _r1;
 }
 
 static k_int k__kc_bindings(k_int __kontur_v_node) {
-	k_int _r1 = ((k_int)((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77936:49"))).__kontur_v_bindings).len));
+	k_int _r1 = ((k_int)((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77945:49"))).__kontur_v_bindings).len));
 	return _r1;
 }
 
 static k_int k__kc_binding(k_int __kontur_v_node, k_int __kontur_v_slot) {
-	k_int _r1 = ((k_int)((*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77938:54"))).__kontur_v_bindings, __kontur_v_slot, "kontur.c:77938:69"))));
+	k_int _r1 = ((k_int)((*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77947:54"))).__kontur_v_bindings, __kontur_v_slot, "kontur.c:77947:69"))));
 	return _r1;
 }
 
 static bool k__kc_statement(k_int __kontur_v_node) {
-	bool _r1 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77940:51"))).__kontur_v_role == kV13_k__RegionRole_Statement);
+	bool _r1 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77949:51"))).__kontur_v_role == kV13_k__RegionRole_Statement);
 	return _r1;
 }
 
 static k_String k__rg_c_name(k_int __kontur_v_node, k_int __kontur_v_index) {
-	k_int __kontur_v_e = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77943:22"))).__kontur_v_expression));
+	k_int __kontur_v_e = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77952:22"))).__kontur_v_expression));
 	if ((__kontur_v_index == ((k_int)-1LL))) {
 		k_int _evaluated1 = k__cg_type(((k_int)(__kontur_v_e)));
 		k_int _evaluated2 = kc_bnd_type_c(((k_int)(_evaluated1)));
@@ -703224,7 +703285,7 @@ static k_String k__rg_c_name(k_int __kontur_v_node, k_int __kontur_v_index) {
 		k_int _evaluated6 = k__cg_left(((k_int)(__kontur_v_e)));
 		k_int _evaluated7 = k__cg_type(((k_int)(_evaluated6)));
 		k_int _eval8 = ((k_int)(_evaluated7));
-		k_int _eval9 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77948:63"))).__kontur_v_field));
+		k_int _eval9 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:77957:63"))).__kontur_v_field));
 		k_String _evaluated10 = ((void)_eval8, (void)_eval9, k__cg_field_name(_eval8, _eval9));
 		k_String _r11 = _evaluated10;
 		return _r11;
@@ -704013,7 +704074,7 @@ static k_int k__hg_expression_label(k__ExprKind __kontur_v_kind) {
 																										k_int _assigned73 = ((k_int)(_evaluated72));
 																										_kswitch_1 = _assigned73;
 																									} else {
-																										k_panic("kontur.c:78084:54", "switch: no matching case");
+																										k_panic("kontur.c:78093:54", "switch: no matching case");
 																									}
 																								}
 																							}
@@ -704174,7 +704235,7 @@ static k_int k__hg_statement_label(k__StmtKind __kontur_v_kind) {
 																k_int _assigned43 = ((k_int)(_evaluated42));
 																_kswitch_1 = _assigned43;
 															} else {
-																k_panic("kontur.c:78135:53", "switch: no matching case");
+																k_panic("kontur.c:78144:53", "switch: no matching case");
 															}
 														}
 													}
@@ -704276,7 +704337,7 @@ static k_int k__hg_effects(k__ExprKind __kontur_v_kind, k__CallKind __kontur_v_c
 			return _r25;
 		}
 	}
-	k_panic("kontur.c:78166:9", "конец процедуры без return");
+	k_panic("kontur.c:78175:9", "конец процедуры без return");
 }
 
 static k_int k__hg_scalar(k_int __kontur_v_t) {
@@ -705301,7 +705362,7 @@ static void k__hg_bind(k_int __kontur_v_id, k_int __kontur_v_symbol) {
 	k_int _evaluated1 = k__hg_place(((k_int)(__kontur_v_symbol)));
 	k_int __kontur_v_place = ((k_int)(_evaluated1));
 	if ((__kontur_v_place != ((k_int)0LL))) {
-		List_int_push(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78397:21"))).__kontur_v_bindings, ((k_int)(__kontur_v_place)));
+		List_int_push(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78406:21"))).__kontur_v_bindings, ((k_int)(__kontur_v_place)));
 		(void)(((void)0));
 		k_int _evaluated2 = kc_tc_symbol(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)4LL))));
 		i64 _evaluated3 = ((i64)_evaluated2);
@@ -705309,7 +705370,7 @@ static void k__hg_bind(k_int __kontur_v_id, k_int __kontur_v_symbol) {
 		i64 _eval5 = ((i64)0LL);
 		bool _evaluated6 = ((void)_eval4, (void)_eval5, (_eval4 != _eval5));
 		if (_evaluated6) {
-			List_int_push(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78399:25"))).__kontur_v_drops, ((k_int)(__kontur_v_place)));
+			List_int_push(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78408:25"))).__kontur_v_drops, ((k_int)(__kontur_v_place)));
 			(void)(((void)0));
 		}
 	}
@@ -705387,13 +705448,13 @@ static void k__hg_storage(k__HirWalk __kontur_v_h, k_int __kontur_v_s, k_int __k
 	}
 	k_int _index37 = __kontur_v_place;
 	k_int _assigned38 = ((k_int)(__kontur_v_bits));
-	((*List_k__HgPlace_at(&k__hg_places, _index37, "kontur.c:78417:18"))).__kontur_v_bits = _assigned38;
+	((*List_k__HgPlace_at(&k__hg_places, _index37, "kontur.c:78426:18"))).__kontur_v_bits = _assigned38;
 	k_int _index39 = __kontur_v_place;
 	bool _assigned40 = __kontur_v_reserve;
-	((*List_k__HgPlace_at(&k__hg_places, _index39, "kontur.c:78418:18"))).__kontur_v_reserve = _assigned40;
+	((*List_k__HgPlace_at(&k__hg_places, _index39, "kontur.c:78427:18"))).__kontur_v_reserve = _assigned40;
 	k_int _index41 = __kontur_v_place;
 	bool _assigned42 = __kontur_v_flat;
-	((*List_k__HgPlace_at(&k__hg_places, _index41, "kontur.c:78419:18"))).__kontur_v_flat = _assigned42;
+	((*List_k__HgPlace_at(&k__hg_places, _index41, "kontur.c:78428:18"))).__kontur_v_flat = _assigned42;
 }
 
 static void k__hg_case(k__HirWalk __kontur_v_h, k_int __kontur_v_arm, k_int __kontur_v_parent) {
@@ -705568,7 +705629,7 @@ static void k__hg_statement(k__HirWalk __kontur_v_h, k_int __kontur_v_s, k_int _
 		bool _lazy20 = (__kontur_v_kind == kV11_k__StmtKind_Assign);
 		if (_lazy20) {
 			k_int _evaluated21 = k__kb_s(((k_int)(__kontur_v_s)), ((k_int)(((k_int)16LL))));
-			k__LexKind _evaluated22 = ((k__LexKind)k_check_enum((int64_t)(_evaluated21), 95, "LexKind", false, "kontur.c:78461:50"));
+			k__LexKind _evaluated22 = ((k__LexKind)k_check_enum((int64_t)(_evaluated21), 95, "LexKind", false, "kontur.c:78470:50"));
 			k__LexKind _eval23 = _evaluated22;
 			k__LexKind _eval24 = kV10_k__LexKind_Assign;
 			bool _evaluated25 = ((void)_eval23, (void)_eval24, (_eval23 != _eval24));
@@ -705685,7 +705746,7 @@ static void k__hg_statement(k__HirWalk __kontur_v_h, k_int __kontur_v_s, k_int _
 	i64 _limit89 = _evaluated88;
 	for (i64 __kontur_v_i = _start86, _end90 = _limit89; __kontur_v_i < _end90; __kontur_v_i++) {
 		{
-			List_int * _eval91 = &((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78490:21"))).__kontur_v_drops;
+			List_int * _eval91 = &((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78499:21"))).__kontur_v_drops;
 			k_int _evaluated92 = kc_cg_temporary(((k_int)(__kontur_v_s)), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)2LL))));
 			i64 _evaluated93 = ((i64)_evaluated92);
 			i64 _evaluated94 = ((i64)((u64)0 - (u64)(_evaluated93)));
@@ -705705,7 +705766,7 @@ static void k__hg_statement(k__HirWalk __kontur_v_h, k_int __kontur_v_s, k_int _
 			k_int _evaluated103 = k__hg_place(((k_int)(_evaluated102)));
 			k_int __kontur_v_place = ((k_int)(_evaluated103));
 			if ((__kontur_v_place != ((k_int)0LL))) {
-				List_int_push(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78495:25"))).__kontur_v_captures, ((k_int)(__kontur_v_place)));
+				List_int_push(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78504:25"))).__kontur_v_captures, ((k_int)(__kontur_v_place)));
 				(void)(((void)0));
 			}
 		}
@@ -705973,7 +706034,7 @@ static void k__kc_structured_hir(k_int __kontur_v_procedure, k_int __kontur_v_ou
 				if (_lazy69) {
 					k_int _evaluated70 = kc_da_read(((k_int)(((k_int)2LL))), ((k_int)(((k_int)__kontur_v_symbol))), ((k_int)(((k_int)2LL))));
 					i64 _evaluated71 = ((i64)_evaluated70);
-					k__ParameterMode _evaluated72 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated71), 3, "ParameterMode", false, "kontur.c:78546:38"));
+					k__ParameterMode _evaluated72 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated71), 3, "ParameterMode", false, "kontur.c:78555:38"));
 					k__ParameterMode _eval73 = _evaluated72;
 					k__ParameterMode _eval74 = kV16_k__ParameterMode_Read;
 					bool _evaluated75 = ((void)_eval73, (void)_eval74, (_eval73 == _eval74));
@@ -706256,7 +706317,7 @@ static void k__hg_dump_expression(k__HirWalk __kontur_v_h, k_int __kontur_v_id, 
 		((void)_eval5, (void)_eval8, k__cp_put(_eval5, _eval8));
 		(void)(((void)0));
 		k_text_free(&_tx6);
-		k_int __kontur_v_caller = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_parent, "kontur.c:78628:31"))).__kontur_v_expression));
+		k_int __kontur_v_caller = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_parent, "kontur.c:78637:31"))).__kontur_v_expression));
 		bool _lazy9 = (__kontur_v_caller != ((k_int)0LL));
 		if (_lazy9) {
 			k__ExprKind _evaluated10 = k__tc_expr_kind(((k_int)(__kontur_v_caller)));
@@ -706573,11 +706634,11 @@ static void k__hg_dump_statement(k__HirWalk __kontur_v_h, k_int __kontur_v_id, k
 		k_temp_back(_tm20);
 	}
 	k_int _start29 = ((k_int)0LL);
-	k_int _limit30 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78725:29"))).__kontur_v_bindings).len;
+	k_int _limit30 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78734:29"))).__kontur_v_bindings).len;
 	for (k_int __kontur_v_i = _start29, _end31 = _limit30; __kontur_v_i < _end31; __kontur_v_i++) {
 		k_TempMark _tm32 = k_temp_mark();
 		{
-			k_int __kontur_v_binding = ((k_int)((*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78726:32"))).__kontur_v_bindings, __kontur_v_i, "kontur.c:78726:45"))));
+			k_int __kontur_v_binding = ((k_int)((*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78735:32"))).__kontur_v_bindings, __kontur_v_i, "kontur.c:78735:45"))));
 			k_int _eval33 = ((k_int)(__kontur_v_output));
 			k_Text _tx34 = (k_Text){.temporary = true};
 			k_text_str(&_tx34, K_STR(" binds="));
@@ -706587,7 +706648,7 @@ static void k__hg_dump_statement(k__HirWalk __kontur_v_h, k_int __kontur_v_id, k
 			((void)_eval33, (void)_eval36, k__cp_put(_eval33, _eval36));
 			(void)(((void)0));
 			k_text_free(&_tx34);
-			k_int __kontur_v_bits = ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_binding, "kontur.c:78728:30"))).__kontur_v_bits));
+			k_int __kontur_v_bits = ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_binding, "kontur.c:78737:30"))).__kontur_v_bits));
 			if ((__kontur_v_bits != ((k_int)0LL))) {
 				k_int _eval37 = ((k_int)(__kontur_v_output));
 				k_Text _tx38 = (k_Text){.temporary = true};
@@ -706599,7 +706660,7 @@ static void k__hg_dump_statement(k__HirWalk __kontur_v_h, k_int __kontur_v_id, k
 				(void)(((void)0));
 				k_text_free(&_tx38);
 			}
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_binding, "kontur.c:78732:25"))).__kontur_v_reserve) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_binding, "kontur.c:78741:25"))).__kontur_v_reserve) {
 				k_int _eval41 = ((k_int)(__kontur_v_output));
 				k_Text _tx42 = (k_Text){.temporary = true};
 				k_text_str(&_tx42, K_STR(" reserve.bytes="));
@@ -706610,7 +706671,7 @@ static void k__hg_dump_statement(k__HirWalk __kontur_v_h, k_int __kontur_v_id, k
 				(void)(((void)0));
 				k_text_free(&_tx42);
 			}
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_binding, "kontur.c:78735:25"))).__kontur_v_flat) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_binding, "kontur.c:78744:25"))).__kontur_v_flat) {
 				k__cp_put(((k_int)(__kontur_v_output)), K_STR(" storage.flat.rows"));
 				(void)(((void)0));
 			}
@@ -706618,14 +706679,14 @@ static void k__hg_dump_statement(k__HirWalk __kontur_v_h, k_int __kontur_v_id, k
 		k_temp_back(_tm32);
 	}
 	k_int _start45 = ((k_int)0LL);
-	k_int _limit46 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78739:29"))).__kontur_v_captures).len;
+	k_int _limit46 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78748:29"))).__kontur_v_captures).len;
 	for (k_int __kontur_v_i = _start45, _end47 = _limit46; __kontur_v_i < _end47; __kontur_v_i++) {
 		k_TempMark _tm48 = k_temp_mark();
 		{
 			k_int _eval49 = ((k_int)(__kontur_v_output));
 			k_Text _tx50 = (k_Text){.temporary = true};
 			k_text_str(&_tx50, K_STR(" capture="));
-			k_text_int(&_tx50, (i64)(*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78740:47"))).__kontur_v_captures, __kontur_v_i, "kontur.c:78740:60")));
+			k_text_int(&_tx50, (i64)(*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78749:47"))).__kontur_v_captures, __kontur_v_i, "kontur.c:78749:60")));
 			k_str _evaluated51 = (k_text_temp(&_tx50));
 			k_str _eval52 = _evaluated51;
 			((void)_eval49, (void)_eval52, k__cp_put(_eval49, _eval52));
@@ -706785,14 +706846,14 @@ static void k__hg_dump_case(k__HirWalk __kontur_v_h, k_int __kontur_v_id, k_int 
 	(void)(((void)0));
 	k_text_free(&_tx2);
 	k_int _start5 = ((k_int)0LL);
-	k_int _limit6 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78771:29"))).__kontur_v_bindings).len;
+	k_int _limit6 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78780:29"))).__kontur_v_bindings).len;
 	for (k_int __kontur_v_i = _start5, _end7 = _limit6; __kontur_v_i < _end7; __kontur_v_i++) {
 		k_TempMark _tm8 = k_temp_mark();
 		{
 			k_int _eval9 = ((k_int)((__kontur_v_h).__kontur_v_output));
 			k_Text _tx10 = (k_Text){.temporary = true};
 			k_text_str(&_tx10, K_STR(" binds="));
-			k_text_int(&_tx10, (i64)(*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78772:47"))).__kontur_v_bindings, __kontur_v_i, "kontur.c:78772:60")));
+			k_text_int(&_tx10, (i64)(*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:78781:47"))).__kontur_v_bindings, __kontur_v_i, "kontur.c:78781:60")));
 			k_str _evaluated11 = (k_text_temp(&_tx10));
 			k_str _eval12 = _evaluated11;
 			((void)_eval9, (void)_eval12, k__cp_put(_eval9, _eval12));
@@ -706833,7 +706894,7 @@ static void k__hg_dump_case(k__HirWalk __kontur_v_h, k_int __kontur_v_id, k_int 
 static void k__hg_dump_parameter(k_int __kontur_v_output, k_int __kontur_v_procedure, k_int __kontur_v_i) {
 	k_int _evaluated1 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(__kontur_v_i)), ((k_int)(((k_int)1LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__ParameterMode _evaluated3 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated2), 3, "ParameterMode", false, "kontur.c:78781:30"));
+	k__ParameterMode _evaluated3 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated2), 3, "ParameterMode", false, "kontur.c:78790:30"));
 	k__ParameterMode __kontur_v_mode = _evaluated3;
 	k_str _choice4 = {0};
 	if ((__kontur_v_mode == kV16_k__ParameterMode_Mutate)) {
@@ -706982,7 +707043,7 @@ static void k__hg_dump_places(k__HirWalk __kontur_v_h, k_int __kontur_v_count) {
 				k_int _eval51 = ((k_int)(__kontur_v_output));
 				k_Text _tx52 = (k_Text){.temporary = true};
 				k_text_str(&_tx52, K_STR(" alias="));
-				k_text_int(&_tx52, (i64)((*List_k__HgPlace_at(&k__hg_places, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:78807:50"))).__kontur_v_origin);
+				k_text_int(&_tx52, (i64)((*List_k__HgPlace_at(&k__hg_places, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:78816:50"))).__kontur_v_origin);
 				k_str _evaluated53 = (k_text_temp(&_tx52));
 				k_str _eval54 = _evaluated53;
 				((void)_eval51, (void)_eval54, k__cp_put(_eval51, _eval54));
@@ -707748,7 +707809,7 @@ static k_int k__hir_parameter_at(k_int __kontur_v_procedure, k_int __kontur_v_in
 	k_int _eval3 = ((k_int)(_evaluated2));
 	k_int _evaluated4 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(__kontur_v_index)), ((k_int)(((k_int)1LL))));
 	i64 _evaluated5 = ((i64)_evaluated4);
-	k__ParameterMode _evaluated6 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated5), 3, "ParameterMode", false, "kontur.c:78999:70"));
+	k__ParameterMode _evaluated6 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated5), 3, "ParameterMode", false, "kontur.c:79008:70"));
 	k__ParameterMode _eval7 = _evaluated6;
 	k_int _evaluated8 = ((void)_eval3, (void)_eval7, k__hir_parameter(_eval3, _eval7));
 	k_int _r9 = _evaluated8;
@@ -707958,7 +708019,7 @@ static bool k__hir_uses_runtime(k__SsaNode __kontur_v_node) {
 			return _r13;
 		}
 	}
-	k_panic("kontur.c:79027:9", "конец процедуры без return");
+	k_panic("kontur.c:79036:9", "конец процедуры без return");
 }
 
 static k_String k__ir_spelling(k_int __kontur_v_t) {
@@ -708282,7 +708343,7 @@ static k_int k__hir_site(k_int __kontur_v_native, k__HirSiteKind __kontur_v_kind
 	Opt_int _b3 = _evaluated2;
 	if (_b3.ok) {
 		k_int __kontur_v_id = _b3.value;
-		(((((*List_k__HirSite_at(&k__hir_sites, __kontur_v_id, "kontur.c:79170:29"))).__kontur_v_kind == __kontur_v_kind)) ? (void)0 : k_panic("kontur.c:79170:19", "assert не выполнился"));
+		(((((*List_k__HirSite_at(&k__hir_sites, __kontur_v_id, "kontur.c:79179:29"))).__kontur_v_kind == __kontur_v_kind)) ? (void)0 : k_panic("kontur.c:79179:19", "assert не выполнился"));
 		(void)(((void)0));
 		k_int _r4 = ((k_int)(__kontur_v_id));
 		return _r4;
@@ -708308,11 +708369,11 @@ static k_int k__hir_native(k_int __kontur_v_id, k__HirSiteKind __kontur_v_kind) 
 	}
 	bool _lazy2 = _lazy1;
 	if (_lazy2) {
-		_lazy2 = (((*List_k__HirSite_at(&k__hir_sites, __kontur_v_id, "kontur.c:79180:57"))).__kontur_v_kind == __kontur_v_kind);
+		_lazy2 = (((*List_k__HirSite_at(&k__hir_sites, __kontur_v_id, "kontur.c:79189:57"))).__kontur_v_kind == __kontur_v_kind);
 	}
-	((_lazy2) ? (void)0 : k_panic("kontur.c:79180:15", "assert не выполнился"));
+	((_lazy2) ? (void)0 : k_panic("kontur.c:79189:15", "assert не выполнился"));
 	(void)(((void)0));
-	k_int _r3 = ((k_int)(((*List_k__HirSite_at(&k__hir_sites, __kontur_v_id, "kontur.c:79181:25"))).__kontur_v_native));
+	k_int _r3 = ((k_int)(((*List_k__HirSite_at(&k__hir_sites, __kontur_v_id, "kontur.c:79190:25"))).__kontur_v_native));
 	return _r3;
 }
 
@@ -708351,9 +708412,9 @@ static k_int k__hir_position(k_int __kontur_v_id) {
 	if (_lazy1) {
 		_lazy1 = (__kontur_v_id < (k__hir_sites).len);
 	}
-	((_lazy1) ? (void)0 : k_panic("kontur.c:79195:15", "assert не выполнился"));
+	((_lazy1) ? (void)0 : k_panic("kontur.c:79204:15", "assert не выполнился"));
 	(void)(((void)0));
-	k__HirSite __kontur_v_site = (*List_k__HirSite_at(&k__hir_sites, __kontur_v_id, "kontur.c:79196:26"));
+	k__HirSite __kontur_v_site = (*List_k__HirSite_at(&k__hir_sites, __kontur_v_id, "kontur.c:79205:26"));
 	k_int _evaluated2 = kc_sc_position(((k_int)(((k_int)(__kontur_v_site).__kontur_v_kind))), ((k_int)((__kontur_v_site).__kontur_v_native)));
 	i64 _evaluated3 = ((i64)_evaluated2);
 	k_int _r4 = ((k_int)(_evaluated3));
@@ -708366,7 +708427,7 @@ static k__HirFormal k__hir_formal(k_int __kontur_v_procedure, k_int __kontur_v_i
 	i64 __kontur_v_t = _evaluated2;
 	k_int _evaluated3 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(__kontur_v_index)), ((k_int)(((k_int)1LL))));
 	i64 _evaluated4 = ((i64)_evaluated3);
-	k__ParameterMode _evaluated5 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated4), 3, "ParameterMode", false, "kontur.c:79202:30"));
+	k__ParameterMode _evaluated5 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated4), 3, "ParameterMode", false, "kontur.c:79211:30"));
 	k__ParameterMode __kontur_v_mode = _evaluated5;
 	k_int _eval6 = ((k_int)(__kontur_v_t));
 	k__ParameterMode _eval7 = __kontur_v_mode;
@@ -709324,7 +709385,7 @@ static bool k__hir_argument_safe(k_int __kontur_v_source, k_int __kontur_v_index
 		_lazy5 = _evaluated10;
 	}
 	bool _evaluated11 = _lazy5;
-	((_evaluated11) ? (void)0 : k_panic("kontur.c:79403:15", "assert не выполнился"));
+	((_evaluated11) ? (void)0 : k_panic("kontur.c:79412:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _evaluated12 = k__cg_full(((k_int)(__kontur_v_e)), ((k_int)(__kontur_v_index)));
 	k_int __kontur_v_argument = ((k_int)(_evaluated12));
@@ -709364,7 +709425,7 @@ static k_int k__replay_byte(k__Replay *__kontur_v_r) {
 		k_int _r1 = ((k_int)(((k_int)-1LL)));
 		return _r1;
 	}
-	k_int __kontur_v_value = ((k_int)(((k_int)k_str_at(k_String_view(((*__kontur_v_r)).__kontur_v_certificate), ((*__kontur_v_r)).__kontur_v_at, "kontur.c:79441:35"))));
+	k_int __kontur_v_value = ((k_int)(((k_int)k_str_at(k_String_view(((*__kontur_v_r)).__kontur_v_certificate), ((*__kontur_v_r)).__kontur_v_at, "kontur.c:79450:35"))));
 	k_int _old2 = ((*__kontur_v_r)).__kontur_v_at;
 	k_int _rhs3 = ((k_int)(((k_int)1LL)));
 	((*__kontur_v_r)).__kontur_v_at = ((k_int)((u64)(_old2) + (u64)(_rhs3)));
@@ -709441,7 +709502,7 @@ static k_int k__replay_local(k__Replay *__kontur_v_r, k_int __kontur_v_name) {
 			k_int _old2 = __kontur_v_i;
 			k_int _rhs3 = ((k_int)(((k_int)1LL)));
 			__kontur_v_i = ((k_int)((u64)(_old2) - (u64)(_rhs3)));
-			bool _evaluated4 = kc_bf_text_equal(((k_int)(((*List_k__ReplayLocal_at(&((*__kontur_v_r)).__kontur_v_locals, __kontur_v_i, "kontur.c:79479:41"))).__kontur_v_name)), ((k_int)(__kontur_v_name)));
+			bool _evaluated4 = kc_bf_text_equal(((k_int)(((*List_k__ReplayLocal_at(&((*__kontur_v_r)).__kontur_v_locals, __kontur_v_i, "kontur.c:79488:41"))).__kontur_v_name)), ((k_int)(__kontur_v_name)));
 			if (_evaluated4) {
 				k_int _r5 = ((k_int)(__kontur_v_i));
 				return _r5;
@@ -709489,7 +709550,7 @@ static bool k__replay_signature(k_int __kontur_v_procedure) {
 	k_String __kontur_v_name = _evaluated21;
 	bool _lazy22 = ((__kontur_v_name).len == ((k_int)0LL));
 	if (!_lazy22) {
-		_lazy22 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:79492:33") == ((u8)35LL));
+		_lazy22 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:79501:33") == ((u8)35LL));
 	}
 	if (_lazy22) {
 		bool _r23 = false;
@@ -709517,7 +709578,7 @@ static bool k__replay_signature(k_int __kontur_v_procedure) {
 			if (!_lazy37) {
 				k_int _evaluated38 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)1LL))));
 				i64 _evaluated39 = ((i64)_evaluated38);
-				k__ParameterMode _evaluated40 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated39), 3, "ParameterMode", false, "kontur.c:79498:26"));
+				k__ParameterMode _evaluated40 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated39), 3, "ParameterMode", false, "kontur.c:79507:26"));
 				k__ParameterMode _eval41 = _evaluated40;
 				k__ParameterMode _eval42 = kV16_k__ParameterMode_Mutate;
 				bool _evaluated43 = ((void)_eval41, (void)_eval42, (_eval41 == _eval42));
@@ -709843,7 +709904,7 @@ static bool k__replay_expr(k__Replay *__kontur_v_r, k_int __kontur_v_e) {
 	}
 	k_int _evaluated18 = kc_tc_expr(((k_int)(__kontur_v_e)), ((k_int)(((k_int)1LL))));
 	i64 _evaluated19 = ((i64)_evaluated18);
-	k__LexKind _evaluated20 = ((k__LexKind)k_check_enum((int64_t)(_evaluated19), 95, "LexKind", false, "kontur.c:79574:22"));
+	k__LexKind _evaluated20 = ((k__LexKind)k_check_enum((int64_t)(_evaluated19), 95, "LexKind", false, "kontur.c:79583:22"));
 	k__LexKind __kontur_v_op = _evaluated20;
 	k__ExprKind _evaluated21 = k__tc_expr_kind(((k_int)(__kontur_v_e)));
 	{
@@ -709880,7 +709941,7 @@ static bool k__replay_expr(k__Replay *__kontur_v_r, k_int __kontur_v_e) {
 			if (!_lazy38) {
 				bool _lazy39 = (((*__kontur_v_r)).__kontur_v_mode != kV13_k__ReplayMode_Probe);
 				if (_lazy39) {
-					_lazy39 = (((*List_k__ReplayLocal_at(&((*__kontur_v_r)).__kontur_v_locals, __kontur_v_local, "kontur.c:79582:93"))).__kontur_v_native != __kontur_v_t);
+					_lazy39 = (((*List_k__ReplayLocal_at(&((*__kontur_v_r)).__kontur_v_locals, __kontur_v_local, "kontur.c:79591:93"))).__kontur_v_native != __kontur_v_t);
 				}
 				_lazy38 = _lazy39;
 			}
@@ -709889,7 +709950,7 @@ static bool k__replay_expr(k__Replay *__kontur_v_r, k_int __kontur_v_e) {
 			if (!_lazy41) {
 				bool _lazy42 = (((*__kontur_v_r)).__kontur_v_mode == kV13_k__ReplayMode_Record);
 				if (_lazy42) {
-					k_int _eval43 = ((k_int)(((*List_k__ReplayLocal_at(&((*__kontur_v_r)).__kontur_v_locals, __kontur_v_local, "kontur.c:79583:52"))).__kontur_v_symbol));
+					k_int _eval43 = ((k_int)(((*List_k__ReplayLocal_at(&((*__kontur_v_r)).__kontur_v_locals, __kontur_v_local, "kontur.c:79592:52"))).__kontur_v_symbol));
 					k_int _evaluated44 = k__cg_symbol(((k_int)(__kontur_v_e)));
 					k_int _eval45 = ((k_int)(_evaluated44));
 					bool _evaluated46 = ((void)_eval43, (void)_eval45, (_eval43 != _eval45));
@@ -709906,7 +709967,7 @@ static bool k__replay_expr(k__Replay *__kontur_v_r, k_int __kontur_v_e) {
 			}
 			k_String_drop(&_t1);
 			if (__kontur_v_apply) {
-				kc_tc_expr_set(((k_int)(__kontur_v_e)), ((k_int)(((k_int)8LL))), ((k_int)(((*List_k__ReplayLocal_at(&((*__kontur_v_r)).__kontur_v_locals, __kontur_v_local, "kontur.c:79587:46"))).__kontur_v_symbol)));
+				kc_tc_expr_set(((k_int)(__kontur_v_e)), ((k_int)(((k_int)8LL))), ((k_int)(((*List_k__ReplayLocal_at(&((*__kontur_v_r)).__kontur_v_locals, __kontur_v_local, "kontur.c:79596:46"))).__kontur_v_symbol)));
 				(void)(((void)0));
 			}
 			bool _r50 = true;
@@ -710278,7 +710339,7 @@ static bool k__replay_if(k__Replay *__kontur_v_r, k_int __kontur_v_s) {
 				return _r32;
 			}
 			if ((((*__kontur_v_r)).__kontur_v_mode == kV13_k__ReplayMode_Apply)) {
-				kc_sc_statement_set(((k_int)(__kontur_v_s)), ((k_int)(((k_int)11LL))), ((k_int)(((k_int)k_smod((i64)(__kontur_v_flags), (i64)(((k_int)3LL)), "kontur.c:79669:50")))));
+				kc_sc_statement_set(((k_int)(__kontur_v_s)), ((k_int)(((k_int)11LL))), ((k_int)(((k_int)k_smod((i64)(__kontur_v_flags), (i64)(((k_int)3LL)), "kontur.c:79678:50")))));
 				(void)(((void)0));
 				k_int _choice33 = {0};
 				if ((__kontur_v_flags >= ((k_int)3LL))) {
@@ -710668,7 +710729,7 @@ static bool k__replay_stmt(k__Replay *__kontur_v_r, k_int __kontur_v_s) {
 			return _r66;
 		} else if (_s49 == kV11_k__StmtKind_Assign) {
 			k_int _evaluated67 = k__kb_s(((k_int)(__kontur_v_s)), ((k_int)(((k_int)16LL))));
-			k__LexKind _evaluated68 = ((k__LexKind)k_check_enum((int64_t)(_evaluated67), 95, "LexKind", false, "kontur.c:79766:26"));
+			k__LexKind _evaluated68 = ((k__LexKind)k_check_enum((int64_t)(_evaluated67), 95, "LexKind", false, "kontur.c:79775:26"));
 			k__LexKind __kontur_v_op = _evaluated68;
 			bool _lazy69 = ((*__kontur_v_r)).__kontur_v_runtime;
 			if (!_lazy69) {
@@ -711118,7 +711179,7 @@ K_EXPORT void kc_ir_type_key(k_int __kontur_v_digest, k_int __kontur_v_t) {
 static bool k__ir_by_pointer(k_int __kontur_v_procedure, k_int __kontur_v_index) {
 	k_int _evaluated1 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(__kontur_v_index)), ((k_int)(((k_int)1LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__ParameterMode _evaluated3 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated2), 3, "ParameterMode", false, "kontur.c:79921:18"));
+	k__ParameterMode _evaluated3 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated2), 3, "ParameterMode", false, "kontur.c:79930:18"));
 	k__ParameterMode _eval4 = _evaluated3;
 	k__ParameterMode _eval5 = kV16_k__ParameterMode_Mutate;
 	bool _evaluated6 = ((void)_eval4, (void)_eval5, (_eval4 == _eval5));
@@ -711135,7 +711196,7 @@ static bool k__ir_by_pointer(k_int __kontur_v_procedure, k_int __kontur_v_index)
 static bool k__ir_scalar_read_abi(k_int __kontur_v_procedure, k_int __kontur_v_index) {
 	k_int _evaluated1 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(__kontur_v_index)), ((k_int)(((k_int)1LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__ParameterMode _evaluated3 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated2), 3, "ParameterMode", false, "kontur.c:79924:18"));
+	k__ParameterMode _evaluated3 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated2), 3, "ParameterMode", false, "kontur.c:79933:18"));
 	k__ParameterMode _eval4 = _evaluated3;
 	k__ParameterMode _eval5 = kV16_k__ParameterMode_Read;
 	bool _evaluated6 = ((void)_eval4, (void)_eval5, (_eval4 == _eval5));
@@ -711279,7 +711340,7 @@ K_EXPORT void kc_ir_declaration_key(k_int __kontur_v_digest, k_int __kontur_v_pr
 			(void)(((void)0));
 			k_int _evaluated52 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)1LL))));
 			i64 _evaluated53 = ((i64)_evaluated52);
-			k__ParameterMode _evaluated54 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated53), 3, "ParameterMode", false, "kontur.c:79949:34"));
+			k__ParameterMode _evaluated54 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated53), 3, "ParameterMode", false, "kontur.c:79958:34"));
 			k__ParameterMode __kontur_v_mode = _evaluated54;
 			bool _lazy55 = (__kontur_v_mode == kV16_k__ParameterMode_Read);
 			if (_lazy55) {
@@ -711751,7 +711812,7 @@ static bool k__unit_layout(k__UnitLayouts *__kontur_v_layouts, k_int __kontur_v_
 }
 
 static bool k__unit_statement(k_int __kontur_v_procedure, k_int __kontur_v_id) {
-	k_int __kontur_v_s = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80051:22"))).__kontur_v_statement));
+	k_int __kontur_v_s = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80060:22"))).__kontur_v_statement));
 	k__StmtKind _evaluated1 = k__cg_statement_kind(((k_int)(__kontur_v_s)));
 	{
 		k__StmtKind _s2 = _evaluated1;
@@ -711879,7 +711940,7 @@ static bool k__unit_statement(k_int __kontur_v_procedure, k_int __kontur_v_id) {
 }
 
 static bool k__unit_expression(k__UnitLayouts *__kontur_v_layouts, k_int __kontur_v_id) {
-	k_int __kontur_v_e = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80072:22"))).__kontur_v_expression));
+	k_int __kontur_v_e = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80081:22"))).__kontur_v_expression));
 	k_int _evaluated1 = k__cg_type(((k_int)(__kontur_v_e)));
 	k_int __kontur_v_t = ((k_int)(_evaluated1));
 	bool _evaluated2 = k__unit_layout(__kontur_v_layouts, ((k_int)(__kontur_v_t)));
@@ -712019,9 +712080,9 @@ static bool k__unit_expression(k__UnitLayouts *__kontur_v_layouts, k_int __kontu
 			bool _r83 = true;
 			return _r83;
 		} else if (_s16 == kV11_k__ExprKind_Binary || _s16 == kV11_k__ExprKind_Unary) {
-			bool _lazy84 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80102:28"))).__kontur_v_operation != ((k_int)0LL));
+			bool _lazy84 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80111:28"))).__kontur_v_operation != ((k_int)0LL));
 			if (_lazy84) {
-				_lazy84 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80102:59"))).__kontur_v_effects == ((k_int)0LL));
+				_lazy84 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80111:59"))).__kontur_v_effects == ((k_int)0LL));
 			}
 			bool _r85 = _lazy84;
 			return _r85;
@@ -712252,13 +712313,13 @@ static bool k__kc_unit_signature(k_int __kontur_v_procedure, k_int __kontur_v_ou
 	k_int _limit121 = (k__hg_nodes).len;
 	for (k_int __kontur_v_id = _start120, _end122 = _limit121; __kontur_v_id < _end122; __kontur_v_id++) {
 		{
-			bool _lazy123 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80133:24"))).__kontur_v_flags != ((k_int)0LL));
+			bool _lazy123 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80142:24"))).__kontur_v_flags != ((k_int)0LL));
 			if (!_lazy123) {
-				_lazy123 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80133:51"))).__kontur_v_temporary != ((k_int)0LL));
+				_lazy123 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80142:51"))).__kontur_v_temporary != ((k_int)0LL));
 			}
 			bool _lazy124 = _lazy123;
 			if (!_lazy124) {
-				_lazy124 = ((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80133:82"))).__kontur_v_drops).len != ((k_int)0LL));
+				_lazy124 = ((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:80142:82"))).__kontur_v_drops).len != ((k_int)0LL));
 			}
 			if (_lazy124) {
 				bool _r125 = false;
@@ -712377,28 +712438,28 @@ static void k__kc_region_key(k_int __kontur_v_digest, k_int __kontur_v_context, 
 	k_int _limit7 = (k__hg_places).len;
 	for (k_int __kontur_v_i = _start6, _end8 = _limit7; __kontur_v_i < _end8; __kontur_v_i++) {
 		{
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80177:48"))).__kontur_v_origin)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80186:48"))).__kontur_v_origin)));
 			(void)(((void)0));
 			k_int _choice9 = {0};
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80178:32"))).__kontur_v_own) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80187:32"))).__kontur_v_own) {
 				_choice9 = ((k_int)(((k_int)1LL)));
 			} else {
 				_choice9 = ((k_int)(((k_int)0LL)));
 			}
 			k_int _choice10 = {0};
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80178:61"))).__kontur_v_argument) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80187:61"))).__kontur_v_argument) {
 				_choice10 = ((k_int)(((k_int)2LL)));
 			} else {
 				_choice10 = ((k_int)(((k_int)0LL)));
 			}
 			k_int _choice11 = {0};
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80179:23"))).__kontur_v_borrowed) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80188:23"))).__kontur_v_borrowed) {
 				_choice11 = ((k_int)(((k_int)4LL)));
 			} else {
 				_choice11 = ((k_int)(((k_int)0LL)));
 			}
 			k_int _choice12 = {0};
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80179:57"))).__kontur_v_scalar) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:80188:57"))).__kontur_v_scalar) {
 				_choice12 = ((k_int)(((k_int)8LL)));
 			} else {
 				_choice12 = ((k_int)(((k_int)0LL)));
@@ -712412,32 +712473,32 @@ static void k__kc_region_key(k_int __kontur_v_digest, k_int __kontur_v_context, 
 	k_int _limit14 = (k__hg_nodes).len;
 	for (k_int __kontur_v_i = _start13, _end15 = _limit14; __kontur_v_i < _end15; __kontur_v_i++) {
 		{
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((k_int)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80183:51"))).__kontur_v_kind))));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((k_int)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80192:51"))).__kontur_v_kind))));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80184:47"))).__kontur_v_code)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80193:47"))).__kontur_v_code)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80185:47"))).__kontur_v_flags)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80194:47"))).__kontur_v_flags)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80186:47"))).__kontur_v_effects)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80195:47"))).__kontur_v_effects)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80187:47"))).__kontur_v_intrinsic)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80196:47"))).__kontur_v_intrinsic)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80188:47"))).__kontur_v_token)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80197:47"))).__kontur_v_token)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80189:47"))).__kontur_v_scalar)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80198:47"))).__kontur_v_scalar)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80190:47"))).__kontur_v_operation)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80199:47"))).__kontur_v_operation)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80191:47"))).__kontur_v_field)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80200:47"))).__kontur_v_field)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80192:47"))).__kontur_v_condition)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80201:47"))).__kontur_v_condition)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80193:47"))).__kontur_v_depth)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80202:47"))).__kontur_v_depth)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80194:47"))).__kontur_v_size)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80203:47"))).__kontur_v_size)));
 			(void)(((void)0));
 			k_int _choice16 = {0};
-			if (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80195:47"))).__kontur_v_ordinary) {
+			if (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80204:47"))).__kontur_v_ordinary) {
 				_choice16 = ((k_int)(((k_int)1LL)));
 			} else {
 				_choice16 = ((k_int)(((k_int)0LL)));
@@ -712449,16 +712510,16 @@ static void k__kc_region_key(k_int __kontur_v_digest, k_int __kontur_v_context, 
 			k_int _eval19 = ((k_int)(_evaluated18));
 			((void)_eval17, (void)_eval19, kc_ir_hash_number(_eval17, _eval19));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80197:47"))).__kontur_v_argument)));
+			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80206:47"))).__kontur_v_argument)));
 			(void)(((void)0));
-			k_int __kontur_v_drops = ((k_int)((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80198:30"))).__kontur_v_drops).len));
+			k_int __kontur_v_drops = ((k_int)((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80207:30"))).__kontur_v_drops).len));
 			kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)(__kontur_v_drops)));
 			(void)(((void)0));
 			k_int _start20 = ((k_int)0LL);
 			k_int _limit21 = __kontur_v_drops;
 			for (k_int __kontur_v_j = _start20, _end22 = _limit21; __kontur_v_j < _end22; __kontur_v_j++) {
 				{
-					kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)((*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80201:51"))).__kontur_v_drops, __kontur_v_j, "kontur.c:80201:60")))));
+					kc_ir_hash_number(((k_int)(__kontur_v_digest)), ((k_int)((*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80210:51"))).__kontur_v_drops, __kontur_v_j, "kontur.c:80210:60")))));
 					(void)(((void)0));
 				}
 			}
@@ -712537,7 +712598,7 @@ static void k__kc_region_binding_key(k_int __kontur_v_digest, k_int __kontur_v_p
 	k_int _limit26 = (k__hg_nodes).len;
 	for (k_int __kontur_v_i = _start25, _end27 = _limit26; __kontur_v_i < _end27; __kontur_v_i++) {
 		{
-			k_int __kontur_v_s = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80222:26"))).__kontur_v_statement));
+			k_int __kontur_v_s = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80231:26"))).__kontur_v_statement));
 			if ((__kontur_v_s != ((k_int)0LL))) {
 				k_int _evaluated28 = kc_lane_statement(((k_int)(__kontur_v_s)), ((k_int)(((k_int)4LL))));
 				i64 _evaluated29 = ((i64)_evaluated28);
@@ -712582,7 +712643,7 @@ static void k__kc_region_binding_key(k_int __kontur_v_digest, k_int __kontur_v_p
 				((void)_eval50, (void)_eval54, kc_ir_hash_number(_eval50, _eval54));
 				(void)(((void)0));
 			}
-			k_int __kontur_v_e = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80234:26"))).__kontur_v_expression));
+			k_int __kontur_v_e = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_i, "kontur.c:80243:26"))).__kontur_v_expression));
 			if ((__kontur_v_e == ((k_int)0LL))) {
 				continue;
 			}
@@ -712980,13 +713041,13 @@ static void k__cp_bodies_parallel(k_int __kontur_v_output, k_int __kontur_v_jobs
 				k_int _evaluated9 = kc_cp_buffer();
 				i64 _evaluated10 = ((i64)_evaluated9);
 				i64 __kontur_v_bodies = _evaluated10;
-				k_int __kontur_v_first = ((k_int)(((k_int)k_sdiv((i64)(((k_int)((u64)((__kontur_v_work).len) * (u64)(__kontur_v_j)))), (i64)(__kontur_v_jobs), "kontur.c:80362:35"))));
-				k_int __kontur_v_end = ((k_int)(((k_int)k_sdiv((i64)(((k_int)((u64)((__kontur_v_work).len) * (u64)(((k_int)((u64)(__kontur_v_j) + (u64)(((k_int)1LL)))))))), (i64)(__kontur_v_jobs), "kontur.c:80363:39"))));
+				k_int __kontur_v_first = ((k_int)(((k_int)k_sdiv((i64)(((k_int)((u64)((__kontur_v_work).len) * (u64)(__kontur_v_j)))), (i64)(__kontur_v_jobs), "kontur.c:80371:35"))));
+				k_int __kontur_v_end = ((k_int)(((k_int)k_sdiv((i64)(((k_int)((u64)((__kontur_v_work).len) * (u64)(((k_int)((u64)(__kontur_v_j) + (u64)(((k_int)1LL)))))))), (i64)(__kontur_v_jobs), "kontur.c:80372:39"))));
 				k_int _start11 = __kontur_v_first;
 				k_int _limit12 = __kontur_v_end;
 				for (k_int __kontur_v_i = _start11, _end13 = _limit12; __kontur_v_i < _end13; __kontur_v_i++) {
 					{
-						k_int __kontur_v_index = ((k_int)((*List_int_at(&__kontur_v_work, __kontur_v_i, "kontur.c:80365:30"))));
+						k_int __kontur_v_index = ((k_int)((*List_int_at(&__kontur_v_work, __kontur_v_i, "kontur.c:80374:30"))));
 						kc_cp_worker_progress(((k_int)(((k_int)__kontur_v_worker))), ((k_int)(__kontur_v_index)));
 						(void)(((void)0));
 						k_int _eval14 = ((k_int)(__kontur_v_bodies));
@@ -713118,7 +713179,7 @@ static void k__cp_bodies(k_int __kontur_v_output, k_int __kontur_v_program) {
 		k_int _evaluated25 = kc_cp_jobs();
 		i64 _evaluated26 = ((i64)_evaluated25);
 		i64 __kontur_v_limit = _evaluated26;
-		k_int __kontur_v_useful = ((k_int)(((k_int)k_sdiv((i64)((__kontur_v_work).len), (i64)(((k_int)64LL)), "kontur.c:80420:28"))));
+		k_int __kontur_v_useful = ((k_int)(((k_int)k_sdiv((i64)((__kontur_v_work).len), (i64)(((k_int)64LL)), "kontur.c:80429:28"))));
 		k_int _choice27 = {0};
 		if ((((k_int)__kontur_v_limit) < __kontur_v_useful)) {
 			_choice27 = ((k_int)(((k_int)__kontur_v_limit)));
@@ -713173,13 +713234,13 @@ static bool k__fragment_after(k__FragmentSpan __kontur_v_a, k__FragmentSpan __ko
 static void k__fragment_sift(List_k__FragmentSpan *__kontur_v_spans, k_int __kontur_v_index, k_int __kontur_v_count) {
 	k_int __kontur_v_root = ((k_int)(__kontur_v_index));
 	for (;;) {
-		bool _condition1 = (__kontur_v_root < ((k_int)k_sdiv((i64)(__kontur_v_count), (i64)(((k_int)2LL)), "kontur.c:80498:26")));
+		bool _condition1 = (__kontur_v_root < ((k_int)k_sdiv((i64)(__kontur_v_count), (i64)(((k_int)2LL)), "kontur.c:80507:26")));
 		if (!_condition1) break;
 		{
 			k_int __kontur_v_child = ((k_int)(((k_int)((u64)(((k_int)((u64)(__kontur_v_root) * (u64)(((k_int)2LL))))) + (u64)(((k_int)1LL))))));
 			bool _lazy2 = (((k_int)((u64)(__kontur_v_child) + (u64)(((k_int)1LL)))) < __kontur_v_count);
 			if (_lazy2) {
-				bool _evaluated3 = k__fragment_after((*List_k__FragmentSpan_at(__kontur_v_spans, ((k_int)((u64)(__kontur_v_child) + (u64)(((k_int)1LL)))), "kontur.c:80500:58")), (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_child, "kontur.c:80500:77")));
+				bool _evaluated3 = k__fragment_after((*List_k__FragmentSpan_at(__kontur_v_spans, ((k_int)((u64)(__kontur_v_child) + (u64)(((k_int)1LL)))), "kontur.c:80509:58")), (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_child, "kontur.c:80509:77")));
 				_lazy2 = _evaluated3;
 			}
 			bool _evaluated4 = _lazy2;
@@ -713188,18 +713249,18 @@ static void k__fragment_sift(List_k__FragmentSpan *__kontur_v_spans, k_int __kon
 				k_int _rhs6 = ((k_int)(((k_int)1LL)));
 				__kontur_v_child = ((k_int)((u64)(_old5) + (u64)(_rhs6)));
 			}
-			bool _evaluated7 = k__fragment_after((*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_child, "kontur.c:80503:38")), (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_root, "kontur.c:80503:53")));
+			bool _evaluated7 = k__fragment_after((*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_child, "kontur.c:80512:38")), (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_root, "kontur.c:80512:53")));
 			bool _evaluated8 = (!_evaluated7);
 			if (_evaluated8) {
 				break;
 			}
-			k__FragmentSpan __kontur_v_saved = (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_root, "kontur.c:80506:27"));
+			k__FragmentSpan __kontur_v_saved = (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_root, "kontur.c:80515:27"));
 			k_int _index9 = __kontur_v_root;
-			k__FragmentSpan _assigned10 = (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_child, "kontur.c:80507:32"));
-			(*List_k__FragmentSpan_at(__kontur_v_spans, _index9, "kontur.c:80507:18")) = _assigned10;
+			k__FragmentSpan _assigned10 = (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_child, "kontur.c:80516:32"));
+			(*List_k__FragmentSpan_at(__kontur_v_spans, _index9, "kontur.c:80516:18")) = _assigned10;
 			k_int _index11 = __kontur_v_child;
 			k__FragmentSpan _assigned12 = __kontur_v_saved;
-			(*List_k__FragmentSpan_at(__kontur_v_spans, _index11, "kontur.c:80508:18")) = _assigned12;
+			(*List_k__FragmentSpan_at(__kontur_v_spans, _index11, "kontur.c:80517:18")) = _assigned12;
 			k_int _assigned13 = ((k_int)(__kontur_v_child));
 			__kontur_v_root = _assigned13;
 		}
@@ -713208,7 +713269,7 @@ static void k__fragment_sift(List_k__FragmentSpan *__kontur_v_spans, k_int __kon
 
 static void k__fragment_sort(List_k__FragmentSpan *__kontur_v_spans) {
 	k_int __kontur_v_count = ((k_int)(((*__kontur_v_spans)).len));
-	k_int __kontur_v_i = ((k_int)(((k_int)k_sdiv((i64)(__kontur_v_count), (i64)(((k_int)2LL)), "kontur.c:80515:20"))));
+	k_int __kontur_v_i = ((k_int)(((k_int)k_sdiv((i64)(__kontur_v_count), (i64)(((k_int)2LL)), "kontur.c:80524:20"))));
 	for (;;) {
 		bool _condition1 = (__kontur_v_i > ((k_int)0LL));
 		if (!_condition1) break;
@@ -713225,13 +713286,13 @@ static void k__fragment_sort(List_k__FragmentSpan *__kontur_v_spans) {
 		bool _condition4 = (__kontur_v_last > ((k_int)0LL));
 		if (!_condition4) break;
 		{
-			k__FragmentSpan __kontur_v_saved = (*List_k__FragmentSpan_at(__kontur_v_spans, ((k_int)0LL), "kontur.c:80522:27"));
+			k__FragmentSpan __kontur_v_saved = (*List_k__FragmentSpan_at(__kontur_v_spans, ((k_int)0LL), "kontur.c:80531:27"));
 			k_int _index5 = ((k_int)0LL);
-			k__FragmentSpan _assigned6 = (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_last, "kontur.c:80523:29"));
-			(*List_k__FragmentSpan_at(__kontur_v_spans, _index5, "kontur.c:80523:18")) = _assigned6;
+			k__FragmentSpan _assigned6 = (*List_k__FragmentSpan_at(__kontur_v_spans, __kontur_v_last, "kontur.c:80532:29"));
+			(*List_k__FragmentSpan_at(__kontur_v_spans, _index5, "kontur.c:80532:18")) = _assigned6;
 			k_int _index7 = __kontur_v_last;
 			k__FragmentSpan _assigned8 = __kontur_v_saved;
-			(*List_k__FragmentSpan_at(__kontur_v_spans, _index7, "kontur.c:80524:18")) = _assigned8;
+			(*List_k__FragmentSpan_at(__kontur_v_spans, _index7, "kontur.c:80533:18")) = _assigned8;
 			k__fragment_sift(__kontur_v_spans, ((k_int)(((k_int)0LL))), ((k_int)(__kontur_v_last)));
 			(void)(((void)0));
 			k_int _old9 = __kontur_v_last;
@@ -713395,7 +713456,7 @@ static void k__fragment_span(List_k__FragmentSpan *__kontur_v_spans, k_int __kon
 			k_int _eval100 = ((k_int)(((k_int)34LL)));
 			k_int _evaluated101 = ((void)_eval99, (void)_eval100, kc_sc_statement(_eval99, _eval100));
 			i64 _evaluated102 = ((i64)_evaluated101);
-			k__ScReturnSyntax _evaluated103 = ((k__ScReturnSyntax)k_check_enum((int64_t)(_evaluated102), 4, "ScReturnSyntax", false, "kontur.c:80553:27"));
+			k__ScReturnSyntax _evaluated103 = ((k__ScReturnSyntax)k_check_enum((int64_t)(_evaluated102), 4, "ScReturnSyntax", false, "kontur.c:80562:27"));
 			k__ScReturnSyntax _eval104 = _evaluated103;
 			k__ScReturnSyntax _eval105 = kV17_k__ScReturnSyntax_Expression;
 			bool _evaluated106 = ((void)_eval104, (void)_eval105, (_eval104 != _eval105));
@@ -713524,19 +713585,19 @@ static k_int k__fragment_environment(k_int __kontur_v_prefix, k_int __kontur_v_c
 			for (;;) {
 				bool _lazy57 = (__kontur_v_at < (__kontur_v_spans).len);
 				if (_lazy57) {
-					_lazy57 = (((i64)((*List_k__FragmentSpan_at(&__kontur_v_spans, __kontur_v_at, "kontur.c:80583:40"))).__kontur_v_file) == __kontur_v_file);
+					_lazy57 = (((i64)((*List_k__FragmentSpan_at(&__kontur_v_spans, __kontur_v_at, "kontur.c:80592:40"))).__kontur_v_file) == __kontur_v_file);
 				}
 				bool _condition58 = _lazy57;
 				if (!_condition58) break;
 				{
-					k__FragmentSpan __kontur_v_span = (*List_k__FragmentSpan_at(&__kontur_v_spans, __kontur_v_at, "kontur.c:80584:30"));
+					k__FragmentSpan __kontur_v_span = (*List_k__FragmentSpan_at(&__kontur_v_spans, __kontur_v_at, "kontur.c:80593:30"));
 					k_int _old59 = __kontur_v_at;
 					k_int _rhs60 = ((k_int)(((k_int)1LL)));
 					__kontur_v_at = ((k_int)((u64)(_old59) + (u64)(_rhs60)));
 					if (((__kontur_v_span).__kontur_v_first < __kontur_v_cursor)) {
 						continue;
 					}
-					k_int __kontur_v_p = ((k_int)(((*List_k__FragmentVertex_at(__kontur_v_vertices, (__kontur_v_span).__kontur_v_vertex, "kontur.c:80589:30"))).__kontur_v_procedure));
+					k_int __kontur_v_p = ((k_int)(((*List_k__FragmentVertex_at(__kontur_v_vertices, (__kontur_v_span).__kontur_v_vertex, "kontur.c:80598:30"))).__kontur_v_procedure));
 					kc_ir_hash_number(((k_int)(((k_int)__kontur_v_digest))), ((k_int)(((k_int)((u64)((__kontur_v_span).__kontur_v_first) - (u64)(__kontur_v_cursor))))));
 					(void)(((void)0));
 					kc_ir_hash_source(((k_int)(((k_int)__kontur_v_digest))), ((k_int)(((k_int)__kontur_v_file))), ((k_int)(__kontur_v_cursor)), ((k_int)((__kontur_v_span).__kontur_v_first)));
@@ -713564,7 +713625,7 @@ static k_int k__fragment_environment(k_int __kontur_v_prefix, k_int __kontur_v_c
 						k_int _evaluated71 = kc_ir_finish(((k_int)(((k_int)__kontur_v_body))));
 						i64 _evaluated72 = ((i64)_evaluated71);
 						k_int _assigned73 = ((k_int)(_evaluated72));
-						((*List_k__FragmentVertex_at(__kontur_v_vertices, _index70, "kontur.c:80599:29"))).__kontur_v_body = _assigned73;
+						((*List_k__FragmentVertex_at(__kontur_v_vertices, _index70, "kontur.c:80608:29"))).__kontur_v_body = _assigned73;
 					}
 				}
 			}
@@ -713638,17 +713699,17 @@ static void k__fragment_edges(List_k__FragmentVertex *__kontur_v_vertices) {
 					}
 					bool _lazy30 = _lazy29;
 					if (!_lazy30) {
-						_lazy30 = (((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_target, "kontur.c:80621:57"))).__kontur_v_mark == ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))));
+						_lazy30 = (((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_target, "kontur.c:80630:57"))).__kontur_v_mark == ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))));
 					}
 					if (_lazy30) {
 						continue;
 					}
 					k_int _index31 = __kontur_v_target;
 					k_int _assigned32 = ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL))))));
-					((*List_k__FragmentVertex_at(__kontur_v_vertices, _index31, "kontur.c:80624:25"))).__kontur_v_mark = _assigned32;
+					((*List_k__FragmentVertex_at(__kontur_v_vertices, _index31, "kontur.c:80633:25"))).__kontur_v_mark = _assigned32;
 					List_int_push(&((__kontur_v_vertices)->data[__kontur_v_i]).__kontur_v_calls, ((k_int)(__kontur_v_target)));
 					(void)(((void)0));
-					List_int_push(&((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_target, "kontur.c:80626:25"))).__kontur_v_callers, ((k_int)(__kontur_v_i)));
+					List_int_push(&((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_target, "kontur.c:80635:25"))).__kontur_v_callers, ((k_int)(__kontur_v_i)));
 					(void)(((void)0));
 				}
 			}
@@ -713662,7 +713723,7 @@ static List_List_int k__fragment_components(List_k__FragmentVertex *__kontur_v_v
 	List_int __kontur_v_stack = ((List_int){0});
 	k_int _local_items1[8];
 	__kontur_v_stack.data = _local_items1; __kontur_v_stack.cap = 8; __kontur_v_stack.in = K_LIST_STACK;
-	List_int_reserve(&__kontur_v_order, (k_int)(((*__kontur_v_vertices)).len), "kontur.c:80636:22");
+	List_int_reserve(&__kontur_v_order, (k_int)(((*__kontur_v_vertices)).len), "kontur.c:80645:22");
 	(void)(((void)0));
 	k_int _start2 = ((k_int)0LL);
 	k_int _limit3 = ((*__kontur_v_vertices)).len;
@@ -713680,24 +713741,24 @@ static List_List_int k__fragment_components(List_k__FragmentVertex *__kontur_v_v
 				bool _condition7 = ((__kontur_v_stack).len != ((k_int)0LL));
 				if (!_condition7) break;
 				{
-					k_int __kontur_v_i = ((k_int)((*List_int_at(&__kontur_v_stack, ((k_int)((u64)((__kontur_v_stack).len) - (u64)(((k_int)1LL)))), "kontur.c:80644:27"))));
-					k_int __kontur_v_k = ((k_int)(((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80645:30"))).__kontur_v_cursor));
-					if ((__kontur_v_k == (((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80646:33"))).__kontur_v_calls).len)) {
+					k_int __kontur_v_i = ((k_int)((*List_int_at(&__kontur_v_stack, ((k_int)((u64)((__kontur_v_stack).len) - (u64)(((k_int)1LL)))), "kontur.c:80653:27"))));
+					k_int __kontur_v_k = ((k_int)(((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80654:30"))).__kontur_v_cursor));
+					if ((__kontur_v_k == (((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80655:33"))).__kontur_v_calls).len)) {
 						Opt_int _evaluated8 = List_int_pop(&__kontur_v_stack);
 						(void)(_evaluated8);
 						List_int_push(&__kontur_v_order, ((k_int)(__kontur_v_i)));
 						(void)(((void)0));
 						continue;
 					}
-					k_int __kontur_v_child = ((k_int)((*List_int_at(&((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80651:34"))).__kontur_v_calls, __kontur_v_k, "kontur.c:80651:43"))));
+					k_int __kontur_v_child = ((k_int)((*List_int_at(&((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80660:34"))).__kontur_v_calls, __kontur_v_k, "kontur.c:80660:43"))));
 					k_int _index9 = __kontur_v_i;
-					k_int _old10 = ((*List_k__FragmentVertex_at(__kontur_v_vertices, _index9, "kontur.c:80652:25"))).__kontur_v_cursor;
+					k_int _old10 = ((*List_k__FragmentVertex_at(__kontur_v_vertices, _index9, "kontur.c:80661:25"))).__kontur_v_cursor;
 					k_int _rhs11 = ((k_int)(((k_int)1LL)));
-					((*List_k__FragmentVertex_at(__kontur_v_vertices, _index9, "kontur.c:80652:25"))).__kontur_v_cursor = ((k_int)((u64)(_old10) + (u64)(_rhs11)));
-					if ((((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_child, "kontur.c:80653:28"))).__kontur_v_mark >= ((k_int)0LL))) {
+					((*List_k__FragmentVertex_at(__kontur_v_vertices, _index9, "kontur.c:80661:25"))).__kontur_v_cursor = ((k_int)((u64)(_old10) + (u64)(_rhs11)));
+					if ((((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_child, "kontur.c:80662:28"))).__kontur_v_mark >= ((k_int)0LL))) {
 						k_int _index12 = __kontur_v_child;
 						k_int _assigned13 = ((k_int)(((k_int)-1LL)));
-						((*List_k__FragmentVertex_at(__kontur_v_vertices, _index12, "kontur.c:80654:29"))).__kontur_v_mark = _assigned13;
+						((*List_k__FragmentVertex_at(__kontur_v_vertices, _index12, "kontur.c:80663:29"))).__kontur_v_mark = _assigned13;
 						List_int_push(&__kontur_v_stack, ((k_int)(__kontur_v_child)));
 						(void)(((void)0));
 					}
@@ -713717,14 +713778,14 @@ static List_List_int k__fragment_components(List_k__FragmentVertex *__kontur_v_v
 			}
 			k_int _evaluated17 = _r16.value;
 			k_int __kontur_v_root = ((k_int)(_evaluated17));
-			if ((((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_root, "kontur.c:80662:24"))).__kontur_v_component != ((k_int)0LL))) {
+			if ((((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_root, "kontur.c:80671:24"))).__kontur_v_component != ((k_int)0LL))) {
 				continue;
 			}
 			List_int __kontur_v_group = ((List_int){0});
 			k_int __kontur_v_id = ((k_int)(((k_int)((u64)((__kontur_v_components).len) + (u64)(((k_int)1LL))))));
 			k_int _index18 = __kontur_v_root;
 			k_int _assigned19 = ((k_int)(__kontur_v_id));
-			((*List_k__FragmentVertex_at(__kontur_v_vertices, _index18, "kontur.c:80667:21"))).__kontur_v_component = _assigned19;
+			((*List_k__FragmentVertex_at(__kontur_v_vertices, _index18, "kontur.c:80676:21"))).__kontur_v_component = _assigned19;
 			List_int_push(&__kontur_v_stack, ((k_int)(__kontur_v_root)));
 			(void)(((void)0));
 			for (;;) {
@@ -713741,14 +713802,14 @@ static List_List_int k__fragment_components(List_k__FragmentVertex *__kontur_v_v
 					List_int_push(&__kontur_v_group, ((k_int)(__kontur_v_i)));
 					(void)(((void)0));
 					k_int _start24 = ((k_int)0LL);
-					k_int _limit25 = (((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80672:37"))).__kontur_v_callers).len;
+					k_int _limit25 = (((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80681:37"))).__kontur_v_callers).len;
 					for (k_int __kontur_v_j = _start24, _end26 = _limit25; __kontur_v_j < _end26; __kontur_v_j++) {
 						{
-							k_int __kontur_v_parent = ((k_int)((*List_int_at(&((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80673:39"))).__kontur_v_callers, __kontur_v_j, "kontur.c:80673:50"))));
-							if ((((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_parent, "kontur.c:80674:32"))).__kontur_v_component == ((k_int)0LL))) {
+							k_int __kontur_v_parent = ((k_int)((*List_int_at(&((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_i, "kontur.c:80682:39"))).__kontur_v_callers, __kontur_v_j, "kontur.c:80682:50"))));
+							if ((((*List_k__FragmentVertex_at(__kontur_v_vertices, __kontur_v_parent, "kontur.c:80683:32"))).__kontur_v_component == ((k_int)0LL))) {
 								k_int _index27 = __kontur_v_parent;
 								k_int _assigned28 = ((k_int)(__kontur_v_id));
-								((*List_k__FragmentVertex_at(__kontur_v_vertices, _index27, "kontur.c:80675:33"))).__kontur_v_component = _assigned28;
+								((*List_k__FragmentVertex_at(__kontur_v_vertices, _index27, "kontur.c:80684:33"))).__kontur_v_component = _assigned28;
 								List_int_push(&__kontur_v_stack, ((k_int)(__kontur_v_parent)));
 								(void)(((void)0));
 							}
@@ -713773,17 +713834,17 @@ static List_List_int k__fragment_components(List_k__FragmentVertex *__kontur_v_v
 }
 
 static k_int k__fragment_component(List_k__FragmentVertex __kontur_v_vertices, List_int __kontur_v_group, List_int __kontur_v_keys, k_int __kontur_v_id) {
-	k_int __kontur_v_first = ((k_int)((*List_int_at(&__kontur_v_group, ((k_int)0LL), "kontur.c:80686:24"))));
+	k_int __kontur_v_first = ((k_int)((*List_int_at(&__kontur_v_group, ((k_int)0LL), "kontur.c:80695:24"))));
 	bool _lazy1 = ((__kontur_v_group).len == ((k_int)1LL));
 	if (_lazy1) {
-		_lazy1 = ((((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_first, "kontur.c:80687:38"))).__kontur_v_calls).len == ((k_int)0LL));
+		_lazy1 = ((((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_first, "kontur.c:80696:38"))).__kontur_v_calls).len == ((k_int)0LL));
 	}
 	bool _lazy2 = _lazy1;
 	if (_lazy2) {
-		_lazy2 = (((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_first, "kontur.c:80687:72"))).__kontur_v_body != ((k_int)0LL));
+		_lazy2 = (((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_first, "kontur.c:80696:72"))).__kontur_v_body != ((k_int)0LL));
 	}
 	if (_lazy2) {
-		k_int _r3 = ((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_first, "kontur.c:80688:28"))).__kontur_v_body));
+		k_int _r3 = ((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_first, "kontur.c:80697:28"))).__kontur_v_body));
 		return _r3;
 	}
 	k_int _evaluated4 = kc_ir_digest();
@@ -713796,32 +713857,32 @@ static k_int k__fragment_component(List_k__FragmentVertex __kontur_v_vertices, L
 		k_int __kontur_v_i = _l6->data[_i7];
 		{
 			k_int _eval8 = ((k_int)(((k_int)__kontur_v_h)));
-			k_int _evaluated9 = kc_gi_c_name(((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80693:53"))).__kontur_v_procedure)));
+			k_int _evaluated9 = kc_gi_c_name(((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80702:53"))).__kontur_v_procedure)));
 			i64 _evaluated10 = ((i64)_evaluated9);
 			k_int _evaluated11 = ((k_int)_evaluated10);
 			k_int _eval12 = ((k_int)(_evaluated11));
 			((void)_eval8, (void)_eval12, kc_ir_hash_text(_eval8, _eval12));
 			(void)(((void)0));
-			kc_ir_hash_text(((k_int)(((k_int)__kontur_v_h))), ((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80694:40"))).__kontur_v_body)));
+			kc_ir_hash_text(((k_int)(((k_int)__kontur_v_h))), ((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80703:40"))).__kontur_v_body)));
 			(void)(((void)0));
-			kc_ir_hash_number(((k_int)(((k_int)__kontur_v_h))), ((k_int)((((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80695:42"))).__kontur_v_calls).len)));
+			kc_ir_hash_number(((k_int)(((k_int)__kontur_v_h))), ((k_int)((((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80704:42"))).__kontur_v_calls).len)));
 			(void)(((void)0));
-			List_int *_l13 = &((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80696:36"))).__kontur_v_calls;
+			List_int *_l13 = &((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80705:36"))).__kontur_v_calls;
 			for (k_int _i14 = 0; _i14 < _l13->len; _i14++) {
 				k_int __kontur_v_target = _l13->data[_i14];
 				{
-					k_int __kontur_v_child = ((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_target, "kontur.c:80697:34"))).__kontur_v_component));
+					k_int __kontur_v_child = ((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_target, "kontur.c:80706:34"))).__kontur_v_component));
 					if ((__kontur_v_child == __kontur_v_id)) {
 						k__ir_key_text(((k_int)(__kontur_v_h)), K_STR("local"));
 						(void)(((void)0));
 					} else {
 						bool _lazy15 = (__kontur_v_child > __kontur_v_id);
 						if (_lazy15) {
-							_lazy15 = ((*List_int_at(&__kontur_v_keys, __kontur_v_child, "kontur.c:80701:46")) != ((k_int)0LL));
+							_lazy15 = ((*List_int_at(&__kontur_v_keys, __kontur_v_child, "kontur.c:80710:46")) != ((k_int)0LL));
 						}
-						((_lazy15) ? (void)0 : k_panic("kontur.c:80701:27", "assert не выполнился"));
+						((_lazy15) ? (void)0 : k_panic("kontur.c:80710:27", "assert не выполнился"));
 						(void)(((void)0));
-						kc_ir_hash_text(((k_int)(((k_int)__kontur_v_h))), ((k_int)((*List_int_at(&__kontur_v_keys, __kontur_v_child, "kontur.c:80702:44")))));
+						kc_ir_hash_text(((k_int)(((k_int)__kontur_v_h))), ((k_int)((*List_int_at(&__kontur_v_keys, __kontur_v_child, "kontur.c:80711:44")))));
 						(void)(((void)0));
 					}
 				}
@@ -713972,7 +714033,7 @@ static void k__fragment_prepare(k_int __kontur_v_prefix) {
 	List_k__FragmentVertex __kontur_v_vertices = ((List_k__FragmentVertex){0});
 	k_int _evaluated11 = k__cp_count(kV10_k__CpTable_Procedures);
 	k_int __kontur_v_count = ((k_int)(_evaluated11));
-	List_k__FragmentVertex_reserve(&__kontur_v_vertices, (k_int)(__kontur_v_count), "kontur.c:80740:25");
+	List_k__FragmentVertex_reserve(&__kontur_v_vertices, (k_int)(__kontur_v_count), "kontur.c:80749:25");
 	(void)(((void)0));
 	k_int _start12 = ((k_int)0LL);
 	k_int _limit13 = __kontur_v_count;
@@ -713994,7 +714055,7 @@ static void k__fragment_prepare(k_int __kontur_v_prefix) {
 	List_List_int _evaluated21 = k__fragment_components(&__kontur_v_vertices);
 	List_List_int __kontur_v_components = _evaluated21;
 	List_int __kontur_v_keys = ((List_int){0});
-	List_int_reserve(&__kontur_v_keys, (k_int)(((k_int)((u64)((__kontur_v_components).len) + (u64)(((k_int)1LL))))), "kontur.c:80748:21");
+	List_int_reserve(&__kontur_v_keys, (k_int)(((k_int)((u64)((__kontur_v_components).len) + (u64)(((k_int)1LL))))), "kontur.c:80757:21");
 	(void)(((void)0));
 	k_int _start22 = ((k_int)0LL);
 	k_int _limit23 = ((k_int)((u64)((__kontur_v_components).len) + (u64)(((k_int)1LL))));
@@ -714009,16 +714070,16 @@ static void k__fragment_prepare(k_int __kontur_v_prefix) {
 		bool _condition25 = (__kontur_v_id > ((k_int)0LL));
 		if (!_condition25) break;
 		{
-			k_int _evaluated26 = k__fragment_component(__kontur_v_vertices, (*List_List_int_at(&__kontur_v_components, ((k_int)((u64)(__kontur_v_id) - (u64)(((k_int)1LL)))), "kontur.c:80754:61")), __kontur_v_keys, ((k_int)(__kontur_v_id)));
+			k_int _evaluated26 = k__fragment_component(__kontur_v_vertices, (*List_List_int_at(&__kontur_v_components, ((k_int)((u64)(__kontur_v_id) - (u64)(((k_int)1LL)))), "kontur.c:80763:61")), __kontur_v_keys, ((k_int)(__kontur_v_id)));
 			k_int __kontur_v_key = ((k_int)(_evaluated26));
 			k_int _index27 = __kontur_v_id;
 			k_int _assigned28 = ((k_int)(__kontur_v_key));
-			(*List_int_at(&__kontur_v_keys, _index27, "kontur.c:80755:17")) = _assigned28;
-			List_int *_l29 = List_List_int_at(&__kontur_v_components, ((k_int)((u64)(__kontur_v_id) - (u64)(((k_int)1LL)))), "kontur.c:80756:33");
+			(*List_int_at(&__kontur_v_keys, _index27, "kontur.c:80764:17")) = _assigned28;
+			List_int *_l29 = List_List_int_at(&__kontur_v_components, ((k_int)((u64)(__kontur_v_id) - (u64)(((k_int)1LL)))), "kontur.c:80765:33");
 			for (k_int _i30 = 0; _i30 < _l29->len; _i30++) {
 				k_int __kontur_v_i = _l29->data[_i30];
 				{
-					k__fragment_load(((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80757:39"))).__kontur_v_procedure)), ((k_int)(__kontur_v_environment)), ((k_int)(__kontur_v_key)));
+					k__fragment_load(((k_int)(((*List_k__FragmentVertex_at(&__kontur_v_vertices, __kontur_v_i, "kontur.c:80766:39"))).__kontur_v_procedure)), ((k_int)(__kontur_v_environment)), ((k_int)(__kontur_v_key)));
 					(void)(((void)0));
 				}
 			}
@@ -714080,7 +714141,7 @@ static bool k__ir_leaf_expression(k_int __kontur_v_e, k_int __kontur_v_p) {
 		} else if (_s3 == kV11_k__ExprKind_Unary) {
 			k_int _evaluated25 = kc_tc_expr(((k_int)(__kontur_v_e)), ((k_int)(((k_int)1LL))));
 			i64 _evaluated26 = ((i64)_evaluated25);
-			k__LexKind _evaluated27 = ((k__LexKind)k_check_enum((int64_t)(_evaluated26), 95, "LexKind", false, "kontur.c:80794:26"));
+			k__LexKind _evaluated27 = ((k__LexKind)k_check_enum((int64_t)(_evaluated26), 95, "LexKind", false, "kontur.c:80803:26"));
 			k__LexKind __kontur_v_op = _evaluated27;
 			bool _lazy28 = (__kontur_v_op == kV10_k__LexKind_Plus);
 			if (!_lazy28) {
@@ -714286,7 +714347,7 @@ static bool k__ir_leaf_hit(k_int __kontur_v_p) {
 	i64 __kontur_v_ret = _evaluated78;
 	k_int _evaluated79 = kc_sc_statement(((k_int)(((k_int)__kontur_v_ret))), ((k_int)(((k_int)0LL))));
 	i64 _evaluated80 = ((i64)_evaluated79);
-	k__StmtKind _evaluated81 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated80), 14, "StmtKind", false, "kontur.c:80824:20"));
+	k__StmtKind _evaluated81 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated80), 14, "StmtKind", false, "kontur.c:80833:20"));
 	k__StmtKind _eval82 = _evaluated81;
 	k__StmtKind _eval83 = kV11_k__StmtKind_Return;
 	bool _evaluated84 = ((void)_eval82, (void)_eval83, (_eval82 != _eval83));
@@ -714335,7 +714396,7 @@ static bool k__ir_leaf_hit(k_int __kontur_v_p) {
 			if (!_lazy115) {
 				k_int _evaluated116 = kc_tc_parameter(((k_int)(__kontur_v_p)), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)1LL))));
 				i64 _evaluated117 = ((i64)_evaluated116);
-				k__ParameterMode _evaluated118 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated117), 3, "ParameterMode", false, "kontur.c:80832:26"));
+				k__ParameterMode _evaluated118 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated117), 3, "ParameterMode", false, "kontur.c:80841:26"));
 				k__ParameterMode _eval119 = _evaluated118;
 				k__ParameterMode _eval120 = kV16_k__ParameterMode_Mutate;
 				bool _evaluated121 = ((void)_eval119, (void)_eval120, (_eval119 == _eval120));
@@ -714604,10 +714665,10 @@ static void k__unit_exclude_callers(k__UnitPlan *__kontur_v_plan) {
 	k_int _limit3 = (((*__kontur_v_plan)).__kontur_v_members).len;
 	for (k_int __kontur_v_i = _start2, _end4 = _limit3; __kontur_v_i < _end4; __kontur_v_i++) {
 		{
-			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80943:28"))).__kontur_v_parent < ((k_int)0LL))) {
+			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80952:28"))).__kontur_v_parent < ((k_int)0LL))) {
 				continue;
 			}
-			k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80946:30"))).__kontur_v_procedure));
+			k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80955:30"))).__kontur_v_procedure));
 			k_int _start5 = ((k_int)0LL);
 			k_int _evaluated6 = k__ir_proc(((k_int)(__kontur_v_p)), kV14_k__IrProcField_Callees, ((k_int)(((k_int)0LL))));
 			k_int _limit7 = _evaluated6;
@@ -714628,12 +714689,12 @@ static void k__unit_exclude_callers(k__UnitPlan *__kontur_v_plan) {
 					if ((__kontur_v_target < ((k_int)0LL))) {
 						k_int _index14 = __kontur_v_i;
 						k_int _assigned15 = ((k_int)(((k_int)-1LL)));
-						((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index14, "kontur.c:80951:33"))).__kontur_v_parent = _assigned15;
+						((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index14, "kontur.c:80960:33"))).__kontur_v_parent = _assigned15;
 						List_int_push(&__kontur_v_blocked, ((k_int)(__kontur_v_i)));
 						(void)(((void)0));
 						break;
 					}
-					List_int_push(&((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_target, "kontur.c:80955:29"))).__kontur_v_callers, ((k_int)(__kontur_v_i)));
+					List_int_push(&((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_target, "kontur.c:80964:29"))).__kontur_v_callers, ((k_int)(__kontur_v_i)));
 					(void)(((void)0));
 				}
 			}
@@ -714651,14 +714712,14 @@ static void k__unit_exclude_callers(k__UnitPlan *__kontur_v_plan) {
 			k_int _evaluated19 = _r18.value;
 			k_int __kontur_v_target = ((k_int)(_evaluated19));
 			k_int _start20 = ((k_int)0LL);
-			k_int _limit21 = (((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_target, "kontur.c:80960:37"))).__kontur_v_callers).len;
+			k_int _limit21 = (((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_target, "kontur.c:80969:37"))).__kontur_v_callers).len;
 			for (k_int __kontur_v_j = _start20, _end22 = _limit21; __kontur_v_j < _end22; __kontur_v_j++) {
 				{
-					k_int __kontur_v_i = ((k_int)((*List_int_at(&((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_target, "kontur.c:80961:34"))).__kontur_v_callers, __kontur_v_j, "kontur.c:80961:50"))));
-					if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80962:32"))).__kontur_v_parent >= ((k_int)0LL))) {
+					k_int __kontur_v_i = ((k_int)((*List_int_at(&((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_target, "kontur.c:80970:34"))).__kontur_v_callers, __kontur_v_j, "kontur.c:80970:50"))));
+					if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80971:32"))).__kontur_v_parent >= ((k_int)0LL))) {
 						k_int _index23 = __kontur_v_i;
 						k_int _assigned24 = ((k_int)(((k_int)-1LL)));
-						((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index23, "kontur.c:80963:33"))).__kontur_v_parent = _assigned24;
+						((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index23, "kontur.c:80972:33"))).__kontur_v_parent = _assigned24;
 						List_int_push(&__kontur_v_blocked, ((k_int)(__kontur_v_i)));
 						(void)(((void)0));
 					}
@@ -714675,10 +714736,10 @@ static void k__unit_aliases(k__UnitPlan *__kontur_v_plan) {
 	k_int _limit2 = (((*__kontur_v_plan)).__kontur_v_members).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80975:28"))).__kontur_v_parent < ((k_int)0LL))) {
+			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80984:28"))).__kontur_v_parent < ((k_int)0LL))) {
 				continue;
 			}
-			k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80978:30"))).__kontur_v_procedure));
+			k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:80987:30"))).__kontur_v_procedure));
 			i64 _start4 = ((i64)0LL);
 			k_int _evaluated5 = kc_tc_proc(((k_int)(__kontur_v_p)), ((k_int)(((k_int)6LL))));
 			i64 _evaluated6 = ((i64)_evaluated5);
@@ -714707,7 +714768,7 @@ static void k__unit_aliases(k__UnitPlan *__kontur_v_plan) {
 					k_String _assigned20 = _evaluated19;
 					{
 						k_String _n21 = _assigned20;
-						k_String *_p22 = &((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index18, "kontur.c:80987:29"))).__kontur_v_alias;
+						k_String *_p22 = &((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index18, "kontur.c:80996:29"))).__kontur_v_alias;
 						k_String_drop(_p22);
 						*_p22 = _n21;
 					}
@@ -714764,8 +714825,8 @@ static void k__unit_aliases(k__UnitPlan *__kontur_v_plan) {
 	k_int _limit39 = (((*__kontur_v_plan)).__kontur_v_members).len;
 	for (k_int __kontur_v_i = _start38, _end40 = _limit39; __kontur_v_i < _end40; __kontur_v_i++) {
 		{
-			if (((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81001:28"))).__kontur_v_alias).len != ((k_int)0LL))) {
-				Opt_int _evaluated41 = Map_String__int_get(&__kontur_v_candidates, k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81002:53"))).__kontur_v_alias));
+			if (((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81010:28"))).__kontur_v_alias).len != ((k_int)0LL))) {
+				Opt_int _evaluated41 = Map_String__int_get(&__kontur_v_candidates, k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81011:53"))).__kontur_v_alias));
 				Opt_int _r42 = _evaluated41;
 				k_int _v43;
 				if (!(!_r42.ok)) {
@@ -714777,11 +714838,11 @@ static void k__unit_aliases(k__UnitPlan *__kontur_v_plan) {
 				k_int __kontur_v_owner = ((k_int)(_evaluated44));
 				if ((__kontur_v_owner == __kontur_v_i)) {
 					k_int _index45 = __kontur_v_i;
-					k_String _evaluated46 = k_String_clone(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81004:60"))).__kontur_v_alias);
+					k_String _evaluated46 = k_String_clone(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81013:60"))).__kontur_v_alias);
 					k_String _assigned47 = _evaluated46;
 					{
 						k_String _n48 = _assigned47;
-						k_String *_p49 = &((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index45, "kontur.c:81004:33"))).__kontur_v_identity;
+						k_String *_p49 = &((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index45, "kontur.c:81013:33"))).__kontur_v_identity;
 						k_String_drop(_p49);
 						*_p49 = _n48;
 					}
@@ -714795,14 +714856,14 @@ static void k__unit_aliases(k__UnitPlan *__kontur_v_plan) {
 static k_int k__unit_group(k__UnitPlan *__kontur_v_plan, k_int __kontur_v_index) {
 	k_int __kontur_v_i = ((k_int)(__kontur_v_index));
 	for (;;) {
-		bool _condition1 = (((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81012:25"))).__kontur_v_parent != __kontur_v_i);
+		bool _condition1 = (((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81021:25"))).__kontur_v_parent != __kontur_v_i);
 		if (!_condition1) break;
 		{
-			k_int __kontur_v_parent = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81013:35"))).__kontur_v_parent));
-			k_int __kontur_v_above = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_parent, "kontur.c:81014:34"))).__kontur_v_parent));
+			k_int __kontur_v_parent = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81022:35"))).__kontur_v_parent));
+			k_int __kontur_v_above = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_parent, "kontur.c:81023:34"))).__kontur_v_parent));
 			k_int _index2 = __kontur_v_i;
 			k_int _assigned3 = ((k_int)(__kontur_v_above));
-			((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index2, "kontur.c:81015:25"))).__kontur_v_parent = _assigned3;
+			((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index2, "kontur.c:81024:25"))).__kontur_v_parent = _assigned3;
 			k_int _assigned4 = ((k_int)(__kontur_v_above));
 			__kontur_v_i = _assigned4;
 		}
@@ -714817,13 +714878,13 @@ static k_int k__unit_connect(k__UnitPlan *__kontur_v_plan) {
 	k_int _limit2 = (((*__kontur_v_plan)).__kontur_v_members).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81026:28"))).__kontur_v_parent < ((k_int)0LL))) {
+			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81035:28"))).__kontur_v_parent < ((k_int)0LL))) {
 				continue;
 			}
 			k_int _old4 = __kontur_v_eligible;
 			k_int _rhs5 = ((k_int)(((k_int)1LL)));
 			__kontur_v_eligible = ((k_int)((u64)(_old4) + (u64)(_rhs5)));
-			k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81030:30"))).__kontur_v_procedure));
+			k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81039:30"))).__kontur_v_procedure));
 			k_int _start6 = ((k_int)0LL);
 			k_int _evaluated7 = k__ir_proc(((k_int)(__kontur_v_p)), kV14_k__IrProcField_Callees, ((k_int)(((k_int)0LL))));
 			k_int _limit8 = _evaluated7;
@@ -714842,20 +714903,20 @@ static k_int k__unit_connect(k__UnitPlan *__kontur_v_plan) {
 					}
 					k_int _evaluated16 = _v15;
 					k_int __kontur_v_target = ((k_int)(_evaluated16));
-					(((__kontur_v_target >= ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:81033:23", "assert не выполнился"));
+					(((__kontur_v_target >= ((k_int)0LL))) ? (void)0 : k_panic("kontur.c:81042:23", "assert не выполнился"));
 					(void)(((void)0));
 					k_int _evaluated17 = k__unit_group(__kontur_v_plan, ((k_int)(__kontur_v_i)));
 					k_int __kontur_v_a = ((k_int)(_evaluated17));
 					k_int _evaluated18 = k__unit_group(__kontur_v_plan, ((k_int)(__kontur_v_target)));
 					k_int __kontur_v_b = ((k_int)(_evaluated18));
-					if ((k_str_cmp(k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_a, "kontur.c:81036:32"))).__kontur_v_identity), k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_b, "kontur.c:81036:59"))).__kontur_v_identity)) < 0)) {
+					if ((k_str_cmp(k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_a, "kontur.c:81045:32"))).__kontur_v_identity), k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_b, "kontur.c:81045:59"))).__kontur_v_identity)) < 0)) {
 						k_int _index19 = __kontur_v_b;
 						k_int _assigned20 = ((k_int)(__kontur_v_a));
-						((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index19, "kontur.c:81037:33"))).__kontur_v_parent = _assigned20;
+						((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index19, "kontur.c:81046:33"))).__kontur_v_parent = _assigned20;
 					} else {
 						k_int _index21 = __kontur_v_a;
 						k_int _assigned22 = ((k_int)(__kontur_v_b));
-						((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index21, "kontur.c:81039:33"))).__kontur_v_parent = _assigned22;
+						((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index21, "kontur.c:81048:33"))).__kontur_v_parent = _assigned22;
 					}
 				}
 			}
@@ -714887,7 +714948,7 @@ static void k__unit_visible(k__UnitPlan *__kontur_v_plan, k_int __kontur_v_p) {
 		k_int __kontur_v_i = _b2.value;
 		k_int _index3 = __kontur_v_i;
 		bool _assigned4 = false;
-		((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index3, "kontur.c:81058:25"))).__kontur_v_hidden = _assigned4;
+		((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index3, "kontur.c:81067:25"))).__kontur_v_hidden = _assigned4;
 	} else {
 	}
 }
@@ -714898,7 +714959,7 @@ static void k__unit_partition(k__UnitPlan *__kontur_v_plan) {
 	if ((__kontur_v_n < ((k_int)24LL))) {
 		return;
 	}
-	List_k__UnitMember_reserve(&((*__kontur_v_plan)).__kontur_v_members, (k_int)(__kontur_v_n), "kontur.c:81067:29");
+	List_k__UnitMember_reserve(&((*__kontur_v_plan)).__kontur_v_members, (k_int)(__kontur_v_n), "kontur.c:81076:29");
 	(void)(((void)0));
 	k_int _start2 = ((k_int)0LL);
 	k_int _limit3 = __kontur_v_n;
@@ -714967,18 +715028,18 @@ static void k__unit_partition(k__UnitPlan *__kontur_v_plan) {
 	for (k_int __kontur_v_i = _start27, _end29 = _limit28; __kontur_v_i < _end29; __kontur_v_i++) {
 		k_TempMark _tm30 = k_temp_mark();
 		{
-			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81093:28"))).__kontur_v_parent < ((k_int)0LL))) {
+			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81102:28"))).__kontur_v_parent < ((k_int)0LL))) {
 				k_temp_back(_tm30);
 				continue;
 			}
-			k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81096:30"))).__kontur_v_procedure));
+			k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81105:30"))).__kontur_v_procedure));
 			k_int _evaluated31 = k__unit_group(__kontur_v_plan, ((k_int)(__kontur_v_i)));
 			k_int __kontur_v_group = ((k_int)(_evaluated31));
-			k_int _evaluated32 = k__unit_slot(k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_group, "kontur.c:81098:44"))).__kontur_v_identity), ((k_int)(__kontur_v_shards)));
+			k_int _evaluated32 = k__unit_slot(k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_group, "kontur.c:81107:44"))).__kontur_v_identity), ((k_int)(__kontur_v_shards)));
 			k_int __kontur_v_slot = ((k_int)(_evaluated32));
 			k_int _index33 = __kontur_v_i;
 			k_int _assigned34 = ((k_int)(__kontur_v_slot));
-			((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index33, "kontur.c:81099:25"))).__kontur_v_shard = _assigned34;
+			((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index33, "kontur.c:81108:25"))).__kontur_v_shard = _assigned34;
 			k_int _index35 = __kontur_v_i;
 			bool _lazy36 = (((i64)__kontur_v_p) != __kontur_v_entry);
 			if (_lazy36) {
@@ -715001,10 +715062,10 @@ static void k__unit_partition(k__UnitPlan *__kontur_v_plan) {
 			}
 			bool _evaluated49 = _lazy43;
 			bool _assigned50 = _evaluated49;
-			((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index35, "kontur.c:81100:25"))).__kontur_v_hidden = _assigned50;
+			((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index35, "kontur.c:81109:25"))).__kontur_v_hidden = _assigned50;
 			k_Text _tx51 = (k_Text){.temporary = true};
 			k_text_str(&_tx51, K_STR("k_ir_"));
-			k_text_str(&_tx51, k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81101:57"))).__kontur_v_identity));
+			k_text_str(&_tx51, k_String_view(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81110:57"))).__kontur_v_identity));
 			k_str _evaluated52 = (k_text_temp(&_tx51));
 			k_int _evaluated53 = k__tc_native_text(_evaluated52);
 			k_int __kontur_v_symbol = ((k_int)(_evaluated53));
@@ -715022,8 +715083,8 @@ static void k__unit_partition(k__UnitPlan *__kontur_v_plan) {
 	k_int _limit59 = __kontur_v_n;
 	for (k_int __kontur_v_i = _start58, _end60 = _limit59; __kontur_v_i < _end60; __kontur_v_i++) {
 		{
-			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81105:28"))).__kontur_v_parent < ((k_int)0LL))) {
-				k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81106:34"))).__kontur_v_procedure));
+			if ((((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81114:28"))).__kontur_v_parent < ((k_int)0LL))) {
+				k_int __kontur_v_p = ((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81115:34"))).__kontur_v_procedure));
 				i64 _start61 = ((i64)0LL);
 				k_int _evaluated62 = kc_task_procedure(((k_int)(__kontur_v_p)), ((k_int)(((k_int)4LL))));
 				i64 _evaluated63 = ((i64)_evaluated62);
@@ -715127,7 +715188,7 @@ static void k__unit_plan(k__UnitPlan *__kontur_v_plan) {
 	}
 }
 static bool k__unit_ident(u8 v1) {
-#line 81141 "kontur.c"
+#line 81150 "kontur.c"
 	u8 v2;
 	bool v3;
 	u8 v4;
@@ -715208,8 +715269,8 @@ static void k__unit_common_uses(k__UnitPlan *__kontur_v_plan, k_str __kontur_v_c
 	k_int _limit2 = (((*__kontur_v_plan)).__kontur_v_members).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			if (((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81147:28"))).__kontur_v_hidden) {
-				k_int _evaluated4 = kc_gi_c_name(((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81148:58"))).__kontur_v_procedure)));
+			if (((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81156:28"))).__kontur_v_hidden) {
+				k_int _evaluated4 = kc_gi_c_name(((k_int)(((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, __kontur_v_i, "kontur.c:81157:58"))).__kontur_v_procedure)));
 				i64 _evaluated5 = ((i64)_evaluated4);
 				k_String _evaluated6 = k__tr_text(((k_int)(_evaluated5)));
 				k_String __kontur_v_name = _evaluated6;
@@ -715236,7 +715297,7 @@ static void k__unit_common_uses(k__UnitPlan *__kontur_v_plan, k_str __kontur_v_c
 		bool _condition11 = (__kontur_v_at < (__kontur_v_code).len);
 		if (!_condition11) break;
 		{
-			bool _evaluated12 = k__unit_ident(k_str_at(__kontur_v_code, __kontur_v_at, "kontur.c:81159:32"));
+			bool _evaluated12 = k__unit_ident(k_str_at(__kontur_v_code, __kontur_v_at, "kontur.c:81168:32"));
 			bool _evaluated13 = (!_evaluated12);
 			if (_evaluated13) {
 				k_int _old14 = __kontur_v_at;
@@ -715251,10 +715312,10 @@ static void k__unit_common_uses(k__UnitPlan *__kontur_v_plan, k_str __kontur_v_c
 			for (;;) {
 				bool _lazy18 = (__kontur_v_at < (__kontur_v_code).len);
 				if (_lazy18) {
-					bool _evaluated19 = k__unit_ident(k_str_at(__kontur_v_code, __kontur_v_at, "kontur.c:81165:50"));
+					bool _evaluated19 = k__unit_ident(k_str_at(__kontur_v_code, __kontur_v_at, "kontur.c:81174:50"));
 					bool _lazy20 = _evaluated19;
 					if (!_lazy20) {
-						bool _evaluated21 = k__digit(k_str_at(__kontur_v_code, __kontur_v_at, "kontur.c:81165:69"));
+						bool _evaluated21 = k__digit(k_str_at(__kontur_v_code, __kontur_v_at, "kontur.c:81174:69"));
 						_lazy20 = _evaluated21;
 					}
 					bool _evaluated22 = _lazy20;
@@ -715273,14 +715334,14 @@ static void k__unit_common_uses(k__UnitPlan *__kontur_v_plan, k_str __kontur_v_c
 				k_str _eval27 = __kontur_v_code;
 				k_int _eval28 = __kontur_v_first;
 				k_int _eval29 = __kontur_v_at;
-				Opt_int _evaluated30 = Map_String__int_get(&__kontur_v_names, k_str_slice(_eval27, _eval28, _eval29, false, "kontur.c:81169:39"));
+				Opt_int _evaluated30 = Map_String__int_get(&__kontur_v_names, k_str_slice(_eval27, _eval28, _eval29, false, "kontur.c:81178:39"));
 				Opt_int _b31 = _evaluated30;
 				if (_b31.ok) {
 					k_int __kontur_v_i = _b31.value;
 					k_int _index32 = __kontur_v_i;
-					k_int _old33 = ((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index32, "kontur.c:81170:33"))).__kontur_v_references;
+					k_int _old33 = ((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index32, "kontur.c:81179:33"))).__kontur_v_references;
 					k_int _rhs34 = ((k_int)(((k_int)1LL)));
-					((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index32, "kontur.c:81170:33"))).__kontur_v_references = ((k_int)((u64)(_old33) + (u64)(_rhs34)));
+					((*List_k__UnitMember_at(&((*__kontur_v_plan)).__kontur_v_members, _index32, "kontur.c:81179:33"))).__kontur_v_references = ((k_int)((u64)(_old33) + (u64)(_rhs34)));
 				} else {
 				}
 			}
@@ -715303,7 +715364,7 @@ static void k__unit_save(k_str __kontur_v_code) {
 			for (;;) {
 				bool _lazy4 = (__kontur_v_at < (__kontur_v_code).len);
 				if (_lazy4) {
-					_lazy4 = (k_str_at(__kontur_v_code, __kontur_v_at, "kontur.c:81184:38") != ((u8)10LL));
+					_lazy4 = (k_str_at(__kontur_v_code, __kontur_v_at, "kontur.c:81193:38") != ((u8)10LL));
 				}
 				bool _condition5 = _lazy4;
 				if (!_condition5) break;
@@ -715323,13 +715384,13 @@ static void k__unit_save(k_str __kontur_v_code) {
 				k_str _eval11 = __kontur_v_code;
 				k_int _eval12 = __kontur_v_first;
 				k_int _eval13 = ((k_int)((u64)(__kontur_v_first) + (u64)(((k_int)6LL))));
-				_lazy10 = k_str_eq(k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:81190:39"), K_STR("#line "));
+				_lazy10 = k_str_eq(k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:81199:39"), K_STR("#line "));
 			}
 			if (_lazy10) {
 				k_str _eval14 = __kontur_v_code;
 				k_int _eval15 = __kontur_v_keep;
 				k_int _eval16 = __kontur_v_first;
-				k__cp_put(((k_int)(__kontur_v_out)), k_str_slice(_eval14, _eval15, _eval16, false, "kontur.c:81191:33"));
+				k__cp_put(((k_int)(__kontur_v_out)), k_str_slice(_eval14, _eval15, _eval16, false, "kontur.c:81200:33"));
 				(void)(((void)0));
 				k_int _assigned17 = ((k_int)(__kontur_v_at));
 				__kontur_v_keep = _assigned17;
@@ -715340,7 +715401,7 @@ static void k__unit_save(k_str __kontur_v_code) {
 	}
 	k_str _eval19 = __kontur_v_code;
 	k_int _eval20 = __kontur_v_keep;
-	k__cp_put(((k_int)(__kontur_v_out)), k_str_slice(_eval19, _eval20, 0, true, "kontur.c:81196:25"));
+	k__cp_put(((k_int)(__kontur_v_out)), k_str_slice(_eval19, _eval20, 0, true, "kontur.c:81205:25"));
 	(void)(((void)0));
 	kc_unit_save(((k_int)(((k_int)__kontur_v_out))));
 	(void)(((void)0));
@@ -715430,7 +715491,7 @@ static void k__unit_emit(k__UnitPlan *__kontur_v_plan) {
 					bool _assigned18 = false;
 					((*__kontur_v_member)).__kontur_v_hidden = _assigned18;
 				}
-				k__unit_prototype(List_k__UnitOutput_at(&__kontur_v_outputs, ((*__kontur_v_member)).__kontur_v_shard, "kontur.c:81236:40"), ((k_int)(((*__kontur_v_member)).__kontur_v_procedure)), ((*__kontur_v_member)).__kontur_v_hidden);
+				k__unit_prototype(List_k__UnitOutput_at(&__kontur_v_outputs, ((*__kontur_v_member)).__kontur_v_shard, "kontur.c:81245:40"), ((k_int)(((*__kontur_v_member)).__kontur_v_procedure)), ((*__kontur_v_member)).__kontur_v_hidden);
 				(void)(((void)0));
 			}
 		}
@@ -715440,7 +715501,7 @@ static void k__unit_emit(k__UnitPlan *__kontur_v_plan) {
 		k__UnitMember *__kontur_v_member = &_l19->data[_i20];
 		{
 			if ((((*__kontur_v_member)).__kontur_v_parent >= ((k_int)0LL))) {
-				k__cp_shard(((k_int)(((*List_k__UnitOutput_at(&__kontur_v_outputs, ((*__kontur_v_member)).__kontur_v_shard, "kontur.c:81241:33"))).__kontur_v_buffer)), ((k_int)(((*__kontur_v_member)).__kontur_v_procedure)), true, ((*__kontur_v_member)).__kontur_v_hidden);
+				k__cp_shard(((k_int)(((*List_k__UnitOutput_at(&__kontur_v_outputs, ((*__kontur_v_member)).__kontur_v_shard, "kontur.c:81250:33"))).__kontur_v_buffer)), ((k_int)(((*__kontur_v_member)).__kontur_v_procedure)), true, ((*__kontur_v_member)).__kontur_v_hidden);
 				(void)(((void)0));
 			}
 		}
@@ -715516,12 +715577,12 @@ static k_int k__scalar_place_position(k__TypedHirPlace *__kontur_v_place) {
 
 static k_int k__scalar_origin(k_int __kontur_v_origin) {
 	if ((__kontur_v_origin < ((k_int)0LL))) {
-		k__TypedHirPlace _eval1 = (*List_k__TypedHirPlace_at(&(k__ssa_pending).__kontur_v_places, ((k_int)((u64)0 - (u64)(__kontur_v_origin))), "kontur.c:81305:61"));
+		k__TypedHirPlace _eval1 = (*List_k__TypedHirPlace_at(&(k__ssa_pending).__kontur_v_places, ((k_int)((u64)0 - (u64)(__kontur_v_origin))), "kontur.c:81314:61"));
 		k_int _evaluated2 = ((void)_eval1, k__scalar_place_position(&_eval1));
 		k_int _r3 = ((k_int)(_evaluated2));
 		return _r3;
 	}
-	k_int _evaluated4 = k__hir_position(((k_int)(((*List_k__TypedHirNode_at(&(k__ssa_pending).__kontur_v_nodes, __kontur_v_origin, "kontur.c:81307:46"))).__kontur_v_source)));
+	k_int _evaluated4 = k__hir_position(((k_int)(((*List_k__TypedHirNode_at(&(k__ssa_pending).__kontur_v_nodes, __kontur_v_origin, "kontur.c:81316:46"))).__kontur_v_source)));
 	k_int _r5 = ((k_int)(_evaluated4));
 	return _r5;
 }
@@ -715582,7 +715643,7 @@ static void k__scalar_view(k_int __kontur_v_out) {
 }
 
 static void k__scalar_call(k_int __kontur_v_out, k__SsaOp __kontur_v_op, k_int __kontur_v_index) {
-	k__ScalarTarget __kontur_v_target = (*List_k__ScalarTarget_at(&(k__scalar_meta).__kontur_v_targets, __kontur_v_index, "kontur.c:81326:38"));
+	k__ScalarTarget __kontur_v_target = (*List_k__ScalarTarget_at(&(k__scalar_meta).__kontur_v_targets, __kontur_v_index, "kontur.c:81335:38"));
 	k_int __kontur_v_p = ((k_int)((__kontur_v_target).__kontur_v_procedure));
 	k__cp_put(((k_int)(__kontur_v_out)), K_STR(" @"));
 	(void)(((void)0));
@@ -715670,7 +715731,7 @@ static void k__kc_scalar_hir_text(k_int __kontur_v_out, k_int __kontur_v_base) {
 	for (k_int __kontur_v_i = _start6, _end8 = _limit7; __kontur_v_i < _end8; __kontur_v_i++) {
 		k_TempMark _tm9 = k_temp_mark();
 		{
-			k__TypedHirPlace __kontur_v_place = (*List_k__TypedHirPlace_at(&(k__ssa_pending).__kontur_v_places, __kontur_v_i, "kontur.c:81356:41"));
+			k__TypedHirPlace __kontur_v_place = (*List_k__TypedHirPlace_at(&(k__ssa_pending).__kontur_v_places, __kontur_v_i, "kontur.c:81365:41"));
 			k__SsaPlace __kontur_v_p = (__kontur_v_place).__kontur_v_value;
 			k_str _choice10 = {0};
 			if ((__kontur_v_i <= (k__ssa_pending).__kontur_v_params)) {
@@ -715744,7 +715805,7 @@ static void k__kc_scalar_hir_text(k_int __kontur_v_out, k_int __kontur_v_base) {
 	for (k_int __kontur_v_i = _start28, _end30 = _limit29; __kontur_v_i < _end30; __kontur_v_i++) {
 		k_TempMark _tm31 = k_temp_mark();
 		{
-			k__SsaNode __kontur_v_n = ((*List_k__TypedHirNode_at(&(k__ssa_pending).__kontur_v_nodes, __kontur_v_i, "kontur.c:81373:35"))).__kontur_v_value;
+			k__SsaNode __kontur_v_n = ((*List_k__TypedHirNode_at(&(k__ssa_pending).__kontur_v_nodes, __kontur_v_i, "kontur.c:81382:35"))).__kontur_v_value;
 			k__SsaOp __kontur_v_op = (__kontur_v_n).__kontur_v_op;
 			k_String _t4 = {0};
 			k_String _t5 = {0};
@@ -715925,7 +715986,7 @@ static k__ScalarChanges k__scalar_changes(k__MirGraph *__kontur_v_g) {
 	k_int _limit2 = (((*__kontur_v_g)).__kontur_v_values).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			k__SsaValue __kontur_v_before = (*List_k__SsaValue_at(&(k__ssa_pending).__kontur_v_values, __kontur_v_i, "kontur.c:81420:41"));
+			k__SsaValue __kontur_v_before = (*List_k__SsaValue_at(&(k__ssa_pending).__kontur_v_values, __kontur_v_i, "kontur.c:81429:41"));
 			k__MirValue __kontur_v_after = (&((*__kontur_v_g)).__kontur_v_values)->data[__kontur_v_i];
 			if ((!(__kontur_v_after).__kontur_v_live)) {
 				k_int _old4 = (__kontur_v_result).__kontur_v_dead;
@@ -715985,7 +716046,7 @@ static void k__ir_effects_text(k_int __kontur_v_out, k_int __kontur_v_effects) {
 }
 
 static void k__scalar_mir_value(k_int __kontur_v_out, k__MirGraph *__kontur_v_g, k_int __kontur_v_block, k_int __kontur_v_id, k_int __kontur_v_base) {
-	k__MirValue __kontur_v_v = (*List_k__MirValue_at(&((*__kontur_v_g)).__kontur_v_values, __kontur_v_id, "kontur.c:81460:22"));
+	k__MirValue __kontur_v_v = (*List_k__MirValue_at(&((*__kontur_v_g)).__kontur_v_values, __kontur_v_id, "kontur.c:81469:22"));
 	k__SsaOp __kontur_v_op = (__kontur_v_v).__kontur_v_op;
 	k_String _t1 = {0};
 	k_String _t2 = {0};
@@ -716064,7 +716125,7 @@ static void k__scalar_mir_value(k_int __kontur_v_out, k__MirGraph *__kontur_v_g,
 					k__scalar_call(((k_int)(__kontur_v_out)), __kontur_v_op, ((k_int)((__kontur_v_v).__kontur_v_literal)));
 					(void)(((void)0));
 				}
-				List_int *_l24 = List_List_int_at(&((*__kontur_v_g)).__kontur_v_calls, (__kontur_v_v).__kontur_v_arguments, "kontur.c:81474:35");
+				List_int *_l24 = List_List_int_at(&((*__kontur_v_g)).__kontur_v_calls, (__kontur_v_v).__kontur_v_arguments, "kontur.c:81483:35");
 				for (k_int _i25 = 0; _i25 < _l24->len; _i25++) {
 					k_int __kontur_v_i = (k_int)_i25;
 					k_int __kontur_v_arg = _l24->data[_i25];
@@ -716088,12 +716149,12 @@ static void k__scalar_mir_value(k_int __kontur_v_out, k__MirGraph *__kontur_v_g,
 				}
 			} else {
 				if ((__kontur_v_op == kV8_k__SsaOp_Phi)) {
-					List_k__SsaInput *_l31 = List_List_k__SsaInput_at(&((*__kontur_v_g)).__kontur_v_phis, (__kontur_v_v).__kontur_v_inputs, "kontur.c:81481:33");
+					List_k__SsaInput *_l31 = List_List_k__SsaInput_at(&((*__kontur_v_g)).__kontur_v_phis, (__kontur_v_v).__kontur_v_inputs, "kontur.c:81490:33");
 					for (k_int _i32 = 0; _i32 < _l31->len; _i32++) {
 						k__SsaInput __kontur_v_input = _l31->data[_i32];
 						k_TempMark _tm33 = k_temp_mark();
 						{
-							k__MirBlock __kontur_v_pred = (*List_k__MirBlock_at(&((*__kontur_v_g)).__kontur_v_blocks, (__kontur_v_input).__kontur_v_predecessor, "kontur.c:81482:34"));
+							k__MirBlock __kontur_v_pred = (*List_k__MirBlock_at(&((*__kontur_v_g)).__kontur_v_blocks, (__kontur_v_input).__kontur_v_predecessor, "kontur.c:81491:34"));
 							bool _lazy34 = (__kontur_v_pred).__kontur_v_reachable;
 							if (_lazy34) {
 								bool _evaluated35 = k__verify_edge(&__kontur_v_pred, ((k_int)(__kontur_v_block)));
@@ -716248,7 +716309,7 @@ static void k__scalar_mir_value(k_int __kontur_v_out, k__MirGraph *__kontur_v_g,
 	((void)_eval74, (void)_eval76, k__ir_effects_text(_eval74, _eval76));
 	(void)(((void)0));
 	k_int _eval77 = ((k_int)(__kontur_v_out));
-	k_int _evaluated78 = k__scalar_origin(((k_int)(((*List_k__SsaValue_at(&(k__ssa_pending).__kontur_v_values, __kontur_v_id, "kontur.c:81524:62"))).__kontur_v_origin)));
+	k_int _evaluated78 = k__scalar_origin(((k_int)(((*List_k__SsaValue_at(&(k__ssa_pending).__kontur_v_values, __kontur_v_id, "kontur.c:81533:62"))).__kontur_v_origin)));
 	k_int _eval79 = ((k_int)(_evaluated78));
 	k_int _eval80 = ((k_int)(__kontur_v_base));
 	((void)_eval77, (void)_eval79, (void)_eval80, k__scalar_position(_eval77, _eval79, _eval80));
@@ -716278,7 +716339,7 @@ static void k__scalar_mir_text(k_int __kontur_v_out, k__MirGraph *__kontur_v_g, 
 	for (k_int __kontur_v_i = _start5, _end7 = _limit6; __kontur_v_i < _end7; __kontur_v_i++) {
 		k_TempMark _tm8 = k_temp_mark();
 		{
-			k__MirBlock __kontur_v_b = (*List_k__MirBlock_at(&((*__kontur_v_g)).__kontur_v_blocks, __kontur_v_i, "kontur.c:81535:27"));
+			k__MirBlock __kontur_v_b = (*List_k__MirBlock_at(&((*__kontur_v_g)).__kontur_v_blocks, __kontur_v_i, "kontur.c:81544:27"));
 			if ((!(__kontur_v_b).__kontur_v_reachable)) {
 				k_temp_back(_tm8);
 				continue;
@@ -716296,7 +716357,7 @@ static void k__scalar_mir_text(k_int __kontur_v_out, k__MirGraph *__kontur_v_g, 
 			for (k_int _i14 = 0; _i14 < _l13->len; _i14++) {
 				k_int __kontur_v_id = _l13->data[_i14];
 				{
-					if (((*List_k__MirValue_at(&((*__kontur_v_g)).__kontur_v_values, __kontur_v_id, "kontur.c:81541:28"))).__kontur_v_live) {
+					if (((*List_k__MirValue_at(&((*__kontur_v_g)).__kontur_v_values, __kontur_v_id, "kontur.c:81550:28"))).__kontur_v_live) {
 						k__scalar_mir_value(((k_int)(__kontur_v_out)), __kontur_v_g, ((k_int)(__kontur_v_i)), ((k_int)(__kontur_v_id)), ((k_int)(__kontur_v_base)));
 						(void)(((void)0));
 					}
@@ -716345,7 +716406,7 @@ static void k__scalar_mir_text(k_int __kontur_v_out, k__MirGraph *__kontur_v_g, 
 				}
 			}
 			k_int _eval27 = ((k_int)(__kontur_v_out));
-			k_int _evaluated28 = k__scalar_origin(((k_int)(((*List_k__SsaBlock_at(&(k__ssa_pending).__kontur_v_blocks, __kontur_v_i, "kontur.c:81554:66"))).__kontur_v_origin)));
+			k_int _evaluated28 = k__scalar_origin(((k_int)(((*List_k__SsaBlock_at(&(k__ssa_pending).__kontur_v_blocks, __kontur_v_i, "kontur.c:81563:66"))).__kontur_v_origin)));
 			k_int _eval29 = ((k_int)(_evaluated28));
 			k_int _eval30 = ((k_int)(__kontur_v_base));
 			((void)_eval27, (void)_eval29, (void)_eval30, k__scalar_position(_eval27, _eval29, _eval30));
@@ -716408,7 +716469,7 @@ static k_String k__rg_label(k__RegionValue __kontur_v_v) {
 			_matched2 = _subject1 == kV11_k__RegionOp_Source;
 		}
 		if (_matched2) {
-			k_String _evaluated3 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, (__kontur_v_v).__kontur_v_node, "kontur.c:81573:25"))).__kontur_v_op)));
+			k_String _evaluated3 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, (__kontur_v_v).__kontur_v_node, "kontur.c:81582:25"))).__kontur_v_op)));
 			k_String _assigned4 = _evaluated3;
 			{
 				k_String _n5 = _assigned4;
@@ -717028,7 +717089,7 @@ static k_String k__rg_label(k__RegionValue __kontur_v_v) {
 																																																			*_p194 = _n193;
 																																																		}
 																																																	} else {
-																																																		k_panic("kontur.c:81571:46", "switch: no matching case");
+																																																		k_panic("kontur.c:81580:46", "switch: no matching case");
 																																																	}
 																																																}
 																																															}
@@ -717085,14 +717146,14 @@ static k_String k__rg_label(k__RegionValue __kontur_v_v) {
 }
 
 static k_int k__rg_position(k_int __kontur_v_node) {
-	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81670:49"))).__kontur_v_position));
+	k_int _r1 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81679:49"))).__kontur_v_position));
 	return _r1;
 }
 
 static k_String k__listing_region_op(k__RegionValue __kontur_v_v) {
 	k_String _evaluated1 = k__rg_label(__kontur_v_v);
 	k_String __kontur_v_op = _evaluated1;
-	k__LexKind __kontur_v_token = ((k__LexKind)k_check_enum((int64_t)(((*List_k__HgNode_at(&k__hg_nodes, (__kontur_v_v).__kontur_v_node, "kontur.c:81674:34"))).__kontur_v_token), 95, "LexKind", false, "kontur.c:81674:25"));
+	k__LexKind __kontur_v_token = ((k__LexKind)k_check_enum((int64_t)(((*List_k__HgNode_at(&k__hg_nodes, (__kontur_v_v).__kontur_v_node, "kontur.c:81683:34"))).__kontur_v_token), 95, "LexKind", false, "kontur.c:81683:25"));
 	k_String _t1 = {0};
 	if (k_str_eq(k_String_view(__kontur_v_op), k_String_view((k_String_drop(&_t1), _t1 = k_String_lit(K_STR("unary")), _t1)))) {
 		{
@@ -717211,7 +717272,7 @@ static k_String k__listing_region_op(k__RegionValue __kontur_v_v) {
 }
 
 static k_String k__listing_target(k_int __kontur_v_node, bool __kontur_v_marked) {
-	k_int __kontur_v_target = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81716:27"))).__kontur_v_target));
+	k_int __kontur_v_target = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81725:27"))).__kontur_v_target));
 	if ((__kontur_v_target == ((k_int)0LL))) {
 		k_String _r1 = k_String_lit(K_STR(""));
 		return _r1;
@@ -717258,15 +717319,15 @@ static k_String k__rg_hir_field(k_int __kontur_v_field, k_int __kontur_v_node) {
 	{
 		k_int _s1 = __kontur_v_field;
 		if (_s1 == ((k_int)8LL)) {
-			k_String _evaluated2 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81733:36"))).__kontur_v_role_name)));
+			k_String _evaluated2 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81742:36"))).__kontur_v_role_name)));
 			k_String _r3 = _evaluated2;
 			return _r3;
 		} else if (_s1 == ((k_int)9LL)) {
-			k_String _evaluated4 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81735:36"))).__kontur_v_op)));
+			k_String _evaluated4 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81744:36"))).__kontur_v_op)));
 			k_String _r5 = _evaluated4;
 			return _r5;
 		} else if (_s1 == ((k_int)10LL)) {
-			k_String _evaluated6 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81737:36"))).__kontur_v_type_name)));
+			k_String _evaluated6 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81746:36"))).__kontur_v_type_name)));
 			k_String _r7 = _evaluated6;
 			return _r7;
 		} else if (_s1 == ((k_int)11LL)) {
@@ -717275,26 +717336,26 @@ static k_String k__rg_hir_field(k_int __kontur_v_field, k_int __kontur_v_node) {
 			k_String _r10 = _evaluated9;
 			return _r10;
 		} else if (_s1 == ((k_int)12LL)) {
-			if ((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81741:24"))).__kontur_v_target != ((k_int)0LL))) {
+			if ((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81750:24"))).__kontur_v_target != ((k_int)0LL))) {
 				k_String _evaluated11 = k__listing_target(((k_int)(__kontur_v_node)), false);
 				k_String _r12 = _evaluated11;
 				return _r12;
 			}
 			k_String _t1 = {0};
-			k_String _evaluated13 = (k_String_drop(&_t1), _t1 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81744:46"))).__kontur_v_name))), _t1);
+			k_String _evaluated13 = (k_String_drop(&_t1), _t1 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81753:46"))).__kontur_v_name))), _t1);
 			k_String _evaluated14 = k__cp_escape(k_String_view(_evaluated13));
 			k_String _r15 = _evaluated14;
 			k_String_drop(&_t1);
 			return _r15;
 		} else if (_s1 == ((k_int)13LL)) {
 			k_String _t2 = {0};
-			k_String _evaluated16 = (k_String_drop(&_t2), _t2 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81746:46"))).__kontur_v_text))), _t2);
+			k_String _evaluated16 = (k_String_drop(&_t2), _t2 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81755:46"))).__kontur_v_text))), _t2);
 			k_String _evaluated17 = k__cp_escape(k_String_view(_evaluated16));
 			k_String _r18 = _evaluated17;
 			k_String_drop(&_t2);
 			return _r18;
 		} else {
-			((false) ? (void)0 : k_panic("kontur.c:81748:19", "assert не выполнился"));
+			((false) ? (void)0 : k_panic("kontur.c:81757:19", "assert не выполнился"));
 			(void)(((void)0));
 		}
 	}
@@ -717304,8 +717365,8 @@ static k_String k__rg_hir_field(k_int __kontur_v_field, k_int __kontur_v_node) {
 
 static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kontur_v_v, bool __kontur_v_marked) {
 	k_int __kontur_v_node = ((k_int)((__kontur_v_v).__kontur_v_node));
-	k__RegionKind __kontur_v_kind = ((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81755:25"))).__kontur_v_kind;
-	k_int __kontur_v_code = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81756:25"))).__kontur_v_code));
+	k__RegionKind __kontur_v_kind = ((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81764:25"))).__kontur_v_kind;
+	k_int __kontur_v_code = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81765:25"))).__kontur_v_code));
 	{
 		k_int _s1 = __kontur_v_field;
 		if (_s1 == ((k_int)11LL)) {
@@ -717313,7 +717374,7 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 			k_String _r3 = _evaluated2;
 			return _r3;
 		} else if (_s1 == ((k_int)12LL)) {
-			k_String _evaluated4 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81761:36"))).__kontur_v_type_name)));
+			k_String _evaluated4 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81770:36"))).__kontur_v_type_name)));
 			k_String _r5 = _evaluated4;
 			return _r5;
 		} else if (_s1 == ((k_int)13LL)) {
@@ -717322,7 +717383,7 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 			k_String _r8 = _evaluated7;
 			return _r8;
 		} else if (_s1 == ((k_int)14LL)) {
-			if ((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81765:24"))).__kontur_v_target != ((k_int)0LL))) {
+			if ((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81774:24"))).__kontur_v_target != ((k_int)0LL))) {
 				k_String _evaluated9 = k__listing_target(((k_int)(__kontur_v_node)), __kontur_v_marked);
 				k_String _r10 = _evaluated9;
 				return _r10;
@@ -717333,14 +717394,14 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 			}
 			if (_lazy11) {
 				k_String _t1 = {0};
-				k_String _evaluated12 = (k_String_drop(&_t1), _t1 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81769:50"))).__kontur_v_name))), _t1);
+				k_String _evaluated12 = (k_String_drop(&_t1), _t1 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81778:50"))).__kontur_v_name))), _t1);
 				k_String _evaluated13 = k__cp_escape(k_String_view(_evaluated12));
 				k_String _r14 = _evaluated13;
 				k_String_drop(&_t1);
 				return _r14;
 			}
 		} else if (_s1 == ((k_int)15LL)) {
-			k_int __kontur_v_text = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81772:29"))).__kontur_v_text));
+			k_int __kontur_v_text = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81781:29"))).__kontur_v_text));
 			bool _lazy15 = (__kontur_v_kind == kV13_k__RegionKind_Expression);
 			if (_lazy15) {
 				_lazy15 = (__kontur_v_text != ((k_int)0LL));
@@ -717379,7 +717440,7 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 				if ((__kontur_v_v).__kontur_v_constant) {
 					_choice24 = ((k_int)((__kontur_v_v).__kontur_v_literal));
 				} else {
-					_choice24 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81778:59"))).__kontur_v_literal));
+					_choice24 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81787:59"))).__kontur_v_literal));
 				}
 				k_int __kontur_v_value = ((k_int)(_choice24));
 				k_String _t4 = {0};
@@ -717413,7 +717474,7 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 			}
 		} else if (_s1 == ((k_int)17LL)) {
 			if ((__kontur_v_kind == kV13_k__RegionKind_Case)) {
-				k_String _evaluated34 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81786:40"))).__kontur_v_op)));
+				k_String _evaluated34 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81795:40"))).__kontur_v_op)));
 				k_String _r35 = _evaluated34;
 				return _r35;
 			}
@@ -717433,13 +717494,13 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 			}
 			bool _evaluated42 = _lazy37;
 			if (_evaluated42) {
-				k_int __kontur_v_token = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81789:34"))).__kontur_v_token));
+				k_int __kontur_v_token = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81798:34"))).__kontur_v_token));
 				bool _lazy43 = (__kontur_v_token >= ((k_int)kV10_k__LexKind_PlusAssign));
 				if (_lazy43) {
 					_lazy43 = (__kontur_v_token <= ((k_int)kV10_k__LexKind_StarWrapAssign));
 				}
 				if (_lazy43) {
-					k_String _evaluated44 = k__da_tok_text(((k__LexKind)k_check_enum((int64_t)(__kontur_v_token), 95, "LexKind", false, "kontur.c:81791:47")));
+					k_String _evaluated44 = k__da_tok_text(((k__LexKind)k_check_enum((int64_t)(__kontur_v_token), 95, "LexKind", false, "kontur.c:81800:47")));
 					k_String _r45 = _evaluated44;
 					k_String_drop(&_t7);
 					k_String_drop(&_t6);
@@ -717457,7 +717518,7 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 			bool _evaluated49 = ((void)_eval47, (void)_eval48, k_str_eq(k_String_view(_eval47), k_String_view(_eval48)));
 			if (_evaluated49) {
 				k_Text _tx50 = (k_Text){0};
-				k_text_int(&_tx50, (i64)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81796:34"))).__kontur_v_intrinsic);
+				k_text_int(&_tx50, (i64)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81805:34"))).__kontur_v_intrinsic);
 				k_String _formatted51 = (k_text_owned(&_tx50));
 				k_String _r52 = k_String_take(&_formatted51);
 				k_String_drop(&_formatted51);
@@ -717469,7 +717530,7 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 			k_String_drop(&_t9);
 			k_String_drop(&_t8);
 		} else {
-			((false) ? (void)0 : k_panic("kontur.c:81799:19", "assert не выполнился"));
+			((false) ? (void)0 : k_panic("kontur.c:81808:19", "assert не выполнился"));
 			(void)(((void)0));
 		}
 	}
@@ -717478,7 +717539,7 @@ static k_String k__rg_listing_field(k_int __kontur_v_field, k__RegionValue __kon
 }
 
 static void k__rg_listing_flags(k_String *__kontur_v_out, k_int __kontur_v_node, bool __kontur_v_simd) {
-	k_int __kontur_v_flags = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81805:26"))).__kontur_v_flags));
+	k_int __kontur_v_flags = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_node, "kontur.c:81814:26"))).__kontur_v_flags));
 	if (((__kontur_v_flags & k_c_k__RG_COPY) != ((k_int)0LL))) {
 		k_String_push(__kontur_v_out, K_STR(" copy"));
 		(void)(((void)0));
@@ -717617,7 +717678,7 @@ static k_String k__rg_term(k__Terminator __kontur_v_term) {
 										*_p29 = _n28;
 									}
 								} else {
-									k_panic("kontur.c:81829:47", "switch: no matching case");
+									k_panic("kontur.c:81838:47", "switch: no matching case");
 								}
 							}
 						}
@@ -717638,8 +717699,8 @@ static void k__rg_dump_places(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		k_TempMark _tm4 = k_temp_mark();
 		{
-			k__RegionUse __kontur_v_u = (*List_k__RegionUse_at(&((*__kontur_v_r)).__kontur_v_uses, __kontur_v_i, "kontur.c:81848:24"));
-			k_int __kontur_v_t = ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81849:27"))).__kontur_v_type_id));
+			k__RegionUse __kontur_v_u = (*List_k__RegionUse_at(&((*__kontur_v_r)).__kontur_v_uses, __kontur_v_i, "kontur.c:81857:24"));
+			k_int __kontur_v_t = ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81858:27"))).__kontur_v_type_id));
 			k_String _t1 = {0};
 			k_str _choice5 = {0};
 			if ((__kontur_v_t == ((k_int)0LL))) {
@@ -717658,17 +717719,17 @@ static void k__rg_dump_places(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r
 			k_text_str(&_tx9, K_STR(" type=@"));
 			k_text_str(&_tx9, k_String_view(__kontur_v_name));
 			k_text_str(&_tx9, K_STR(" scope="));
-			k_text_int(&_tx9, (i64)((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81851:68"))).__kontur_v_scope);
+			k_text_int(&_tx9, (i64)((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81860:68"))).__kontur_v_scope);
 			k_str _evaluated10 = (k_text_temp(&_tx9));
 			k_str _eval11 = _evaluated10;
 			((void)_eval8, (void)_eval11, k__cp_put(_eval8, _eval11));
 			(void)(((void)0));
 			k_text_free(&_tx9);
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81852:25"))).__kontur_v_own) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81861:25"))).__kontur_v_own) {
 				k__cp_put(((k_int)(__kontur_v_out)), K_STR(" own"));
 				(void)(((void)0));
 			}
-			k_int __kontur_v_bits = ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81855:30"))).__kontur_v_bits));
+			k_int __kontur_v_bits = ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81864:30"))).__kontur_v_bits));
 			if ((__kontur_v_bits != ((k_int)0LL))) {
 				k_int _eval12 = ((k_int)(__kontur_v_out));
 				k_Text _tx13 = (k_Text){.temporary = true};
@@ -717680,7 +717741,7 @@ static void k__rg_dump_places(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r
 				(void)(((void)0));
 				k_text_free(&_tx13);
 			}
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81859:25"))).__kontur_v_reserve) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81868:25"))).__kontur_v_reserve) {
 				k_int _eval16 = ((k_int)(__kontur_v_out));
 				k_Text _tx17 = (k_Text){.temporary = true};
 				k_text_str(&_tx17, K_STR(" reserve.bytes="));
@@ -717691,15 +717752,15 @@ static void k__rg_dump_places(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r
 				(void)(((void)0));
 				k_text_free(&_tx17);
 			}
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81862:25"))).__kontur_v_flat) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81871:25"))).__kontur_v_flat) {
 				k__cp_put(((k_int)(__kontur_v_out)), K_STR(" storage.flat.rows"));
 				(void)(((void)0));
 			}
-			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81865:25"))).__kontur_v_borrowed) {
+			if (((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81874:25"))).__kontur_v_borrowed) {
 				k__cp_put(((k_int)(__kontur_v_out)), K_STR(" borrow"));
 				(void)(((void)0));
 			}
-			k_int __kontur_v_origin = ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81868:32"))).__kontur_v_origin));
+			k_int __kontur_v_origin = ((k_int)(((*List_k__HgPlace_at(&k__hg_places, __kontur_v_i, "kontur.c:81877:32"))).__kontur_v_origin));
 			if ((__kontur_v_origin != ((k_int)0LL))) {
 				k_int _eval20 = ((k_int)(__kontur_v_out));
 				k_Text _tx21 = (k_Text){.temporary = true};
@@ -717743,7 +717804,7 @@ static void k__rg_dump_places(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r
 }
 
 static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r, k_int __kontur_v_id) {
-	k__RegionValue __kontur_v_v = (*List_k__RegionValue_at(&((*__kontur_v_r)).__kontur_v_values, __kontur_v_id, "kontur.c:81886:22"));
+	k__RegionValue __kontur_v_v = (*List_k__RegionValue_at(&((*__kontur_v_r)).__kontur_v_values, __kontur_v_id, "kontur.c:81895:22"));
 	k_int __kontur_v_n = ((k_int)((__kontur_v_v).__kontur_v_node));
 	k_String _evaluated1 = k__rg_label(__kontur_v_v);
 	k_String __kontur_v_op = _evaluated1;
@@ -717776,7 +717837,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 	((void)_eval10, (void)_eval13, k__cp_put(_eval10, _eval13));
 	(void)(((void)0));
 	k_text_free(&_tx11);
-	k_int __kontur_v_target = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81894:27"))).__kontur_v_target));
+	k_int __kontur_v_target = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81903:27"))).__kontur_v_target));
 	if ((__kontur_v_target != ((k_int)0LL))) {
 		k_String _t1 = {0};
 		k_int _eval14 = ((k_int)(__kontur_v_out));
@@ -717791,9 +717852,9 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 		k_text_free(&_tx15);
 		k_String_drop(&_t1);
 	}
-	k__RegionKind __kontur_v_kind = ((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81898:25"))).__kontur_v_kind;
+	k__RegionKind __kontur_v_kind = ((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81907:25"))).__kontur_v_kind;
 	if ((__kontur_v_kind == kV13_k__RegionKind_Expression)) {
-		k_int __kontur_v_t = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81900:26"))).__kontur_v_type_name));
+		k_int __kontur_v_t = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81909:26"))).__kontur_v_type_name));
 		if ((__kontur_v_t != ((k_int)0LL))) {
 			k_String _t2 = {0};
 			k_String _t3 = {0};
@@ -717811,7 +717872,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 			k_String_drop(&_t3);
 			k_String_drop(&_t2);
 		}
-		k_String _evaluated25 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81904:37"))).__kontur_v_name)));
+		k_String _evaluated25 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81913:37"))).__kontur_v_name)));
 		k_String __kontur_v_name = _evaluated25;
 		bool _lazy26 = ((__kontur_v_name).len != ((k_int)0LL));
 		if (_lazy26) {
@@ -717831,7 +717892,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 			k_text_free(&_tx28);
 			k_String_drop(&_t4);
 		}
-		k_int __kontur_v_argument = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81908:33"))).__kontur_v_argument));
+		k_int __kontur_v_argument = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81917:33"))).__kontur_v_argument));
 		if ((__kontur_v_argument != ((k_int)0LL))) {
 			k_int _eval32 = ((k_int)(__kontur_v_out));
 			k_Text _tx33 = (k_Text){.temporary = true};
@@ -717856,7 +717917,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 			(void)(((void)0));
 			k_text_free(&_tx38);
 		}
-		k_int __kontur_v_code = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81916:29"))).__kontur_v_code));
+		k_int __kontur_v_code = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81925:29"))).__kontur_v_code));
 		bool _lazy41 = (__kontur_v_v).__kontur_v_constant;
 		if (!_lazy41) {
 			_lazy41 = (__kontur_v_code == ((k_int)kV11_k__ExprKind_Integer));
@@ -717870,7 +717931,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 			if ((__kontur_v_v).__kontur_v_constant) {
 				_choice43 = ((k_int)((__kontur_v_v).__kontur_v_literal));
 			} else {
-				_choice43 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81918:59"))).__kontur_v_literal));
+				_choice43 = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81927:59"))).__kontur_v_literal));
 			}
 			k_int __kontur_v_value = ((k_int)(_choice43));
 			k_int _eval44 = ((k_int)(__kontur_v_out));
@@ -717888,7 +717949,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 			k_int _eval48 = ((k_int)(__kontur_v_out));
 			k_Text _tx49 = (k_Text){.temporary = true};
 			k_text_str(&_tx49, K_STR(" opcode="));
-			k_text_int(&_tx49, (i64)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81922:47"))).__kontur_v_intrinsic);
+			k_text_int(&_tx49, (i64)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81931:47"))).__kontur_v_intrinsic);
 			k_str _evaluated50 = (k_text_temp(&_tx49));
 			k_str _eval51 = _evaluated50;
 			((void)_eval48, (void)_eval51, k__cp_put(_eval48, _eval51));
@@ -717903,7 +717964,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 			k__cp_put(((k_int)(__kontur_v_out)), k_String_view(__kontur_v_flags));
 			(void)(((void)0));
 		}
-		k_int __kontur_v_temp = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81929:29"))).__kontur_v_temporary));
+		k_int __kontur_v_temp = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81938:29"))).__kontur_v_temporary));
 		if ((__kontur_v_temp != ((k_int)0LL))) {
 			k_int _eval52 = ((k_int)(__kontur_v_out));
 			k_Text _tx53 = (k_Text){.temporary = true};
@@ -717924,7 +717985,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 			k_int _eval56 = ((k_int)(__kontur_v_out));
 			k_Text _tx57 = (k_Text){0};
 			k_text_str(&_tx57, K_STR(" case="));
-			k_String _evaluated58 = (k_String_drop(&_t6), _t6 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81934:49"))).__kontur_v_op))), _t6);
+			k_String _evaluated58 = (k_String_drop(&_t6), _t6 = k__tr_text(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81943:49"))).__kontur_v_op))), _t6);
 			k_text_str(&_tx57, k_String_view(_evaluated58));
 			k_str _evaluated59 = (k_text_temp(&_tx57));
 			k_str _eval60 = _evaluated59;
@@ -717941,7 +718002,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 					k_int _eval66 = ((k_int)(__kontur_v_out));
 					k_Text _tx67 = (k_Text){0};
 					k_text_str(&_tx67, K_STR(" variant="));
-					k_int _evaluated68 = kc_sc_item(((k_int)(((k_int)5LL))), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81936:62"))).__kontur_v_clause)), ((k_int)(__kontur_v_k)));
+					k_int _evaluated68 = kc_sc_item(((k_int)(((k_int)5LL))), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81945:62"))).__kontur_v_clause)), ((k_int)(__kontur_v_k)));
 					i64 _evaluated69 = ((i64)_evaluated68);
 					k_text_int(&_tx67, (i64)_evaluated69);
 					k_str _evaluated70 = (k_text_temp(&_tx67));
@@ -717954,7 +718015,7 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 			}
 		}
 	}
-	k_int __kontur_v_token = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81939:26"))).__kontur_v_token));
+	k_int __kontur_v_token = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81948:26"))).__kontur_v_token));
 	bool _lazy72 = (__kontur_v_token != ((k_int)0LL));
 	if (_lazy72) {
 		_lazy72 = (!(__kontur_v_v).__kontur_v_constant);
@@ -718006,14 +718067,14 @@ static void k__rg_dump_value(k_int __kontur_v_out, k__RegionGraph *__kontur_v_r,
 	k_String _t7 = {0};
 	if (k_str_eq(k_String_view(__kontur_v_op), k_String_view((k_String_drop(&_t7), _t7 = k_String_lit(K_STR("parallel.fork")), _t7)))) {
 		k_int _start89 = ((k_int)0LL);
-		k_int _limit90 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81953:33"))).__kontur_v_captures).len;
+		k_int _limit90 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81962:33"))).__kontur_v_captures).len;
 		for (k_int __kontur_v_k = _start89, _end91 = _limit90; __kontur_v_k < _end91; __kontur_v_k++) {
 			k_TempMark _tm92 = k_temp_mark();
 			{
 				k_int _eval93 = ((k_int)(__kontur_v_out));
 				k_Text _tx94 = (k_Text){.temporary = true};
 				k_text_str(&_tx94, K_STR(" capture=$"));
-				k_text_int(&_tx94, (i64)(*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81954:49"))).__kontur_v_captures, __kontur_v_k, "kontur.c:81954:61")));
+				k_text_int(&_tx94, (i64)(*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:81963:49"))).__kontur_v_captures, __kontur_v_k, "kontur.c:81963:61")));
 				k_str _evaluated95 = (k_text_temp(&_tx94));
 				k_str _eval96 = _evaluated95;
 				((void)_eval93, (void)_eval96, k__cp_put(_eval93, _eval96));
@@ -718104,7 +718165,7 @@ static void k__kc_region_dump(k_int __kontur_v_out) {
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		k_TempMark _tm4 = k_temp_mark();
 		{
-			k__RegionBlock __kontur_v_b = (*List_k__RegionBlock_at(&(__kontur_v_r).__kontur_v_blocks, __kontur_v_i, "kontur.c:81976:26"));
+			k__RegionBlock __kontur_v_b = (*List_k__RegionBlock_at(&(__kontur_v_r).__kontur_v_blocks, __kontur_v_i, "kontur.c:81985:26"));
 			if ((!(__kontur_v_b).__kontur_v_reachable)) {
 				k_temp_back(_tm4);
 				continue;
@@ -718148,7 +718209,7 @@ static void k__kc_region_dump(k_int __kontur_v_out) {
 				bool _condition15 = (__kontur_v_id != ((k_int)0LL));
 				if (!_condition15) break;
 				{
-					k__RegionValue __kontur_v_v = (*List_k__RegionValue_at(&(__kontur_v_r).__kontur_v_values, __kontur_v_id, "kontur.c:81987:30"));
+					k__RegionValue __kontur_v_v = (*List_k__RegionValue_at(&(__kontur_v_r).__kontur_v_values, __kontur_v_id, "kontur.c:81996:30"));
 					bool _lazy16 = (!(__kontur_v_v).__kontur_v_removed);
 					if (_lazy16) {
 						_lazy16 = (__kontur_v_id != (__kontur_v_b).__kontur_v_argument);
@@ -718211,7 +718272,7 @@ static void k__kc_region_dump(k_int __kontur_v_out) {
 					k_int _eval37 = ((k_int)(__kontur_v_out));
 					k_Text _tx38 = (k_Text){0};
 					k_text_str(&_tx38, K_STR(" b"));
-					k_text_int(&_tx38, (i64)(*List_int_at(&(__kontur_v_r).__kontur_v_edges, ((k_int)((u64)((__kontur_v_b).__kontur_v_edge) + (u64)(__kontur_v_k))), "kontur.c:82001:40")));
+					k_text_int(&_tx38, (i64)(*List_int_at(&(__kontur_v_r).__kontur_v_edges, ((k_int)((u64)((__kontur_v_b).__kontur_v_edge) + (u64)(__kontur_v_k))), "kontur.c:82010:40")));
 					k_text_str(&_tx38, K_STR("("));
 					k_String _evaluated39 = (k_String_drop(&_t3), _t3 = k__rg_memory(((k_int)((__kontur_v_b).__kontur_v_memory))), _t3);
 					k_text_str(&_tx38, k_String_view(_evaluated39));
@@ -718296,7 +718357,7 @@ static k_int k__kc_region_branches(void) {
 }
 
 static void k__listing_region_value(k_String *__kontur_v_out, k__RegionGraph *__kontur_v_r, k_int __kontur_v_id) {
-	k__RegionValue __kontur_v_v = (*List_k__RegionValue_at(&((*__kontur_v_r)).__kontur_v_values, __kontur_v_id, "kontur.c:82023:22"));
+	k__RegionValue __kontur_v_v = (*List_k__RegionValue_at(&((*__kontur_v_r)).__kontur_v_values, __kontur_v_id, "kontur.c:82032:22"));
 	k_int __kontur_v_n = ((k_int)((__kontur_v_v).__kontur_v_node));
 	k_String _evaluated1 = k__listing_region_op(__kontur_v_v);
 	k_String __kontur_v_op = _evaluated1;
@@ -718336,7 +718397,7 @@ static void k__listing_region_value(k_String *__kontur_v_out, k__RegionGraph *__
 		k_String * _eval13 = __kontur_v_out;
 		k_Text _tx14 = (k_Text){0};
 		k_text_str(&_tx14, K_STR(", opcode="));
-		k_text_int(&_tx14, (i64)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82035:41"))).__kontur_v_intrinsic);
+		k_text_int(&_tx14, (i64)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82044:41"))).__kontur_v_intrinsic);
 		((void)_eval13, (k_text_into(_eval13, &_tx14)));
 		(void)(((void)0));
 		k_text_free(&_tx14);
@@ -718349,7 +718410,7 @@ static void k__listing_region_value(k_String *__kontur_v_out, k__RegionGraph *__
 		_lazy15 = k_str_eq(k_String_view(__kontur_v_op), k_String_view((k_String_drop(&_t3), _t3 = k_String_lit(K_STR("aggregate")), _t3)));
 	}
 	if (_lazy15) {
-		k_int __kontur_v_t = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82038:26"))).__kontur_v_type_name));
+		k_int __kontur_v_t = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82047:26"))).__kontur_v_type_name));
 		k_String_push(__kontur_v_out, K_STR(", "));
 		(void)(((void)0));
 		k_String _t4 = {0};
@@ -718378,7 +718439,7 @@ static void k__listing_region_value(k_String *__kontur_v_out, k__RegionGraph *__
 			k_String * _eval26 = __kontur_v_out;
 			k_Text _tx27 = (k_Text){0};
 			k_text_str(&_tx27, K_STR(", variant="));
-			k_int _evaluated28 = kc_sc_item(((k_int)(((k_int)5LL))), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82043:56"))).__kontur_v_clause)), ((k_int)(__kontur_v_i)));
+			k_int _evaluated28 = kc_sc_item(((k_int)(((k_int)5LL))), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82052:56"))).__kontur_v_clause)), ((k_int)(__kontur_v_i)));
 			i64 _evaluated29 = ((i64)_evaluated28);
 			k_text_int(&_tx27, (i64)_evaluated29);
 			((void)_eval26, (k_text_into(_eval26, &_tx27)));
@@ -718417,14 +718478,14 @@ static void k__listing_region_value(k_String *__kontur_v_out, k__RegionGraph *__
 	k_String _t5 = {0};
 	if (k_str_eq(k_String_view(__kontur_v_op), k_String_view((k_String_drop(&_t5), _t5 = k_String_lit(K_STR("parallel.fork")), _t5)))) {
 		k_int _start36 = ((k_int)0LL);
-		k_int _limit37 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82055:33"))).__kontur_v_captures).len;
+		k_int _limit37 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82064:33"))).__kontur_v_captures).len;
 		for (k_int __kontur_v_i = _start36, _end38 = _limit37; __kontur_v_i < _end38; __kontur_v_i++) {
 			k_TempMark _tm39 = k_temp_mark();
 			{
 				k_String * _eval40 = __kontur_v_out;
 				k_Text _tx41 = (k_Text){0};
 				k_text_str(&_tx41, K_STR(", capture=$"));
-				k_text_int(&_tx41, (i64)(*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82056:47"))).__kontur_v_captures, __kontur_v_i, "kontur.c:82056:59")));
+				k_text_int(&_tx41, (i64)(*List_int_at(&((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_n, "kontur.c:82065:47"))).__kontur_v_captures, __kontur_v_i, "kontur.c:82065:59")));
 				((void)_eval40, (k_text_into(_eval40, &_tx41)));
 				(void)(((void)0));
 				k_text_free(&_tx41);
@@ -718488,7 +718549,7 @@ static void k__listing_region_value(k_String *__kontur_v_out, k__RegionGraph *__
 
 static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur_v_r) {
 	List_k__ListingBlock __kontur_v_blocks = ((List_k__ListingBlock){0});
-	List_k__ListingBlock_reserve(&__kontur_v_blocks, (k_int)((((*__kontur_v_r)).__kontur_v_blocks).len), "kontur.c:82073:23");
+	List_k__ListingBlock_reserve(&__kontur_v_blocks, (k_int)((((*__kontur_v_r)).__kontur_v_blocks).len), "kontur.c:82082:23");
 	(void)(((void)0));
 	List_k__RegionBlock *_l1 = &((*__kontur_v_r)).__kontur_v_blocks;
 	for (k_int _i2 = 0; _i2 < _l1->len; _i2++) {
@@ -718502,7 +718563,7 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 	for (k_int __kontur_v_i = _start3, _end5 = _limit4; __kontur_v_i < _end5; __kontur_v_i++) {
 		k_TempMark _tm6 = k_temp_mark();
 		{
-			k__RegionBlock __kontur_v_b = (*List_k__RegionBlock_at(&((*__kontur_v_r)).__kontur_v_blocks, __kontur_v_i, "kontur.c:82078:26"));
+			k__RegionBlock __kontur_v_b = (*List_k__RegionBlock_at(&((*__kontur_v_r)).__kontur_v_blocks, __kontur_v_i, "kontur.c:82087:26"));
 			if ((!(__kontur_v_b).__kontur_v_reachable)) {
 				k_temp_back(_tm6);
 				continue;
@@ -718511,10 +718572,10 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 			k_int __kontur_v_position = ((k_int)(_evaluated7));
 			k_int _index8 = __kontur_v_i;
 			bool _assigned9 = true;
-			((*List_k__ListingBlock_at(&__kontur_v_blocks, _index8, "kontur.c:82083:19"))).__kontur_v_reachable = _assigned9;
+			((*List_k__ListingBlock_at(&__kontur_v_blocks, _index8, "kontur.c:82092:19"))).__kontur_v_reachable = _assigned9;
 			k_int _index10 = __kontur_v_i;
 			k_int _assigned11 = ((k_int)(__kontur_v_position));
-			((*List_k__ListingBlock_at(&__kontur_v_blocks, _index10, "kontur.c:82084:19"))).__kontur_v_position = _assigned11;
+			((*List_k__ListingBlock_at(&__kontur_v_blocks, _index10, "kontur.c:82093:19"))).__kontur_v_position = _assigned11;
 			bool _lazy12 = (__kontur_v_b).__kontur_v_root;
 			if (_lazy12) {
 				_lazy12 = (__kontur_v_i != ((k_int)1LL));
@@ -718526,18 +718587,18 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 			if (_lazy13) {
 				k_int _index14 = __kontur_v_i;
 				bool _assigned15 = true;
-				((*List_k__ListingBlock_at(&__kontur_v_blocks, _index14, "kontur.c:82086:23"))).__kontur_v_label = _assigned15;
+				((*List_k__ListingBlock_at(&__kontur_v_blocks, _index14, "kontur.c:82095:23"))).__kontur_v_label = _assigned15;
 			}
 			k_int _index16 = __kontur_v_i;
 			k_int _assigned17 = ((k_int)((__kontur_v_b).__kontur_v_argument));
-			((*List_k__ListingBlock_at(&__kontur_v_blocks, _index16, "kontur.c:82088:19"))).__kontur_v_formal = _assigned17;
+			((*List_k__ListingBlock_at(&__kontur_v_blocks, _index16, "kontur.c:82097:19"))).__kontur_v_formal = _assigned17;
 			k_String __kontur_v_code = ((k_String){0});
 			k_int __kontur_v_id = ((k_int)((__kontur_v_b).__kontur_v_first));
 			for (;;) {
 				bool _condition18 = (__kontur_v_id != ((k_int)0LL));
 				if (!_condition18) break;
 				{
-					k__RegionValue __kontur_v_v = (*List_k__RegionValue_at(&((*__kontur_v_r)).__kontur_v_values, __kontur_v_id, "kontur.c:82092:30"));
+					k__RegionValue __kontur_v_v = (*List_k__RegionValue_at(&((*__kontur_v_r)).__kontur_v_values, __kontur_v_id, "kontur.c:82101:30"));
 					bool _lazy19 = (!(__kontur_v_v).__kontur_v_removed);
 					if (_lazy19) {
 						_lazy19 = (__kontur_v_id != (__kontur_v_b).__kontur_v_argument);
@@ -718548,7 +718609,7 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 						if (((__kontur_v_v).__kontur_v_action != ((k_int)0LL))) {
 							k_int _index20 = (__kontur_v_v).__kontur_v_action;
 							bool _assigned21 = true;
-							((*List_k__ListingBlock_at(&__kontur_v_blocks, _index20, "kontur.c:82096:31"))).__kontur_v_label = _assigned21;
+							((*List_k__ListingBlock_at(&__kontur_v_blocks, _index20, "kontur.c:82105:31"))).__kontur_v_label = _assigned21;
 						}
 					}
 					k_int _assigned22 = ((k_int)((__kontur_v_v).__kontur_v_next));
@@ -718561,12 +718622,12 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 			}
 			if (_lazy23) {
 				k_int _index24 = __kontur_v_i;
-				k_int _assigned25 = ((k_int)((*List_int_at(&((*__kontur_v_r)).__kontur_v_edges, (__kontur_v_b).__kontur_v_edge, "kontur.c:82102:40"))));
-				((*List_k__ListingBlock_at(&__kontur_v_blocks, _index24, "kontur.c:82102:23"))).__kontur_v_yes = _assigned25;
+				k_int _assigned25 = ((k_int)((*List_int_at(&((*__kontur_v_r)).__kontur_v_edges, (__kontur_v_b).__kontur_v_edge, "kontur.c:82111:40"))));
+				((*List_k__ListingBlock_at(&__kontur_v_blocks, _index24, "kontur.c:82111:23"))).__kontur_v_yes = _assigned25;
 				if (((__kontur_v_b).__kontur_v_term == kV13_k__Terminator_Branch)) {
 					k_int _index26 = __kontur_v_i;
-					k_int _assigned27 = ((k_int)((*List_int_at(&((*__kontur_v_r)).__kontur_v_edges, ((k_int)((u64)((__kontur_v_b).__kontur_v_edge) + (u64)(((k_int)1LL)))), "kontur.c:82104:43"))));
-					((*List_k__ListingBlock_at(&__kontur_v_blocks, _index26, "kontur.c:82104:27"))).__kontur_v_no = _assigned27;
+					k_int _assigned27 = ((k_int)((*List_int_at(&((*__kontur_v_r)).__kontur_v_edges, ((k_int)((u64)((__kontur_v_b).__kontur_v_edge) + (u64)(((k_int)1LL)))), "kontur.c:82113:43"))));
+					((*List_k__ListingBlock_at(&__kontur_v_blocks, _index26, "kontur.c:82113:27"))).__kontur_v_no = _assigned27;
 					k_int _index28 = __kontur_v_i;
 					k_Text _tx29 = (k_Text){0};
 					k_text_str(&_tx29, K_STR("v"));
@@ -718575,7 +718636,7 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 					k_String _assigned31 = k_String_take(&_formatted30);
 					{
 						k_String _n32 = _assigned31;
-						k_String *_p33 = &((*List_k__ListingBlock_at(&__kontur_v_blocks, _index28, "kontur.c:82105:27"))).__kontur_v_test;
+						k_String *_p33 = &((*List_k__ListingBlock_at(&__kontur_v_blocks, _index28, "kontur.c:82114:27"))).__kontur_v_test;
 						k_String_drop(_p33);
 						*_p33 = _n32;
 					}
@@ -718584,7 +718645,7 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 				} else {
 					k_int _index34 = __kontur_v_i;
 					k_int _assigned35 = ((k_int)((__kontur_v_b).__kontur_v_result));
-					((*List_k__ListingBlock_at(&__kontur_v_blocks, _index34, "kontur.c:82107:27"))).__kontur_v_argument = _assigned35;
+					((*List_k__ListingBlock_at(&__kontur_v_blocks, _index34, "kontur.c:82116:27"))).__kontur_v_argument = _assigned35;
 				}
 			} else {
 				k_str _choice36 = {0};
@@ -718622,10 +718683,10 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 				for (k_int __kontur_v_k = _start41, _end43 = _limit42; __kontur_v_k < _end43; __kontur_v_k++) {
 					k_TempMark _tm44 = k_temp_mark();
 					{
-						k_int __kontur_v_dest = ((k_int)((*List_int_at(&((*__kontur_v_r)).__kontur_v_edges, ((k_int)((u64)((__kontur_v_b).__kontur_v_edge) + (u64)(__kontur_v_k))), "kontur.c:82116:36"))));
+						k_int __kontur_v_dest = ((k_int)((*List_int_at(&((*__kontur_v_r)).__kontur_v_edges, ((k_int)((u64)((__kontur_v_b).__kontur_v_edge) + (u64)(__kontur_v_k))), "kontur.c:82125:36"))));
 						k_int _index45 = __kontur_v_dest;
 						bool _assigned46 = true;
-						((*List_k__ListingBlock_at(&__kontur_v_blocks, _index45, "kontur.c:82117:27"))).__kontur_v_label = _assigned46;
+						((*List_k__ListingBlock_at(&__kontur_v_blocks, _index45, "kontur.c:82126:27"))).__kontur_v_label = _assigned46;
 						k_String * _eval47 = &__kontur_v_code;
 						k_String *_append49 = _eval47;
 						k_Text _tx48 = k_text_tail(_append49);
@@ -718645,7 +718706,7 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 			k_String _assigned52 = _evaluated51;
 			{
 				k_String _n53 = _assigned52;
-				k_String *_p54 = &((*List_k__ListingBlock_at(&__kontur_v_blocks, _index50, "kontur.c:82122:19"))).__kontur_v_code;
+				k_String *_p54 = &((*List_k__ListingBlock_at(&__kontur_v_blocks, _index50, "kontur.c:82131:19"))).__kontur_v_code;
 				k_String_drop(_p54);
 				*_p54 = _n53;
 			}
@@ -718659,7 +718720,7 @@ static void k__listing_region(k_String *__kontur_v_out, k__RegionGraph *__kontur
 }
 
 static void k__kc_listing(k_int __kontur_v_output, k_int __kontur_v_p, k_int __kontur_v_kind) {
-	k__ListingKind __kontur_v_mode = ((k__ListingKind)k_check_enum((int64_t)(__kontur_v_kind), 3, "ListingKind", false, "kontur.c:82134:28"));
+	k__ListingKind __kontur_v_mode = ((k__ListingKind)k_check_enum((int64_t)(__kontur_v_kind), 3, "ListingKind", false, "kontur.c:82143:28"));
 	k_String __kontur_v_out = ((k_String){0});
 	if ((k__ir_settings).__kontur_v_pretty) {
 		k_int _assigned1 = ((k_int)(__kontur_v_p));
@@ -718710,7 +718771,7 @@ static void k__kc_listing(k_int __kontur_v_output, k_int __kontur_v_p, k_int __k
 static void k__rg_plan_begin(k_int __kontur_v_nodes) {
 	List_k__RegionPlan_clear(&k__rg_plan);
 	(void)(((void)0));
-	List_k__RegionPlan_reserve(&k__rg_plan, (k_int)(__kontur_v_nodes), "kontur.c:82174:24");
+	List_k__RegionPlan_reserve(&k__rg_plan, (k_int)(__kontur_v_nodes), "kontur.c:82183:24");
 	(void)(((void)0));
 	k_int _start1 = ((k_int)0LL);
 	k_int _limit2 = __kontur_v_nodes;
@@ -718743,17 +718804,17 @@ static void k__kc_region_clear(void) {
 }
 
 static bool k__kc_scheduled(k_int __kontur_v_node) {
-	bool _r1 = ((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_node, "kontur.c:82189:50"))).__kontur_v_scheduled;
+	bool _r1 = ((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_node, "kontur.c:82198:50"))).__kontur_v_scheduled;
 	return _r1;
 }
 
 static k_int k__kc_schedule_size(k_int __kontur_v_node) {
-	k_int _r1 = ((k_int)((((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_node, "kontur.c:82191:53"))).__kontur_v_statements).len));
+	k_int _r1 = ((k_int)((((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_node, "kontur.c:82200:53"))).__kontur_v_statements).len));
 	return _r1;
 }
 
 static k_int k__kc_schedule_item(k_int __kontur_v_node, k_int __kontur_v_slot) {
-	k_int _r1 = ((k_int)((*List_int_at(&((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_node, "kontur.c:82193:59"))).__kontur_v_statements, __kontur_v_slot, "kontur.c:82193:76"))));
+	k_int _r1 = ((k_int)((*List_int_at(&((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_node, "kontur.c:82202:59"))).__kontur_v_statements, __kontur_v_slot, "kontur.c:82202:76"))));
 	return _r1;
 }
 
@@ -718772,7 +718833,7 @@ static void k__kc_region_write(k_int __kontur_v_out) {
 	for (k_int __kontur_v_i = _start5, _end7 = _limit6; __kontur_v_i < _end7; __kontur_v_i++) {
 		k_TempMark _tm8 = k_temp_mark();
 		{
-			k__RegionPlan __kontur_v_p = (*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_i, "kontur.c:82198:26"));
+			k__RegionPlan __kontur_v_p = (*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_i, "kontur.c:82207:26"));
 			if ((__kontur_v_p).__kontur_v_scheduled) {
 				k_int _eval9 = ((k_int)(__kontur_v_out));
 				k_Text _tx10 = (k_Text){.temporary = true};
@@ -718871,7 +718932,7 @@ static Opt_int k__rg_decimal(k_str __kontur_v_s, k_int *__kontur_v_cursor, bool 
 	}
 	bool _lazy2 = _lazy1;
 	if (_lazy2) {
-		_lazy2 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82227:45") == ((u8)45LL));
+		_lazy2 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82236:45") == ((u8)45LL));
 	}
 	bool __kontur_v_negative = _lazy2;
 	if (__kontur_v_negative) {
@@ -718881,7 +718942,7 @@ static Opt_int k__rg_decimal(k_str __kontur_v_s, k_int *__kontur_v_cursor, bool 
 	}
 	bool _lazy5 = (__kontur_v_i >= (__kontur_v_s).len);
 	if (!_lazy5) {
-		bool _evaluated6 = k__digit(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82231:34"));
+		bool _evaluated6 = k__digit(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82240:34"));
 		bool _evaluated7 = (!_evaluated6);
 		_lazy5 = _evaluated7;
 	}
@@ -718890,7 +718951,7 @@ static Opt_int k__rg_decimal(k_str __kontur_v_s, k_int *__kontur_v_cursor, bool 
 		Opt_int _r9 = ((Opt_int){0});
 		return _r9;
 	}
-	bool _lazy10 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82234:13") == ((u8)48LL));
+	bool _lazy10 = (k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82243:13") == ((u8)48LL));
 	if (_lazy10) {
 		bool _lazy11 = (!__kontur_v_signed);
 		if (!_lazy11) {
@@ -718900,7 +718961,7 @@ static Opt_int k__rg_decimal(k_str __kontur_v_s, k_int *__kontur_v_cursor, bool 
 		if (!_lazy12) {
 			bool _lazy13 = (((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))) < (__kontur_v_s).len);
 			if (_lazy13) {
-				bool _evaluated14 = k__digit(k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:82234:76"));
+				bool _evaluated14 = k__digit(k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:82243:76"));
 				_lazy13 = _evaluated14;
 			}
 			bool _evaluated15 = _lazy13;
@@ -718918,14 +718979,14 @@ static Opt_int k__rg_decimal(k_str __kontur_v_s, k_int *__kontur_v_cursor, bool 
 	for (;;) {
 		bool _lazy19 = (__kontur_v_i < (__kontur_v_s).len);
 		if (_lazy19) {
-			bool _evaluated20 = k__digit(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82238:33"));
+			bool _evaluated20 = k__digit(k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82247:33"));
 			_lazy19 = _evaluated20;
 		}
 		bool _evaluated21 = _lazy19;
 		bool _condition22 = _evaluated21;
 		if (!_condition22) break;
 		{
-			k_int __kontur_v_n = ((k_int)(((k_int)((u64)(((k_int)k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82239:23"))) - (u64)(((k_int)48LL))))));
+			k_int __kontur_v_n = ((k_int)(((k_int)((u64)(((k_int)k_str_at(__kontur_v_s, __kontur_v_i, "kontur.c:82248:23"))) - (u64)(((k_int)48LL))))));
 			bool _lazy23 = (__kontur_v_value < ((k_int)-922337203685477580LL));
 			if (!_lazy23) {
 				bool _lazy24 = (__kontur_v_value == ((k_int)-922337203685477580LL));
@@ -718980,7 +719041,7 @@ static k_int k__rg_verify_numbers(void) {
 		_lazy8 = (__kontur_v_pos == ((k_int)20LL));
 	}
 	bool _evaluated9 = _lazy8;
-	((_evaluated9) ? (void)0 : k_panic("kontur.c:82255:15", "assert не выполнился"));
+	((_evaluated9) ? (void)0 : k_panic("kontur.c:82264:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _assigned10 = ((k_int)(((k_int)0LL)));
 	__kontur_v_pos = _assigned10;
@@ -719001,7 +719062,7 @@ static k_int k__rg_verify_numbers(void) {
 		_lazy18 = (__kontur_v_pos == ((k_int)19LL));
 	}
 	bool _evaluated19 = _lazy18;
-	((_evaluated19) ? (void)0 : k_panic("kontur.c:82257:15", "assert не выполнился"));
+	((_evaluated19) ? (void)0 : k_panic("kontur.c:82266:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _assigned20 = ((k_int)(((k_int)0LL)));
 	__kontur_v_pos = _assigned20;
@@ -719022,7 +719083,7 @@ static k_int k__rg_verify_numbers(void) {
 		_lazy28 = (__kontur_v_pos == ((k_int)1LL));
 	}
 	bool _evaluated29 = _lazy28;
-	((_evaluated29) ? (void)0 : k_panic("kontur.c:82259:15", "assert не выполнился"));
+	((_evaluated29) ? (void)0 : k_panic("kontur.c:82268:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _assigned30 = ((k_int)(((k_int)0LL)));
 	__kontur_v_pos = _assigned30;
@@ -719033,7 +719094,7 @@ static k_int k__rg_verify_numbers(void) {
 		_lazy33 = (__kontur_v_pos == ((k_int)0LL));
 	}
 	bool _evaluated34 = _lazy33;
-	((_evaluated34) ? (void)0 : k_panic("kontur.c:82261:15", "assert не выполнился"));
+	((_evaluated34) ? (void)0 : k_panic("kontur.c:82270:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_int __kontur_v_count = ((k_int)(((k_int)4LL)));
 	List_String _t1 = {0};
@@ -719050,7 +719111,7 @@ static k_int k__rg_verify_numbers(void) {
 				_lazy40 = (__kontur_v_pos == ((k_int)0LL));
 			}
 			bool _evaluated41 = _lazy40;
-			((_evaluated41) ? (void)0 : k_panic("kontur.c:82265:19", "assert не выполнился"));
+			((_evaluated41) ? (void)0 : k_panic("kontur.c:82274:19", "assert не выполнился"));
 			(void)(((void)0));
 			k_int _old42 = __kontur_v_count;
 			k_int _rhs43 = ((k_int)(((k_int)1LL)));
@@ -719065,7 +719126,7 @@ static k_int k__rg_verify_numbers(void) {
 static bool k__rg_take(k_str __kontur_v_s, k_int *__kontur_v_cursor, u8 __kontur_v_byte) {
 	bool _lazy1 = ((*__kontur_v_cursor) >= (__kontur_v_s).len);
 	if (!_lazy1) {
-		_lazy1 = (k_str_at(__kontur_v_s, (*__kontur_v_cursor), "kontur.c:82272:32") != __kontur_v_byte);
+		_lazy1 = (k_str_at(__kontur_v_s, (*__kontur_v_cursor), "kontur.c:82281:32") != __kontur_v_byte);
 	}
 	if (_lazy1) {
 		bool _r2 = false;
@@ -719117,12 +719178,12 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 	for (;;) {
 		bool _lazy16 = (__kontur_v_pos < (__kontur_v_s).len);
 		if (_lazy16) {
-			_lazy16 = (k_str_at(__kontur_v_s, __kontur_v_pos, "kontur.c:82293:29") != ((u8)46LL));
+			_lazy16 = (k_str_at(__kontur_v_s, __kontur_v_pos, "kontur.c:82302:29") != ((u8)46LL));
 		}
 		bool _condition17 = _lazy16;
 		if (!_condition17) break;
 		{
-			u8 __kontur_v_op = k_str_at(__kontur_v_s, __kontur_v_pos, "kontur.c:82294:20");
+			u8 __kontur_v_op = k_str_at(__kontur_v_s, __kontur_v_pos, "kontur.c:82303:20");
 			k_int _old18 = __kontur_v_pos;
 			k_int _rhs19 = ((k_int)(((k_int)1LL)));
 			__kontur_v_pos = ((k_int)((u64)(_old18) + (u64)(_rhs19)));
@@ -719164,7 +719225,7 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 					}
 					k_int _index37 = __kontur_v_id;
 					bool _assigned38 = true;
-					((*List_k__RegionPlan_at(&k__rg_plan, _index37, "kontur.c:82306:24"))).__kontur_v_scheduled = _assigned38;
+					((*List_k__RegionPlan_at(&k__rg_plan, _index37, "kontur.c:82315:24"))).__kontur_v_scheduled = _assigned38;
 					k_int _evaluated39 = k__kc_first(((k_int)(__kontur_v_id)));
 					k_int __kontur_v_child = ((k_int)(_evaluated39));
 					for (;;) {
@@ -719191,7 +719252,7 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 									bool _r49 = false;
 									return _r49;
 								}
-								List_int_push(&((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_id, "kontur.c:82317:32"))).__kontur_v_statements, ((k_int)(__kontur_v_saved)));
+								List_int_push(&((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_id, "kontur.c:82326:32"))).__kontur_v_statements, ((k_int)(__kontur_v_saved)));
 								(void)(((void)0));
 							}
 							k_int _evaluated50 = k__kc_next(((k_int)(__kontur_v_child)));
@@ -719200,7 +719261,7 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 						}
 					}
 				} else if (_s27 == ((u8)67LL)) {
-					k_int __kontur_v_scalar = ((k_int)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82322:43"))).__kontur_v_scalar);
+					k_int __kontur_v_scalar = ((k_int)((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82331:43"))).__kontur_v_scalar);
 					k__RegionKind _evaluated52 = k__rg_kind(((k_int)(__kontur_v_id)));
 					k__RegionKind _eval53 = _evaluated52;
 					k__RegionKind _eval54 = kV13_k__RegionKind_Expression;
@@ -719216,7 +719277,7 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 					bool _evaluated58 = _lazy56;
 					bool _lazy59 = _evaluated58;
 					if (!_lazy59) {
-						_lazy59 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82324:25"))).__kontur_v_operation == ((k_int)0LL));
+						_lazy59 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82333:25"))).__kontur_v_operation == ((k_int)0LL));
 					}
 					bool _evaluated60 = _lazy59;
 					bool _lazy61 = _evaluated60;
@@ -719252,10 +719313,10 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 					}
 					k_int _index73 = __kontur_v_id;
 					bool _assigned74 = true;
-					((*List_k__RegionPlan_at(&k__rg_plan, _index73, "kontur.c:82329:24"))).__kontur_v_constant = _assigned74;
+					((*List_k__RegionPlan_at(&k__rg_plan, _index73, "kontur.c:82338:24"))).__kontur_v_constant = _assigned74;
 					k_int _index75 = __kontur_v_id;
 					k_int _assigned76 = ((k_int)(__kontur_v_value));
-					((*List_k__RegionPlan_at(&k__rg_plan, _index75, "kontur.c:82330:24"))).__kontur_v_literal = _assigned76;
+					((*List_k__RegionPlan_at(&k__rg_plan, _index75, "kontur.c:82339:24"))).__kontur_v_literal = _assigned76;
 				} else if (_s27 == ((u8)85LL)) {
 					bool _evaluated77 = k__rg_expression(((k_int)(__kontur_v_id)), kV11_k__ExprKind_Index);
 					bool _evaluated78 = (!_evaluated77);
@@ -719265,7 +719326,7 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 					}
 					k_int _index80 = __kontur_v_id;
 					bool _assigned81 = true;
-					((*List_k__RegionPlan_at(&k__rg_plan, _index80, "kontur.c:82335:24"))).__kontur_v_unchecked = _assigned81;
+					((*List_k__RegionPlan_at(&k__rg_plan, _index80, "kontur.c:82344:24"))).__kontur_v_unchecked = _assigned81;
 				} else if (_s27 == ((u8)84LL) || _s27 == ((u8)70LL)) {
 					bool _evaluated82 = k__rg_statement(((k_int)(__kontur_v_id)), kV11_k__StmtKind_If);
 					bool _evaluated83 = (!_evaluated82);
@@ -719287,7 +719348,7 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 						_choice89 = ((k_int)(((k_int)1LL)));
 					}
 					k_int _assigned90 = ((k_int)(_choice89));
-					((*List_k__RegionPlan_at(&k__rg_plan, _index88, "kontur.c:82340:24"))).__kontur_v_condition = _assigned90;
+					((*List_k__RegionPlan_at(&k__rg_plan, _index88, "kontur.c:82349:24"))).__kontur_v_condition = _assigned90;
 				} else if (_s27 == ((u8)88LL)) {
 					k_int _evaluated91 = k__kc_parent(((k_int)(__kontur_v_id)));
 					k_int __kontur_v_parent = ((k_int)(_evaluated91));
@@ -719307,7 +719368,7 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 					bool _evaluated99 = _lazy98;
 					bool _lazy100 = _evaluated99;
 					if (!_lazy100) {
-						_lazy100 = ((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82344:25"))).__kontur_v_drops).len != ((k_int)0LL));
+						_lazy100 = ((((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82353:25"))).__kontur_v_drops).len != ((k_int)0LL));
 					}
 					bool _evaluated101 = _lazy100;
 					bool _lazy102 = _evaluated101;
@@ -719332,7 +719393,7 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 					}
 					k_int _index113 = __kontur_v_id;
 					bool _assigned114 = true;
-					((*List_k__RegionPlan_at(&k__rg_plan, _index113, "kontur.c:82345:24"))).__kontur_v_omit = _assigned114;
+					((*List_k__RegionPlan_at(&k__rg_plan, _index113, "kontur.c:82354:24"))).__kontur_v_omit = _assigned114;
 				} else {
 					bool _r115 = false;
 					return _r115;
@@ -719348,11 +719409,11 @@ static bool k__rg_restore_plan(k_str __kontur_v_s, k_int __kontur_v_root, k_int 
 	}
 	bool _lazy119 = (((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)2LL)))) == (__kontur_v_s).len);
 	if (_lazy119) {
-		_lazy119 = (k_str_at(__kontur_v_s, __kontur_v_pos, "kontur.c:82353:37") == ((u8)46LL));
+		_lazy119 = (k_str_at(__kontur_v_s, __kontur_v_pos, "kontur.c:82362:37") == ((u8)46LL));
 	}
 	bool _lazy120 = _lazy119;
 	if (_lazy120) {
-		_lazy120 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)1LL)))), "kontur.c:82353:54") == ((u8)10LL));
+		_lazy120 = (k_str_at(__kontur_v_s, ((k_int)((u64)(__kontur_v_pos) + (u64)(((k_int)1LL)))), "kontur.c:82362:54") == ((u8)10LL));
 	}
 	bool _lazy121 = _lazy120;
 	if (_lazy121) {
@@ -719382,7 +719443,7 @@ static void k__rg_apply_arguments(k_int __kontur_v_id, k_int __kontur_v_expressi
 	bool _evaluated2 = (!_evaluated1);
 	bool _lazy3 = _evaluated2;
 	if (!_lazy3) {
-		_lazy3 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82370:57"))).__kontur_v_target == ((k_int)0LL));
+		_lazy3 = (((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82379:57"))).__kontur_v_target == ((k_int)0LL));
 	}
 	bool _evaluated4 = _lazy3;
 	if (_evaluated4) {
@@ -719452,7 +719513,7 @@ static void k__rg_apply_arguments(k_int __kontur_v_id, k_int __kontur_v_expressi
 		bool _condition28 = (__kontur_v_child != ((k_int)0LL));
 		if (!_condition28) break;
 		{
-			k_int __kontur_v_arg = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_child, "kontur.c:82390:28"))).__kontur_v_argument));
+			k_int __kontur_v_arg = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_child, "kontur.c:82399:28"))).__kontur_v_argument));
 			bool _lazy29 = (__kontur_v_arg < ((k_int)0LL));
 			if (!_lazy29) {
 				_lazy29 = (((i64)__kontur_v_arg) > __kontur_v_count);
@@ -719489,15 +719550,15 @@ static void k__kc_region_apply(void) {
 	k_int _limit2 = (k__rg_plan).len;
 	for (k_int __kontur_v_id = _start1, _end3 = _limit2; __kontur_v_id < _end3; __kontur_v_id++) {
 		{
-			k__RegionPlan __kontur_v_p = (*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_id, "kontur.c:82408:26"));
+			k__RegionPlan __kontur_v_p = (*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_id, "kontur.c:82417:26"));
 			if ((__kontur_v_p).__kontur_v_scheduled) {
 				k_int __kontur_v_count = ((k_int)(((k_int)0LL)));
 				List_int *_l4 = &(__kontur_v_p).__kontur_v_statements;
 				for (k_int _i5 = 0; _i5 < _l4->len; _i5++) {
 					k_int __kontur_v_child = _l4->data[_i5];
 					{
-						if ((!((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_child, "kontur.c:82412:32"))).__kontur_v_omit)) {
-							kc_rg_children(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82413:48"))).__kontur_v_statement)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82413:72"))).__kontur_v_clause)), ((k_int)(__kontur_v_count)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_child, "kontur.c:82413:100"))).__kontur_v_statement)));
+						if ((!((*List_k__RegionPlan_at(&k__rg_plan, __kontur_v_child, "kontur.c:82421:32"))).__kontur_v_omit)) {
+							kc_rg_children(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82422:48"))).__kontur_v_statement)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82422:72"))).__kontur_v_clause)), ((k_int)(__kontur_v_count)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_child, "kontur.c:82422:100"))).__kontur_v_statement)));
 							(void)(((void)0));
 							k_int _old6 = __kontur_v_count;
 							k_int _rhs7 = ((k_int)(((k_int)1LL)));
@@ -719505,11 +719566,11 @@ static void k__kc_region_apply(void) {
 						}
 					}
 				}
-				kc_rg_children(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82417:40"))).__kontur_v_statement)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82417:64"))).__kontur_v_clause)), ((k_int)(__kontur_v_count)), ((k_int)(((k_int)0LL))));
+				kc_rg_children(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82426:40"))).__kontur_v_statement)), ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82426:64"))).__kontur_v_clause)), ((k_int)(__kontur_v_count)), ((k_int)(((k_int)0LL))));
 				(void)(((void)0));
 			}
 			if (((__kontur_v_p).__kontur_v_condition != ((k_int)0LL))) {
-				kc_rg_condition(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82420:41"))).__kontur_v_statement)), ((k_int)((__kontur_v_p).__kontur_v_condition)));
+				kc_rg_condition(((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82429:41"))).__kontur_v_statement)), ((k_int)((__kontur_v_p).__kontur_v_condition)));
 				(void)(((void)0));
 			}
 			k__RegionKind _evaluated8 = k__rg_kind(((k_int)(__kontur_v_id)));
@@ -719519,7 +719580,7 @@ static void k__kc_region_apply(void) {
 			if (_evaluated11) {
 				continue;
 			}
-			k_int __kontur_v_expression = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82425:35"))).__kontur_v_expression));
+			k_int __kontur_v_expression = ((k_int)(((*List_k__HgNode_at(&k__hg_nodes, __kontur_v_id, "kontur.c:82434:35"))).__kontur_v_expression));
 			if ((__kontur_v_expression == ((k_int)0LL))) {
 				continue;
 			}
@@ -719756,7 +719817,7 @@ static k_String k__listing_name(k_int __kontur_v_p) {
 	k_text_str(&_tx14, K_STR("#"));
 	k_str _eval15 = k_String_view(__kontur_v_identity);
 	k_int _eval16 = ((k_int)12LL);
-	k_text_str(&_tx14, k_str_slice(_eval15, 0, _eval16, false, "kontur.c:82550:33"));
+	k_text_str(&_tx14, k_str_slice(_eval15, 0, _eval16, false, "kontur.c:82559:33"));
 	k_String _formatted17 = (k_text_owned(&_tx14));
 	k_String _r18 = k_String_take(&_formatted17);
 	k_String_drop(&_formatted17);
@@ -720457,7 +720518,7 @@ static bool k__ir_restore_region(k_int __kontur_v_p, k_int __kontur_v_key, bool 
 			k__IrChange _eval10 = kV11_k__IrChange_ValueCode;
 			k_str _eval11 = k_String_view(__kontur_v_certificate);
 			k_int _eval12 = ((k_int)5LL);
-			k_int _evaluated13 = k__tc_native_text(k_str_slice(_eval11, _eval12, 0, true, "kontur.c:82773:75"));
+			k_int _evaluated13 = k__tc_native_text(k_str_slice(_eval11, _eval12, 0, true, "kontur.c:82782:75"));
 			k_int _eval14 = ((k_int)(_evaluated13));
 			((void)_eval9, (void)_eval10, (void)_eval14, k__ir_store(_eval9, _eval10, _eval14));
 			(void)(((void)0));
@@ -721249,8 +721310,8 @@ static k_int k__syntax_clone(k_int __kontur_v_source, k__SyntaxRecord __kontur_v
 		bool _condition4 = ((__kontur_v_work).len != ((k_int)0LL));
 		if (!_condition4) break;
 		{
-			k__SyntaxJob __kontur_v_job = (*List_k__SyntaxJob_at(&__kontur_v_work, ((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL)))), "kontur.c:83118:20"));
-			k__SyntaxJob _evaluated5 = List_k__SyntaxJob_remove(&__kontur_v_work, (k_int)(((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL))))), "kontur.c:83119:20");
+			k__SyntaxJob __kontur_v_job = (*List_k__SyntaxJob_at(&__kontur_v_work, ((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL)))), "kontur.c:83127:20"));
+			k__SyntaxJob _evaluated5 = List_k__SyntaxJob_remove(&__kontur_v_work, (k_int)(((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL))))), "kontur.c:83128:20");
 			(void)(_evaluated5);
 			k__syntax_expand(&__kontur_v_work, __kontur_v_job, true);
 			(void)(((void)0));
@@ -721825,7 +721886,7 @@ static k_String k__ed_signature(k_int __kontur_v_procedure) {
 			(void)(((void)0));
 			k_int _evaluated34 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)1LL))));
 			i64 _evaluated35 = ((i64)_evaluated34);
-			k__ParameterMode _evaluated36 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated35), 3, "ParameterMode", false, "kontur.c:83297:30"));
+			k__ParameterMode _evaluated36 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated35), 3, "ParameterMode", false, "kontur.c:83306:30"));
 			k__ParameterMode __kontur_v_mode = _evaluated36;
 			k_int _evaluated37 = kc_tc_parameter(((k_int)(__kontur_v_procedure)), ((k_int)(((k_int)__kontur_v_i))), ((k_int)(((k_int)3LL))));
 			i64 _evaluated38 = ((i64)_evaluated37);
@@ -722244,7 +722305,7 @@ static k_String k__ed_type_summary(k_int __kontur_v_type_id) {
 static k_String k__ed_symbol_detail(k_int __kontur_v_symbol) {
 	k_int _evaluated1 = kc_tc_symbol(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)0LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__TcSymbolKind _evaluated3 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated2), 8, "TcSymbolKind", false, "kontur.c:83402:25"));
+	k__TcSymbolKind _evaluated3 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated2), 8, "TcSymbolKind", false, "kontur.c:83411:25"));
 	k__TcSymbolKind __kontur_v_kind = _evaluated3;
 	bool _lazy4 = (__kontur_v_kind == kV15_k__TcSymbolKind_Procedure);
 	if (_lazy4) {
@@ -722399,7 +722460,7 @@ static void k__ed_package_items(k__EdItems *__kontur_v_items, k_int __kontur_v_o
 			i64 __kontur_v_symbol = _evaluated19;
 			k_int _evaluated20 = kc_tc_symbol(((k_int)(((k_int)__kontur_v_symbol))), ((k_int)(((k_int)0LL))));
 			i64 _evaluated21 = ((i64)_evaluated20);
-			k__TcSymbolKind _evaluated22 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated21), 8, "TcSymbolKind", false, "kontur.c:83458:29"));
+			k__TcSymbolKind _evaluated22 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated21), 8, "TcSymbolKind", false, "kontur.c:83467:29"));
 			k__TcSymbolKind __kontur_v_kind = _evaluated22;
 			k_String _evaluated23 = k__tc_text(((k_int)(((k_int)4LL))), ((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)0LL))));
 			k_String __kontur_v_name = _evaluated23;
@@ -722412,7 +722473,7 @@ static void k__ed_package_items(k__EdItems *__kontur_v_items, k_int __kontur_v_o
 				if (!_lazy25) {
 					bool _lazy26 = ((__kontur_v_name).len > ((k_int)0LL));
 					if (_lazy26) {
-						_lazy26 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:83461:100") == ((u8)95LL));
+						_lazy26 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:83470:100") == ((u8)95LL));
 					}
 					_lazy25 = _lazy26;
 				}
@@ -722833,7 +722894,7 @@ static void k__ed_string_items(k__EdItems *__kontur_v_items, k_int __kontur_v_fi
 			i64 __kontur_v_member = _evaluated33;
 			k_int _evaluated34 = kc_tc_symbol(((k_int)(((k_int)__kontur_v_member))), ((k_int)(((k_int)0LL))));
 			i64 _evaluated35 = ((i64)_evaluated34);
-			k__TcSymbolKind _evaluated36 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated35), 8, "TcSymbolKind", false, "kontur.c:83563:24"));
+			k__TcSymbolKind _evaluated36 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated35), 8, "TcSymbolKind", false, "kontur.c:83572:24"));
 			k__TcSymbolKind _eval37 = _evaluated36;
 			k__TcSymbolKind _eval38 = kV15_k__TcSymbolKind_Procedure;
 			bool _evaluated39 = ((void)_eval37, (void)_eval38, (_eval37 != _eval38));
@@ -722876,7 +722937,7 @@ static void k__ed_string_items(k__EdItems *__kontur_v_items, k_int __kontur_v_fi
 						if (_lazy62) {
 							k_int _evaluated63 = kc_tc_parameter(((k_int)(((k_int)__kontur_v_procedure))), ((k_int)(((k_int)0LL))), ((k_int)(((k_int)1LL))));
 							i64 _evaluated64 = ((i64)_evaluated63);
-							k__ParameterMode _evaluated65 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated64), 3, "ParameterMode", false, "kontur.c:83572:89"));
+							k__ParameterMode _evaluated65 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated64), 3, "ParameterMode", false, "kontur.c:83581:89"));
 							k__ParameterMode _eval66 = _evaluated65;
 							k__ParameterMode _eval67 = kV16_k__ParameterMode_Read;
 							bool _evaluated68 = ((void)_eval66, (void)_eval67, (_eval66 == _eval67));
@@ -722910,7 +722971,7 @@ static void k__ed_members(k__EdItems *__kontur_v_items, k_int __kontur_v_file, k
 	if (_lazy1) {
 		k_int _evaluated2 = kc_tc_symbol(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)0LL))));
 		i64 _evaluated3 = ((i64)_evaluated2);
-		k__TcSymbolKind _evaluated4 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated3), 8, "TcSymbolKind", false, "kontur.c:83580:35"));
+		k__TcSymbolKind _evaluated4 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated3), 8, "TcSymbolKind", false, "kontur.c:83589:35"));
 		k__TcSymbolKind _eval5 = _evaluated4;
 		k__TcSymbolKind _eval6 = kV15_k__TcSymbolKind_Package;
 		bool _evaluated7 = ((void)_eval5, (void)_eval6, (_eval5 == _eval6));
@@ -722943,7 +723004,7 @@ static void k__ed_members(k__EdItems *__kontur_v_items, k_int __kontur_v_file, k
 	if (_lazy16) {
 		k_int _evaluated17 = kc_tc_symbol(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)0LL))));
 		i64 _evaluated18 = ((i64)_evaluated17);
-		k__TcSymbolKind _evaluated19 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated18), 8, "TcSymbolKind", false, "kontur.c:83590:35"));
+		k__TcSymbolKind _evaluated19 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated18), 8, "TcSymbolKind", false, "kontur.c:83599:35"));
 		k__TcSymbolKind _eval20 = _evaluated19;
 		k__TcSymbolKind _eval21 = kV15_k__TcSymbolKind_Module;
 		bool _evaluated22 = ((void)_eval20, (void)_eval21, (_eval20 == _eval21));
@@ -723228,7 +723289,7 @@ static void k__ed_local_names(k__EdItems *__kontur_v_items, k_int __kontur_v_pro
 			}
 			k_int _evaluated31 = kc_sc_statement(((k_int)(__kontur_v_node)), ((k_int)(((k_int)0LL))));
 			i64 _evaluated32 = ((i64)_evaluated31);
-			k__StmtKind _evaluated33 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated32), 14, "StmtKind", false, "kontur.c:83645:25"));
+			k__StmtKind _evaluated33 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated32), 14, "StmtKind", false, "kontur.c:83654:25"));
 			k__StmtKind __kontur_v_kind = _evaluated33;
 			bool _lazy34 = (__kontur_v_kind == kV11_k__StmtKind_Block);
 			if (_lazy34) {
@@ -723671,7 +723732,7 @@ static void k__ed_type_node(k__EdQuery *__kontur_v_query, k_int __kontur_v_node)
 	k_String __kontur_v_name = _evaluated5;
 	bool _lazy6 = ((__kontur_v_name).len == ((k_int)0LL));
 	if (!_lazy6) {
-		_lazy6 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:83777:29") == ((u8)35LL));
+		_lazy6 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:83786:29") == ((u8)35LL));
 	}
 	if (_lazy6) {
 		k_String_drop(&__kontur_v_name);
@@ -723742,8 +723803,8 @@ static void k__ed_visit(k__EdQuery *__kontur_v_query, k_int __kontur_v_root, k__
 		bool _condition1 = ((__kontur_v_work).len != ((k_int)0LL));
 		if (!_condition1) break;
 		{
-			k__SyntaxJob __kontur_v_job = (*List_k__SyntaxJob_at(&__kontur_v_work, ((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL)))), "kontur.c:83799:20"));
-			k__SyntaxJob _evaluated2 = List_k__SyntaxJob_remove(&__kontur_v_work, (k_int)(((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL))))), "kontur.c:83800:20");
+			k__SyntaxJob __kontur_v_job = (*List_k__SyntaxJob_at(&__kontur_v_work, ((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL)))), "kontur.c:83808:20"));
+			k__SyntaxJob _evaluated2 = List_k__SyntaxJob_remove(&__kontur_v_work, (k_int)(((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL))))), "kontur.c:83809:20");
 			(void)(_evaluated2);
 			k_int __kontur_v_node = ((k_int)((__kontur_v_job).__kontur_v_node));
 			{
@@ -723757,7 +723818,7 @@ static void k__ed_visit(k__EdQuery *__kontur_v_query, k_int __kontur_v_root, k__
 				} else if (_s3 == kV15_k__SyntaxRecord_Stmt) {
 					k_int _evaluated4 = kc_sc_statement(((k_int)(__kontur_v_node)), ((k_int)(((k_int)0LL))));
 					i64 _evaluated5 = ((i64)_evaluated4);
-					k__StmtKind _evaluated6 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated5), 14, "StmtKind", false, "kontur.c:83808:24"));
+					k__StmtKind _evaluated6 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated5), 14, "StmtKind", false, "kontur.c:83817:24"));
 					k__StmtKind _eval7 = _evaluated6;
 					k__StmtKind _eval8 = kV11_k__StmtKind_Variable;
 					bool _evaluated9 = ((void)_eval7, (void)_eval8, (_eval7 == _eval8));
@@ -723803,10 +723864,10 @@ static void k__ed_visit(k__EdQuery *__kontur_v_query, k_int __kontur_v_root, k__
 			(void)(((void)0));
 			k_int __kontur_v_count = ((k_int)(((k_int)((u64)((__kontur_v_work).len) - (u64)(__kontur_v_first)))));
 			k_int _start26 = ((k_int)0LL);
-			k_int _limit27 = ((k_int)k_sdiv((i64)(__kontur_v_count), (i64)(((k_int)2LL)), "kontur.c:83825:28"));
+			k_int _limit27 = ((k_int)k_sdiv((i64)(__kontur_v_count), (i64)(((k_int)2LL)), "kontur.c:83834:28"));
 			for (k_int __kontur_v_i = _start26, _end28 = _limit27; __kontur_v_i < _end28; __kontur_v_i++) {
 				{
-					List_k__SyntaxJob_swap(&__kontur_v_work, (k_int)(((k_int)((u64)(__kontur_v_first) + (u64)(__kontur_v_i)))), ((k_int)((u64)(((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_i))), "kontur.c:83826:22");
+					List_k__SyntaxJob_swap(&__kontur_v_work, (k_int)(((k_int)((u64)(__kontur_v_first) + (u64)(__kontur_v_i)))), ((k_int)((u64)(((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_i))), "kontur.c:83835:22");
 					(void)(((void)0));
 				}
 			}
@@ -723818,7 +723879,7 @@ static void k__ed_visit(k__EdQuery *__kontur_v_query, k_int __kontur_v_root, k__
 static void k__ed_declaration(k__EdQuery *__kontur_v_query, k_int __kontur_v_decl) {
 	k_int _evaluated1 = kc_sp_decl(((k_int)(__kontur_v_decl)), ((k_int)(((k_int)0LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__DeclKind _evaluated3 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated2), 7, "DeclKind", false, "kontur.c:83832:21"));
+	k__DeclKind _evaluated3 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated2), 7, "DeclKind", false, "kontur.c:83841:21"));
 	k__DeclKind __kontur_v_kind = _evaluated3;
 	if ((__kontur_v_kind == kV11_k__DeclKind_Function)) {
 		k_int _evaluated4 = kc_sp_decl(((k_int)(__kontur_v_decl)), ((k_int)(((k_int)5LL))));
@@ -724067,7 +724128,7 @@ static k_int k__ed_type_at(k_int __kontur_v_packages, k_int __kontur_v_node, k_i
 		if (_lazy57) {
 			k_int _evaluated58 = kc_tc_symbol(((k_int)(((k_int)__kontur_v_symbol))), ((k_int)(((k_int)0LL))));
 			i64 _evaluated59 = ((i64)_evaluated58);
-			k__TcSymbolKind _evaluated60 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated59), 8, "TcSymbolKind", false, "kontur.c:83890:39"));
+			k__TcSymbolKind _evaluated60 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated59), 8, "TcSymbolKind", false, "kontur.c:83899:39"));
 			k__TcSymbolKind _eval61 = _evaluated60;
 			k__TcSymbolKind _eval62 = kV15_k__TcSymbolKind_Type;
 			bool _evaluated63 = ((void)_eval61, (void)_eval62, (_eval61 == _eval62));
@@ -724103,7 +724164,7 @@ static k_int k__ed_type_at(k_int __kontur_v_packages, k_int __kontur_v_node, k_i
 				if (_lazy82) {
 					k_int _evaluated83 = kc_tc_symbol(((k_int)(((k_int)__kontur_v_symbol))), ((k_int)(((k_int)0LL))));
 					i64 _evaluated84 = ((i64)_evaluated83);
-					k__TcSymbolKind _evaluated85 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated84), 8, "TcSymbolKind", false, "kontur.c:83898:43"));
+					k__TcSymbolKind _evaluated85 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated84), 8, "TcSymbolKind", false, "kontur.c:83907:43"));
 					k__TcSymbolKind _eval86 = _evaluated85;
 					k__TcSymbolKind _eval87 = kV15_k__TcSymbolKind_Type;
 					bool _evaluated88 = ((void)_eval86, (void)_eval87, (_eval86 == _eval87));
@@ -724172,7 +724233,7 @@ static k__EdHelp k__ed_procedure_help(k_int __kontur_v_procedure) {
 static k__EdHelp k__ed_symbol_help(k_int __kontur_v_symbol) {
 	k_int _evaluated1 = kc_tc_symbol(((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)0LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__TcSymbolKind _evaluated3 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated2), 8, "TcSymbolKind", false, "kontur.c:83921:25"));
+	k__TcSymbolKind _evaluated3 = ((k__TcSymbolKind)k_check_enum((int64_t)(_evaluated2), 8, "TcSymbolKind", false, "kontur.c:83930:25"));
 	k__TcSymbolKind __kontur_v_kind = _evaluated3;
 	k_String _evaluated4 = k__tc_text(((k_int)(((k_int)4LL))), ((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)0LL))));
 	k_String __kontur_v_name = _evaluated4;
@@ -724196,7 +724257,7 @@ static k__EdHelp k__ed_symbol_help(k_int __kontur_v_symbol) {
 				if (_lazy16) {
 					k_int _evaluated17 = kc_ob_read(((k_int)(((k_int)3LL))), ((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)2LL))));
 					i64 _evaluated18 = ((i64)_evaluated17);
-					k__ParameterMode _evaluated19 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated18), 3, "ParameterMode", false, "kontur.c:83927:100"));
+					k__ParameterMode _evaluated19 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated18), 3, "ParameterMode", false, "kontur.c:83936:100"));
 					k__ParameterMode _eval20 = _evaluated19;
 					k__ParameterMode _eval21 = kV16_k__ParameterMode_Mutate;
 					bool _evaluated22 = ((void)_eval20, (void)_eval21, (_eval20 == _eval21));
@@ -724218,7 +724279,7 @@ static k__EdHelp k__ed_symbol_help(k_int __kontur_v_symbol) {
 				if (_lazy31) {
 					k_int _evaluated32 = kc_ob_read(((k_int)(((k_int)3LL))), ((k_int)(__kontur_v_symbol)), ((k_int)(((k_int)2LL))));
 					i64 _evaluated33 = ((i64)_evaluated32);
-					k__ParameterMode _evaluated34 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated33), 3, "ParameterMode", false, "kontur.c:83928:102"));
+					k__ParameterMode _evaluated34 = ((k__ParameterMode)k_check_enum((int64_t)(_evaluated33), 3, "ParameterMode", false, "kontur.c:83937:102"));
 					k__ParameterMode _eval35 = _evaluated34;
 					k__ParameterMode _eval36 = kV16_k__ParameterMode_Read;
 					bool _evaluated37 = ((void)_eval35, (void)_eval36, (_eval35 == _eval36));
@@ -724460,7 +724521,7 @@ static k__EdHelp k__ed_symbol_help(k_int __kontur_v_symbol) {
 		}
 	}
 	k_String_drop(&__kontur_v_name);
-	k_panic("kontur.c:83920:5", "конец процедуры без return");
+	k_panic("kontur.c:83929:5", "конец процедуры без return");
 }
 
 static k__EdHelp k__ed_field_help(k_int __kontur_v_expression) {
@@ -724829,7 +724890,7 @@ static k_int k__ed_owner_at(k_int __kontur_v_file, k_int __kontur_v_line, k_int 
 				i64 __kontur_v_decl = _evaluated7;
 				k_int _evaluated8 = kc_sp_decl(((k_int)(((k_int)__kontur_v_decl))), ((k_int)(((k_int)0LL))));
 				i64 _evaluated9 = ((i64)_evaluated8);
-				k__DeclKind _evaluated10 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated9), 7, "DeclKind", false, "kontur.c:84050:24"));
+				k__DeclKind _evaluated10 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated9), 7, "DeclKind", false, "kontur.c:84059:24"));
 				k__DeclKind _eval11 = _evaluated10;
 				k__DeclKind _eval12 = kV11_k__DeclKind_Function;
 				bool _evaluated13 = ((void)_eval11, (void)_eval12, (_eval11 != _eval12));
@@ -724998,7 +725059,7 @@ static k_int k__ed_advance(k__EdCursor *__kontur_v_cursor, k_str __kontur_v_text
 		bool _condition2 = _lazy1;
 		if (!_condition2) break;
 		{
-			if ((k_str_at(__kontur_v_text, ((*__kontur_v_cursor)).__kontur_v_offset, "kontur.c:84125:16") == ((u8)10LL))) {
+			if ((k_str_at(__kontur_v_text, ((*__kontur_v_cursor)).__kontur_v_offset, "kontur.c:84134:16") == ((u8)10LL))) {
 				k_int _old3 = ((*__kontur_v_cursor)).__kontur_v_line;
 				k_int _rhs4 = ((k_int)(((k_int)1LL)));
 				((*__kontur_v_cursor)).__kontur_v_line = ((k_int)((u64)(_old3) + (u64)(_rhs4)));
@@ -725019,12 +725080,12 @@ static k_int k__ed_advance(k__EdCursor *__kontur_v_cursor, k_str __kontur_v_text
 		}
 		bool _lazy10 = _lazy9;
 		if (_lazy10) {
-			_lazy10 = (k_str_at(__kontur_v_text, ((*__kontur_v_cursor)).__kontur_v_offset, "kontur.c:84132:67") != ((u8)10LL));
+			_lazy10 = (k_str_at(__kontur_v_text, ((*__kontur_v_cursor)).__kontur_v_offset, "kontur.c:84141:67") != ((u8)10LL));
 		}
 		bool _condition11 = _lazy10;
 		if (!_condition11) break;
 		{
-			u8 __kontur_v_byte = k_str_at(__kontur_v_text, ((*__kontur_v_cursor)).__kontur_v_offset, "kontur.c:84133:21");
+			u8 __kontur_v_byte = k_str_at(__kontur_v_text, ((*__kontur_v_cursor)).__kontur_v_offset, "kontur.c:84142:21");
 			k_int _choice12 = {0};
 			if ((__kontur_v_byte < ((u8)128LL))) {
 				_choice12 = ((k_int)(((k_int)1LL)));
@@ -725086,7 +725147,7 @@ static Map_int__k__EdReturn k__ed_mark_returns(k__EdFile __kontur_v_file, k_int 
 			i64 __kontur_v_decl = _evaluated7;
 			k_int _evaluated8 = kc_sp_decl(((k_int)(((k_int)__kontur_v_decl))), ((k_int)(((k_int)0LL))));
 			i64 _evaluated9 = ((i64)_evaluated8);
-			k__DeclKind _evaluated10 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated9), 7, "DeclKind", false, "kontur.c:84154:20"));
+			k__DeclKind _evaluated10 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated9), 7, "DeclKind", false, "kontur.c:84163:20"));
 			k__DeclKind _eval11 = _evaluated10;
 			k__DeclKind _eval12 = kV11_k__DeclKind_Function;
 			bool _evaluated13 = ((void)_eval11, (void)_eval12, (_eval11 != _eval12));
@@ -725115,8 +725176,8 @@ static Map_int__k__EdReturn k__ed_mark_returns(k__EdFile __kontur_v_file, k_int 
 		bool _condition18 = ((__kontur_v_work).len > ((k_int)0LL));
 		if (!_condition18) break;
 		{
-			k__SyntaxJob __kontur_v_job = (*List_k__SyntaxJob_at(&__kontur_v_work, ((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL)))), "kontur.c:84168:20"));
-			k__SyntaxJob _evaluated19 = List_k__SyntaxJob_remove(&__kontur_v_work, (k_int)(((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL))))), "kontur.c:84169:20");
+			k__SyntaxJob __kontur_v_job = (*List_k__SyntaxJob_at(&__kontur_v_work, ((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL)))), "kontur.c:84177:20"));
+			k__SyntaxJob _evaluated19 = List_k__SyntaxJob_remove(&__kontur_v_work, (k_int)(((k_int)((u64)((__kontur_v_work).len) - (u64)(((k_int)1LL))))), "kontur.c:84178:20");
 			(void)(_evaluated19);
 			k_int __kontur_v_node = ((k_int)((__kontur_v_job).__kontur_v_node));
 			bool _lazy20 = ((__kontur_v_job).__kontur_v_kind == kV15_k__SyntaxRecord_Type);
@@ -725140,7 +725201,7 @@ static Map_int__k__EdReturn k__ed_mark_returns(k__EdFile __kontur_v_file, k_int 
 			if (_lazy28) {
 				k_int _evaluated29 = kc_sc_statement(((k_int)(__kontur_v_node)), ((k_int)(((k_int)0LL))));
 				i64 _evaluated30 = ((i64)_evaluated29);
-				k__StmtKind _evaluated31 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated30), 14, "StmtKind", false, "kontur.c:84174:53"));
+				k__StmtKind _evaluated31 = ((k__StmtKind)k_check_enum((int64_t)(_evaluated30), 14, "StmtKind", false, "kontur.c:84183:53"));
 				k__StmtKind _eval32 = _evaluated31;
 				k__StmtKind _eval33 = kV11_k__StmtKind_Return;
 				bool _evaluated34 = ((void)_eval32, (void)_eval33, (_eval32 == _eval33));
@@ -725160,7 +725221,7 @@ static Map_int__k__EdReturn k__ed_mark_returns(k__EdFile __kontur_v_file, k_int 
 			if (_evaluated42) {
 				k_int _evaluated43 = kc_sc_statement(((k_int)(__kontur_v_node)), ((k_int)(((k_int)34LL))));
 				i64 _evaluated44 = ((i64)_evaluated43);
-				k__ScReturnSyntax _evaluated45 = ((k__ScReturnSyntax)k_check_enum((int64_t)(_evaluated44), 4, "ScReturnSyntax", false, "kontur.c:84175:37"));
+				k__ScReturnSyntax _evaluated45 = ((k__ScReturnSyntax)k_check_enum((int64_t)(_evaluated44), 4, "ScReturnSyntax", false, "kontur.c:84184:37"));
 				k__ScReturnSyntax __kontur_v_syntax = _evaluated45;
 				k_int _evaluated46 = kc_sc_position(((k_int)(((k_int)1LL))), ((k_int)(__kontur_v_node)));
 				i64 _evaluated47 = ((i64)_evaluated46);
@@ -725239,7 +725300,7 @@ static Map_int__k__EdReturn k__ed_mark_returns(k__EdFile __kontur_v_file, k_int 
 static k_int k__ed_token_type(k__EdFile __kontur_v_file, k_int __kontur_v_index, bool __kontur_v_constructor) {
 	k_int _evaluated1 = kc_ed_token(((k_int)((__kontur_v_file).__kontur_v_node)), ((k_int)(__kontur_v_index)), ((k_int)(((k_int)0LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__LexKind _evaluated3 = ((k__LexKind)k_check_enum((int64_t)(_evaluated2), 95, "LexKind", false, "kontur.c:84191:20"));
+	k__LexKind _evaluated3 = ((k__LexKind)k_check_enum((int64_t)(_evaluated2), 95, "LexKind", false, "kontur.c:84200:20"));
 	k__LexKind __kontur_v_kind = _evaluated3;
 	bool _lazy4 = __kontur_v_constructor;
 	if (!_lazy4) {
@@ -725279,7 +725340,7 @@ static k_int k__ed_token_type(k__EdFile __kontur_v_file, k_int __kontur_v_index,
 	if (_evaluated17) {
 		k_int _evaluated18 = kc_ed_token(((k_int)((__kontur_v_file).__kontur_v_node)), ((k_int)(((k_int)((u64)(__kontur_v_index) + (u64)(((k_int)1LL)))))), ((k_int)(((k_int)0LL))));
 		i64 _evaluated19 = ((i64)_evaluated18);
-		k__LexKind _evaluated20 = ((k__LexKind)k_check_enum((int64_t)(_evaluated19), 95, "LexKind", false, "kontur.c:84205:24"));
+		k__LexKind _evaluated20 = ((k__LexKind)k_check_enum((int64_t)(_evaluated19), 95, "LexKind", false, "kontur.c:84214:24"));
 		k__LexKind __kontur_v_next = _evaluated20;
 		if ((__kontur_v_next == kV10_k__LexKind_LParen)) {
 			k_int _r21 = ((k_int)(((k_int)1LL)));
@@ -725469,7 +725530,7 @@ static void k__migration_error(k__ReturnMigration *__kontur_v_mode, k_str __kont
 static void k__migration_shadow(k_int __kontur_v_node, k_int __kontur_v_owner, k_int __kontur_v_source) {
 	k_int _evaluated1 = kc_sp_decl(((k_int)(__kontur_v_node)), ((k_int)(((k_int)0LL))));
 	i64 _evaluated2 = ((i64)_evaluated1);
-	k__DeclKind _evaluated3 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated2), 7, "DeclKind", false, "kontur.c:84293:20"));
+	k__DeclKind _evaluated3 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated2), 7, "DeclKind", false, "kontur.c:84302:20"));
 	k__DeclKind _eval4 = _evaluated3;
 	k__DeclKind _eval5 = kV11_k__DeclKind_Import;
 	bool _evaluated6 = ((void)_eval4, (void)_eval5, (_eval4 == _eval5));
@@ -725628,7 +725689,7 @@ static k_int k__migration_changes(k_int __kontur_v_output, k_int __kontur_v_node
 				k_str _eval45 = k_String_view(__kontur_v_text);
 				k_int _eval46 = __kontur_v_start;
 				k_int _eval47 = (__kontur_v_cursor).__kontur_v_offset;
-				k__cp_put(((k_int)(__kontur_v_output)), k_str_slice(_eval45, _eval46, _eval47, false, "kontur.c:84338:36"));
+				k__cp_put(((k_int)(__kontur_v_output)), k_str_slice(_eval45, _eval46, _eval47, false, "kontur.c:84347:36"));
 				(void)(((void)0));
 				k__cp_put(((k_int)(__kontur_v_output)), K_STR("return "));
 				(void)(((void)0));
@@ -725651,7 +725712,7 @@ static k_int k__migration_changes(k_int __kontur_v_output, k_int __kontur_v_node
 	if ((!__kontur_v_edits)) {
 		k_str _eval52 = k_String_view(__kontur_v_text);
 		k_int _eval53 = __kontur_v_start;
-		k__cp_put(((k_int)(__kontur_v_output)), k_str_slice(_eval52, _eval53, 0, true, "kontur.c:84348:32"));
+		k__cp_put(((k_int)(__kontur_v_output)), k_str_slice(_eval52, _eval53, 0, true, "kontur.c:84357:32"));
 		(void)(((void)0));
 	}
 	k_int _r54 = ((k_int)(__kontur_v_found));
@@ -725943,7 +726004,7 @@ static void k__migration_package(k__ReturnMigration *__kontur_v_mode, List_int _
 					i64 __kontur_v_declaration = _evaluated46;
 					k_int _evaluated47 = kc_sp_decl(((k_int)(((k_int)__kontur_v_declaration))), ((k_int)(((k_int)0LL))));
 					i64 _evaluated48 = ((i64)_evaluated47);
-					k__DeclKind _evaluated49 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated48), 7, "DeclKind", false, "kontur.c:84413:28"));
+					k__DeclKind _evaluated49 = ((k__DeclKind)k_check_enum((int64_t)(_evaluated48), 7, "DeclKind", false, "kontur.c:84422:28"));
 					k__DeclKind _eval50 = _evaluated49;
 					k__DeclKind _eval51 = kV11_k__DeclKind_Import;
 					bool _evaluated52 = ((void)_eval50, (void)_eval51, (_eval50 != _eval51));
@@ -726436,7 +726497,7 @@ static k_int k__ed_separator(k_str __kontur_v_text, u8 __kontur_v_byte) {
 	k_int _limit2 = (__kontur_v_text).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			if ((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84577:16") == __kontur_v_byte)) {
+			if ((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84586:16") == __kontur_v_byte)) {
 				k_int _r4 = ((k_int)(__kontur_v_i));
 				return _r4;
 			}
@@ -726451,7 +726512,7 @@ static k_int k__ed_coordinate(k_str __kontur_v_text) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy1) {
-			bool _evaluated2 = k__sh_space(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84586:38"));
+			bool _evaluated2 = k__sh_space(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84595:38"));
 			_lazy1 = _evaluated2;
 		}
 		bool _evaluated3 = _lazy1;
@@ -726465,14 +726526,14 @@ static k_int k__ed_coordinate(k_str __kontur_v_text) {
 	}
 	bool _lazy7 = (__kontur_v_i < (__kontur_v_text).len);
 	if (_lazy7) {
-		_lazy7 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84589:37") == ((u8)45LL));
+		_lazy7 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84598:37") == ((u8)45LL));
 	}
 	bool __kontur_v_negative = _lazy7;
 	bool _lazy8 = __kontur_v_negative;
 	if (!_lazy8) {
 		bool _lazy9 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy9) {
-			_lazy9 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84590:41") == ((u8)43LL));
+			_lazy9 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84599:41") == ((u8)43LL));
 		}
 		_lazy8 = _lazy9;
 	}
@@ -726485,14 +726546,14 @@ static k_int k__ed_coordinate(k_str __kontur_v_text) {
 	for (;;) {
 		bool _lazy12 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy12) {
-			bool _evaluated13 = k__digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84594:35"));
+			bool _evaluated13 = k__digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84603:35"));
 			_lazy12 = _evaluated13;
 		}
 		bool _evaluated14 = _lazy12;
 		bool _condition15 = _evaluated14;
 		if (!_condition15) break;
 		{
-			k_int _assigned16 = ((k_int)(((k_int)((u64)(((k_int)((u64)(((k_int)((u64)(__kontur_v_value) * (u64)(((k_int)10LL))))) + (u64)(((k_int)k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84595:38")))))) - (u64)(((k_int)48LL))))));
+			k_int _assigned16 = ((k_int)(((k_int)((u64)(((k_int)((u64)(((k_int)((u64)(__kontur_v_value) * (u64)(((k_int)10LL))))) + (u64)(((k_int)k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:84604:38")))))) - (u64)(((k_int)48LL))))));
 			__kontur_v_value = _assigned16;
 			if ((__kontur_v_value > ((k_int)2147483647LL))) {
 				k_int _r17 = ((k_int)(((k_int)0LL)));
@@ -726626,14 +726687,14 @@ static k__EdOptions k__ed_options(k_int __kontur_v_args, k_int __kontur_v_first)
 												if ((__kontur_v_split >= ((k_int)0LL))) {
 													k_str _eval41 = k_String_view(__kontur_v_pair);
 													k_int _eval42 = __kontur_v_split;
-													k_int _evaluated43 = k__tc_native_text(k_str_slice(_eval41, 0, _eval42, false, "kontur.c:84634:63"));
+													k_int _evaluated43 = k__tc_native_text(k_str_slice(_eval41, 0, _eval42, false, "kontur.c:84643:63"));
 													k_int _evaluated44 = kc_path_full(((k_int)(_evaluated43)));
 													i64 _evaluated45 = ((i64)_evaluated44);
 													k_int _evaluated46 = ((k_int)_evaluated45);
 													k_int _eval47 = ((k_int)(_evaluated46));
 													k_str _eval48 = k_String_view(__kontur_v_pair);
 													k_int _eval49 = ((k_int)((u64)(__kontur_v_split) + (u64)(((k_int)1LL))));
-													k_int _evaluated50 = k__tc_native_text(k_str_slice(_eval48, _eval49, 0, true, "kontur.c:84634:95"));
+													k_int _evaluated50 = k__tc_native_text(k_str_slice(_eval48, _eval49, 0, true, "kontur.c:84643:95"));
 													k_int _eval51 = ((k_int)(_evaluated50));
 													((void)_eval47, (void)_eval51, kc_ed_overlay(_eval47, _eval51));
 													(void)(((void)0));
@@ -726656,7 +726717,7 @@ static k__EdOptions k__ed_options(k_int __kontur_v_args, k_int __kontur_v_first)
 													_lazy54 = (((i64)__kontur_v_i) < __kontur_v_count);
 												}
 												if (_lazy54) {
-													k_int _assigned55 = ((k_int)(((k_int)k_str_at(k_String_view(__kontur_v_arg), ((k_int)2LL), "kontur.c:84637:31"))));
+													k_int _assigned55 = ((k_int)(((k_int)k_str_at(k_String_view(__kontur_v_arg), ((k_int)2LL), "kontur.c:84646:31"))));
 													(__kontur_v_opt).__kontur_v_mode = _assigned55;
 													k_int _evaluated56 = kc_native_word(((k_int)(__kontur_v_args)), ((k_int)(__kontur_v_i)));
 													i64 _evaluated57 = ((i64)_evaluated56);
@@ -726676,7 +726737,7 @@ static k__EdOptions k__ed_options(k_int __kontur_v_args, k_int __kontur_v_first)
 													} else {
 														k_str _eval65 = k_String_view(__kontur_v_position);
 														k_int _eval66 = ((k_int)((u64)(__kontur_v_split) + (u64)(((k_int)1LL))));
-														k_int _evaluated67 = k__ed_coordinate(k_str_slice(_eval65, _eval66, 0, true, "kontur.c:84642:64"));
+														k_int _evaluated67 = k__ed_coordinate(k_str_slice(_eval65, _eval66, 0, true, "kontur.c:84651:64"));
 														_choice64 = ((k_int)(_evaluated67));
 													}
 													k_int _evaluated68 = _choice64;
@@ -726893,7 +726954,7 @@ static void k__ed_diagnostics(k__EdSnapshot *__kontur_v_snapshot, k_int __kontur
 			}
 			bool _assigned48 = false;
 			__kontur_v_first = _assigned48;
-			k_String _evaluated49 = k__jv_quote(k_String_view((*List_String_at(&((*__kontur_v_snapshot)).__kontur_v_paths, __kontur_v_file, "kontur.c:84701:40"))), false);
+			k_String _evaluated49 = k__jv_quote(k_String_view((*List_String_at(&((*__kontur_v_snapshot)).__kontur_v_paths, __kontur_v_file, "kontur.c:84710:40"))), false);
 			k_String __kontur_v_path = _evaluated49;
 			k_int _eval50 = ((k_int)(__kontur_v_output));
 			k_Text _tx51 = (k_Text){.temporary = true};
@@ -727192,7 +727253,7 @@ static k_int k__ed_copy_file(k_int __kontur_v_output, k_int __kontur_v_file, k_i
 			for (;;) {
 				bool _lazy15 = (__kontur_v_end < (__kontur_v_text).len);
 				if (_lazy15) {
-					_lazy15 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_end, "kontur.c:84802:35") != ((u8)10LL));
+					_lazy15 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_end, "kontur.c:84811:35") != ((u8)10LL));
 				}
 				bool _condition16 = _lazy15;
 				if (!_condition16) break;
@@ -727219,14 +727280,14 @@ static k_int k__ed_copy_file(k_int __kontur_v_output, k_int __kontur_v_file, k_i
 				k_str _eval26 = k_String_view(__kontur_v_text);
 				k_int _eval27 = __kontur_v_start;
 				k_int _eval28 = __kontur_v_end;
-				k_String _evaluated29 = k__sh_trim(k_str_slice(_eval26, _eval27, _eval28, false, "kontur.c:84807:35"));
+				k_String _evaluated29 = k__sh_trim(k_str_slice(_eval26, _eval27, _eval28, false, "kontur.c:84816:35"));
 				k_String __kontur_v_source = _evaluated29;
 				for (;;) {
 					bool _condition30 = (__kontur_v_slot >= ((k_int)0LL));
 					if (!_condition30) break;
 					k_TempMark _tm31 = k_temp_mark();
 					{
-						k__EdCopyLink __kontur_v_link = (*List_k__EdCopyLink_at(&((*__kontur_v_rows)).__kontur_v_links, __kontur_v_slot, "kontur.c:84809:35"));
+						k__EdCopyLink __kontur_v_link = (*List_k__EdCopyLink_at(&((*__kontur_v_rows)).__kontur_v_links, __kontur_v_slot, "kontur.c:84818:35"));
 						k_String _evaluated32 = k__ed_message(((k_int)(__kontur_v_log)), ((k_int)((__kontur_v_link).__kontur_v_index)));
 						k_String __kontur_v_message = _evaluated32;
 						k_int _eval33 = ((k_int)(__kontur_v_output));
@@ -727458,7 +727519,7 @@ static void k__ed_hints(k__EdSnapshot *__kontur_v_snapshot, k__EdHintOutput *__k
 			}
 			bool _lazy12 = _lazy11;
 			if (!_lazy12) {
-				_lazy12 = (!k_str_eq(k_String_view((*List_String_at(&((*__kontur_v_snapshot)).__kontur_v_paths, __kontur_v_file, "kontur.c:84873:68"))), __kontur_v_path));
+				_lazy12 = (!k_str_eq(k_String_view((*List_String_at(&((*__kontur_v_snapshot)).__kontur_v_paths, __kontur_v_file, "kontur.c:84882:68"))), __kontur_v_path));
 			}
 			if (_lazy12) {
 				k_temp_back(_tm7);
@@ -727554,7 +727615,7 @@ static void k__ed_hints(k__EdSnapshot *__kontur_v_snapshot, k__EdHintOutput *__k
 					_choice38 = ((k_int)(__kontur_v_tab));
 				}
 				k_int _eval39 = _choice38;
-				k_String _evaluated40 = k__jv_quote(k_str_slice(_eval37, 0, _eval39, false, "kontur.c:84901:38"), false);
+				k_String _evaluated40 = k__jv_quote(k_str_slice(_eval37, 0, _eval39, false, "kontur.c:84910:38"), false);
 				k_String __kontur_v_label = _evaluated40;
 				k_int _eval41 = ((k_int)(__kontur_v_output));
 				k_Text _tx42 = (k_Text){.temporary = true};
@@ -727608,7 +727669,7 @@ static void k__ed_hints(k__EdSnapshot *__kontur_v_snapshot, k__EdHintOutput *__k
 			k_int _eval54 = ((k_int)(__kontur_v_output));
 			k_str _eval55 = k_String_view(__kontur_v_message);
 			k_int _eval56 = __kontur_v_start;
-			k_String _evaluated57 = (k_String_drop(&_t1), _t1 = k__jv_quote(k_str_slice(_eval55, _eval56, 0, true, "kontur.c:84912:40"), false), _t1);
+			k_String _evaluated57 = (k_String_drop(&_t1), _t1 = k__jv_quote(k_str_slice(_eval55, _eval56, 0, true, "kontur.c:84921:40"), false), _t1);
 			k_str _eval58 = k_String_view(_evaluated57);
 			((void)_eval54, (void)_eval58, k__cp_put(_eval54, _eval58));
 			(void)(((void)0));
@@ -727846,7 +727907,7 @@ static k__EdOptions k__ed_request(k_int __kontur_v_command, k_int __kontur_v_fil
 		_lazy13 = k_str_eq(k_String_view(__kontur_v_mode), k_String_view((k_String_drop(&_t5), _t5 = k_String_lit(K_STR("semantic")), _t5)));
 	}
 	if (_lazy13) {
-		k_int _assigned14 = ((k_int)(((k_int)k_str_at(k_String_view(__kontur_v_mode), ((k_int)0LL), "kontur.c:84995:28"))));
+		k_int _assigned14 = ((k_int)(((k_int)k_str_at(k_String_view(__kontur_v_mode), ((k_int)0LL), "kontur.c:85004:28"))));
 		(__kontur_v_opt).__kontur_v_mode = _assigned14;
 	}
 	k_String_drop(&_t5);
@@ -728115,11 +728176,11 @@ static k__LsText k__ls_index(k_String __kontur_v_text) {
 	k_int _limit2 = (__kontur_v_text).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			if ((k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:85105:16") == ((u8)10LL))) {
+			if ((k_str_at(k_String_view(__kontur_v_text), __kontur_v_i, "kontur.c:85114:16") == ((u8)10LL))) {
 				k_int _old4 = __kontur_v_row;
 				k_int _rhs5 = ((k_int)(((k_int)1LL)));
 				__kontur_v_row = ((k_int)((u64)(_old4) + (u64)(_rhs5)));
-				if ((((k_int)k_smod((i64)(__kontur_v_row), (i64)(((k_int)16LL)), "kontur.c:85107:20")) == ((k_int)0LL))) {
+				if ((((k_int)k_smod((i64)(__kontur_v_row), (i64)(((k_int)16LL)), "kontur.c:85116:20")) == ((k_int)0LL))) {
 					List_int_push(&__kontur_v_blocks, ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))))));
 					(void)(((void)0));
 				}
@@ -728140,21 +728201,21 @@ static k__LsText k__ls_index(k_String __kontur_v_text) {
 static k_int k__ls_start(k__LsText *__kontur_v_source, k_int __kontur_v_row) {
 	bool _lazy1 = (__kontur_v_row < ((k_int)0LL));
 	if (!_lazy1) {
-		_lazy1 = (((k_int)k_sdiv((i64)(__kontur_v_row), (i64)(((k_int)16LL)), "kontur.c:85116:23")) >= (((*__kontur_v_source)).__kontur_v_blocks).len);
+		_lazy1 = (((k_int)k_sdiv((i64)(__kontur_v_row), (i64)(((k_int)16LL)), "kontur.c:85125:23")) >= (((*__kontur_v_source)).__kontur_v_blocks).len);
 	}
 	if (_lazy1) {
 		k_int _r2 = ((k_int)(((k_int)-1LL)));
 		return _r2;
 	}
-	k_int __kontur_v_at = ((k_int)((*List_int_at(&((*__kontur_v_source)).__kontur_v_blocks, ((k_int)k_sdiv((i64)(__kontur_v_row), (i64)(((k_int)16LL)), "kontur.c:85119:29")), "kontur.c:85119:24"))));
+	k_int __kontur_v_at = ((k_int)((*List_int_at(&((*__kontur_v_source)).__kontur_v_blocks, ((k_int)k_sdiv((i64)(__kontur_v_row), (i64)(((k_int)16LL)), "kontur.c:85128:29")), "kontur.c:85128:24"))));
 	k_int _start3 = ((k_int)0LL);
-	k_int _limit4 = ((k_int)k_smod((i64)(__kontur_v_row), (i64)(((k_int)16LL)), "kontur.c:85120:22"));
+	k_int _limit4 = ((k_int)k_smod((i64)(__kontur_v_row), (i64)(((k_int)16LL)), "kontur.c:85129:22"));
 	for (k_int _i6 = _start3, _end5 = _limit4; _i6 < _end5; _i6++) {
 		{
 			for (;;) {
 				bool _lazy7 = (__kontur_v_at < (((*__kontur_v_source)).__kontur_v_text).len);
 				if (_lazy7) {
-					_lazy7 = (k_str_at(k_String_view(((*__kontur_v_source)).__kontur_v_text), __kontur_v_at, "kontur.c:85121:48") != ((u8)10LL));
+					_lazy7 = (k_str_at(k_String_view(((*__kontur_v_source)).__kontur_v_text), __kontur_v_at, "kontur.c:85130:48") != ((u8)10LL));
 				}
 				bool _condition8 = _lazy7;
 				if (!_condition8) break;
@@ -728178,7 +728239,7 @@ static k_int k__ls_start(k__LsText *__kontur_v_source, k_int __kontur_v_row) {
 }
 
 static void k__ls_next(k__LsPoint *__kontur_v_point, k_str __kontur_v_text) {
-	u8 __kontur_v_byte = k_str_at(__kontur_v_text, ((*__kontur_v_point)).__kontur_v_offset, "kontur.c:85139:21");
+	u8 __kontur_v_byte = k_str_at(__kontur_v_text, ((*__kontur_v_point)).__kontur_v_offset, "kontur.c:85148:21");
 	if ((__kontur_v_byte == ((u8)10LL))) {
 		k_int _old1 = ((*__kontur_v_point)).__kontur_v_offset;
 		k_int _rhs2 = ((k_int)(((k_int)1LL)));
@@ -728231,8 +728292,8 @@ static k__LsPoint k__ls_at(k__LsText *__kontur_v_source, k_int __kontur_v_offset
 		bool _condition1 = (((k_int)((u64)(__kontur_v_left) + (u64)(((k_int)1LL)))) < __kontur_v_right);
 		if (!_condition1) break;
 		{
-			k_int __kontur_v_mid = ((k_int)(((k_int)k_sdiv((i64)(((k_int)((u64)(__kontur_v_left) + (u64)(__kontur_v_right)))), (i64)(((k_int)2LL)), "kontur.c:85156:35"))));
-			if (((*List_int_at(&((*__kontur_v_source)).__kontur_v_blocks, __kontur_v_mid, "kontur.c:85157:29")) <= __kontur_v_offset)) {
+			k_int __kontur_v_mid = ((k_int)(((k_int)k_sdiv((i64)(((k_int)((u64)(__kontur_v_left) + (u64)(__kontur_v_right)))), (i64)(((k_int)2LL)), "kontur.c:85165:35"))));
+			if (((*List_int_at(&((*__kontur_v_source)).__kontur_v_blocks, __kontur_v_mid, "kontur.c:85166:29")) <= __kontur_v_offset)) {
 				k_int _assigned2 = ((k_int)(__kontur_v_mid));
 				__kontur_v_left = _assigned2;
 			} else {
@@ -728241,7 +728302,7 @@ static k__LsPoint k__ls_at(k__LsText *__kontur_v_source, k_int __kontur_v_offset
 			}
 		}
 	}
-	k__LsPoint __kontur_v_point = ((k__LsPoint){.__kontur_v_row = ((k_int)(((k_int)((u64)(__kontur_v_left) * (u64)(((k_int)16LL)))))), .__kontur_v_column = ((k_int)(((k_int)1LL))), .__kontur_v_offset = ((k_int)((*List_int_at(&((*__kontur_v_source)).__kontur_v_blocks, __kontur_v_left, "kontur.c:85163:74"))))});
+	k__LsPoint __kontur_v_point = ((k__LsPoint){.__kontur_v_row = ((k_int)(((k_int)((u64)(__kontur_v_left) * (u64)(((k_int)16LL)))))), .__kontur_v_column = ((k_int)(((k_int)1LL))), .__kontur_v_offset = ((k_int)((*List_int_at(&((*__kontur_v_source)).__kontur_v_blocks, __kontur_v_left, "kontur.c:85172:74"))))});
 	for (;;) {
 		bool _lazy4 = ((__kontur_v_point).__kontur_v_offset < __kontur_v_offset);
 		if (_lazy4) {
@@ -728283,7 +728344,7 @@ static k__LsPoint k__ls_position(k__LsText *__kontur_v_source, k_int __kontur_v_
 		bool _condition9 = _lazy7;
 		if (!_condition9) break;
 		{
-			u8 __kontur_v_byte = k_str_at(k_String_view(((*__kontur_v_source)).__kontur_v_text), (__kontur_v_point).__kontur_v_offset, "kontur.c:85176:32");
+			u8 __kontur_v_byte = k_str_at(k_String_view(((*__kontur_v_source)).__kontur_v_text), (__kontur_v_point).__kontur_v_offset, "kontur.c:85185:32");
 			bool _lazy10 = (__kontur_v_byte == ((u8)10LL));
 			if (!_lazy10) {
 				bool _lazy11 = (__kontur_v_byte == ((u8)13LL));
@@ -728292,7 +728353,7 @@ static k__LsPoint k__ls_position(k__LsText *__kontur_v_source, k_int __kontur_v_
 				}
 				bool _lazy12 = _lazy11;
 				if (_lazy12) {
-					_lazy12 = (k_str_at(k_String_view(((*__kontur_v_source)).__kontur_v_text), ((k_int)((u64)((__kontur_v_point).__kontur_v_offset) + (u64)(((k_int)1LL)))), "kontur.c:85177:98") == ((u8)10LL));
+					_lazy12 = (k_str_at(k_String_view(((*__kontur_v_source)).__kontur_v_text), ((k_int)((u64)((__kontur_v_point).__kontur_v_offset) + (u64)(((k_int)1LL)))), "kontur.c:85186:98") == ((u8)10LL));
 				}
 				_lazy10 = _lazy12;
 			}
@@ -728417,13 +728478,13 @@ static Opt_k__LsText k__ls_edit(k__LsText *__kontur_v_source, k_int __kontur_v_c
 	(void)(((void)0));
 	k_str _eval28 = k_String_view(((*__kontur_v_source)).__kontur_v_text);
 	k_int _eval29 = __kontur_v_first;
-	k_String_push(&__kontur_v_updated, k_str_slice(_eval28, 0, _eval29, false, "kontur.c:85220:33"));
+	k_String_push(&__kontur_v_updated, k_str_slice(_eval28, 0, _eval29, false, "kontur.c:85229:33"));
 	(void)(((void)0));
 	k_String_push(&__kontur_v_updated, k_String_view(__kontur_v_text));
 	(void)(((void)0));
 	k_str _eval30 = k_String_view(((*__kontur_v_source)).__kontur_v_text);
 	k_int _eval31 = __kontur_v_last;
-	k_String_push(&__kontur_v_updated, k_str_slice(_eval30, _eval31, 0, true, "kontur.c:85222:33"));
+	k_String_push(&__kontur_v_updated, k_str_slice(_eval30, _eval31, 0, true, "kontur.c:85231:33"));
 	(void)(((void)0));
 	k_String _evaluated32 = k_String_take(&__kontur_v_updated);
 	k__LsText _evaluated33 = k__ls_index(_evaluated32);
@@ -728507,11 +728568,11 @@ static bool k__ls_split_crlf(k_str __kontur_v_text, k_int __kontur_v_at) {
 	}
 	bool _lazy2 = _lazy1;
 	if (_lazy2) {
-		_lazy2 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_at) - (u64)(((k_int)1LL)))), "kontur.c:85245:47") == ((u8)13LL));
+		_lazy2 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_at) - (u64)(((k_int)1LL)))), "kontur.c:85254:47") == ((u8)13LL));
 	}
 	bool _lazy3 = _lazy2;
 	if (_lazy3) {
-		_lazy3 = (k_str_at(__kontur_v_text, __kontur_v_at, "kontur.c:85245:71") == ((u8)10LL));
+		_lazy3 = (k_str_at(__kontur_v_text, __kontur_v_at, "kontur.c:85254:71") == ((u8)10LL));
 	}
 	bool _r4 = _lazy3;
 	return _r4;
@@ -728520,7 +728581,7 @@ static bool k__ls_split_crlf(k_str __kontur_v_text, k_int __kontur_v_at) {
 static bool k__ls_continuation(k_str __kontur_v_text, k_int __kontur_v_at) {
 	bool _lazy1 = (__kontur_v_at < (__kontur_v_text).len);
 	if (_lazy1) {
-		_lazy1 = ((k_str_at(__kontur_v_text, __kontur_v_at, "kontur.c:85249:38") & ((u8)192LL)) == ((u8)128LL));
+		_lazy1 = ((k_str_at(__kontur_v_text, __kontur_v_at, "kontur.c:85258:38") & ((u8)192LL)) == ((u8)128LL));
 	}
 	bool _r2 = _lazy1;
 	return _r2;
@@ -728551,7 +728612,7 @@ static k_String k__ls_format(k__LsText *__kontur_v_source) {
 		}
 		bool _lazy8 = _lazy7;
 		if (_lazy8) {
-			_lazy8 = (k_str_at(__kontur_v_old, __kontur_v_first, "kontur.c:85259:60") == k_str_at(k_String_view(__kontur_v_formatted), __kontur_v_first, "kontur.c:85259:80"));
+			_lazy8 = (k_str_at(__kontur_v_old, __kontur_v_first, "kontur.c:85268:60") == k_str_at(k_String_view(__kontur_v_formatted), __kontur_v_first, "kontur.c:85268:80"));
 		}
 		bool _condition9 = _lazy8;
 		if (!_condition9) break;
@@ -728601,7 +728662,7 @@ static k_String k__ls_format(k__LsText *__kontur_v_source) {
 		}
 		bool _lazy28 = _lazy27;
 		if (_lazy28) {
-			_lazy28 = (k_str_at(__kontur_v_old, ((k_int)((u64)(((k_int)((u64)((__kontur_v_old).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_tail))), "kontur.c:85268:74") == k_str_at(k_String_view(__kontur_v_formatted), ((k_int)((u64)(((k_int)((u64)((__kontur_v_formatted).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_tail))), "kontur.c:85268:107"));
+			_lazy28 = (k_str_at(__kontur_v_old, ((k_int)((u64)(((k_int)((u64)((__kontur_v_old).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_tail))), "kontur.c:85277:74") == k_str_at(k_String_view(__kontur_v_formatted), ((k_int)((u64)(((k_int)((u64)((__kontur_v_formatted).len) - (u64)(((k_int)1LL))))) - (u64)(__kontur_v_tail))), "kontur.c:85277:107"));
 		}
 		bool _condition29 = _lazy28;
 		if (!_condition29) break;
@@ -728653,7 +728714,7 @@ static k_String k__ls_format(k__LsText *__kontur_v_source) {
 	k_str _eval52 = k_String_view(__kontur_v_formatted);
 	k_int _eval53 = __kontur_v_first;
 	k_int _eval54 = ((k_int)((u64)((__kontur_v_formatted).len) - (u64)(__kontur_v_tail)));
-	k_String _evaluated55 = k__jv_quote(k_str_slice(_eval52, _eval53, _eval54, false, "kontur.c:85278:35"), false);
+	k_String _evaluated55 = k__jv_quote(k_str_slice(_eval52, _eval53, _eval54, false, "kontur.c:85287:35"), false);
 	k_String __kontur_v_text = _evaluated55;
 	k_Text _tx56 = (k_Text){0};
 	k_text_str(&_tx56, K_STR("[{\"range\":"));
@@ -728688,7 +728749,7 @@ static Opt_String k__ls_decode_uri(k_str __kontur_v_uri, bool __kontur_v_windows
 	if (_lazy5) {
 		k_str _eval6 = __kontur_v_uri;
 		k_int _eval7 = __kontur_v_i;
-		bool _evaluated8 = k__tc_instance_starts(k_str_slice(_eval6, _eval7, 0, true, "kontur.c:85286:43"), K_STR("localhost/"));
+		bool _evaluated8 = k__tc_instance_starts(k_str_slice(_eval6, _eval7, 0, true, "kontur.c:85295:43"), K_STR("localhost/"));
 		_lazy5 = _evaluated8;
 	}
 	bool _evaluated9 = _lazy5;
@@ -728707,7 +728768,7 @@ static Opt_String k__ls_decode_uri(k_str __kontur_v_uri, bool __kontur_v_windows
 		}
 		bool _lazy14 = _lazy13;
 		if (_lazy14) {
-			_lazy14 = (k_str_at(__kontur_v_uri, __kontur_v_i, "kontur.c:85288:57") != ((u8)47LL));
+			_lazy14 = (k_str_at(__kontur_v_uri, __kontur_v_i, "kontur.c:85297:57") != ((u8)47LL));
 		}
 		if (_lazy14) {
 			k_String_push(&__kontur_v_path, K_STR("\\\\"));
@@ -728718,7 +728779,7 @@ static Opt_String k__ls_decode_uri(k_str __kontur_v_uri, bool __kontur_v_windows
 		bool _condition15 = (__kontur_v_i < (__kontur_v_uri).len);
 		if (!_condition15) break;
 		{
-			u8 __kontur_v_byte = k_str_at(__kontur_v_uri, __kontur_v_i, "kontur.c:85292:24");
+			u8 __kontur_v_byte = k_str_at(__kontur_v_uri, __kontur_v_i, "kontur.c:85301:24");
 			k_int _old16 = __kontur_v_i;
 			k_int _rhs17 = ((k_int)(((k_int)1LL)));
 			__kontur_v_i = ((k_int)((u64)(_old16) + (u64)(_rhs17)));
@@ -728727,9 +728788,9 @@ static Opt_String k__ls_decode_uri(k_str __kontur_v_uri, bool __kontur_v_windows
 				_lazy18 = (((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))) < (__kontur_v_uri).len);
 			}
 			if (_lazy18) {
-				k_int _evaluated19 = k__hex_digit(k_str_at(__kontur_v_uri, __kontur_v_i, "kontur.c:85295:43"));
+				k_int _evaluated19 = k__hex_digit(k_str_at(__kontur_v_uri, __kontur_v_i, "kontur.c:85304:43"));
 				k_int __kontur_v_high = ((k_int)(_evaluated19));
-				k_int _evaluated20 = k__hex_digit(k_str_at(__kontur_v_uri, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:85295:62"));
+				k_int _evaluated20 = k__hex_digit(k_str_at(__kontur_v_uri, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:85304:62"));
 				k_int __kontur_v_low = ((k_int)(_evaluated20));
 				bool _lazy21 = (__kontur_v_high >= ((k_int)0LL));
 				if (_lazy21) {
@@ -728774,10 +728835,10 @@ static Opt_String k__ls_decode_uri(k_str __kontur_v_uri, bool __kontur_v_windows
 		if (!_condition30) break;
 		{
 			k_int _choice31 = {0};
-			if ((k_str_at(k_String_view(__kontur_v_path), __kontur_v_i, "kontur.c:85311:26") < ((u8)128LL))) {
+			if ((k_str_at(k_String_view(__kontur_v_path), __kontur_v_i, "kontur.c:85320:26") < ((u8)128LL))) {
 				_choice31 = ((k_int)(((k_int)1LL)));
 			} else {
-				k_int _evaluated32 = k__cp_utf8_width(k_String_view(__kontur_v_path), ((k_int)(__kontur_v_i)), ((k_int)(((k_int)k_str_at(k_String_view(__kontur_v_path), __kontur_v_i, "kontur.c:85311:74")))));
+				k_int _evaluated32 = k__cp_utf8_width(k_String_view(__kontur_v_path), ((k_int)(__kontur_v_i)), ((k_int)(((k_int)k_str_at(k_String_view(__kontur_v_path), __kontur_v_i, "kontur.c:85320:74")))));
 				_choice31 = ((k_int)(_evaluated32));
 			}
 			k_int _evaluated33 = _choice31;
@@ -728798,16 +728859,16 @@ static Opt_String k__ls_decode_uri(k_str __kontur_v_uri, bool __kontur_v_windows
 	}
 	bool _lazy38 = _lazy37;
 	if (_lazy38) {
-		_lazy38 = (k_str_at(k_String_view(__kontur_v_path), ((k_int)0LL), "kontur.c:85317:44") == ((u8)92LL));
+		_lazy38 = (k_str_at(k_String_view(__kontur_v_path), ((k_int)0LL), "kontur.c:85326:44") == ((u8)92LL));
 	}
 	bool _lazy39 = _lazy38;
 	if (_lazy39) {
-		_lazy39 = (k_str_at(k_String_view(__kontur_v_path), ((k_int)2LL), "kontur.c:85317:63") == ((u8)58LL));
+		_lazy39 = (k_str_at(k_String_view(__kontur_v_path), ((k_int)2LL), "kontur.c:85326:63") == ((u8)58LL));
 	}
 	if (_lazy39) {
 		k_str _eval40 = k_String_view(__kontur_v_path);
 		k_int _eval41 = ((k_int)1LL);
-		k_String _evaluated42 = k_String_from(k_str_slice(_eval40, _eval41, 0, true, "kontur.c:85318:24"));
+		k_String _evaluated42 = k_String_from(k_str_slice(_eval40, _eval41, 0, true, "kontur.c:85327:24"));
 		Opt_String _r43 = ((Opt_String){.value = _evaluated42, .ok = true});
 		k_String_drop(&__kontur_v_path);
 		return _r43;
@@ -728842,7 +728903,7 @@ static k_String k__ls_encode_uri(k_str __kontur_v_path, bool __kontur_v_windows)
 	k_int _limit7 = (__kontur_v_path).len;
 	for (k_int __kontur_v_i = _start6, _end8 = _limit7; __kontur_v_i < _end8; __kontur_v_i++) {
 		{
-			u8 __kontur_v_byte = k_str_at(__kontur_v_path, __kontur_v_i, "kontur.c:85335:25");
+			u8 __kontur_v_byte = k_str_at(__kontur_v_path, __kontur_v_i, "kontur.c:85344:25");
 			bool _lazy9 = __kontur_v_windows;
 			if (_lazy9) {
 				_lazy9 = (__kontur_v_byte == ((u8)92LL));
@@ -728902,9 +728963,9 @@ static k_String k__ls_encode_uri(k_str __kontur_v_path, bool __kontur_v_windows)
 				} else {
 					k_String_push_byte(&__kontur_v_uri, ((u8)37LL));
 					(void)(((void)0));
-					k_String_push_byte(&__kontur_v_uri, k_str_at(__kontur_v_hex, ((k_int)((((k_int)__kontur_v_byte)) >> ((((k_int)4LL)) & 63))), "kontur.c:85342:29"));
+					k_String_push_byte(&__kontur_v_uri, k_str_at(__kontur_v_hex, ((k_int)((((k_int)__kontur_v_byte)) >> ((((k_int)4LL)) & 63))), "kontur.c:85351:29"));
 					(void)(((void)0));
-					k_String_push_byte(&__kontur_v_uri, k_str_at(__kontur_v_hex, (((k_int)__kontur_v_byte) & ((k_int)15LL)), "kontur.c:85343:29"));
+					k_String_push_byte(&__kontur_v_uri, k_str_at(__kontur_v_hex, (((k_int)__kontur_v_byte) & ((k_int)15LL)), "kontur.c:85352:29"));
 					(void)(((void)0));
 				}
 			}
@@ -728931,10 +728992,10 @@ static Opt_k__LsMember k__ls_member(k__LsText *__kontur_v_source, k__LsPoint __k
 	for (;;) {
 		bool _lazy1 = (__kontur_v_start > ((k_int)0LL));
 		if (_lazy1) {
-			bool _evaluated2 = k__letter(k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) - (u64)(((k_int)1LL)))), "kontur.c:85361:38"));
+			bool _evaluated2 = k__letter(k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) - (u64)(((k_int)1LL)))), "kontur.c:85370:38"));
 			bool _lazy3 = _evaluated2;
 			if (!_lazy3) {
-				bool _evaluated4 = k__digit(k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) - (u64)(((k_int)1LL)))), "kontur.c:85361:64"));
+				bool _evaluated4 = k__digit(k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) - (u64)(((k_int)1LL)))), "kontur.c:85370:64"));
 				_lazy3 = _evaluated4;
 			}
 			bool _evaluated5 = _lazy3;
@@ -728951,7 +729012,7 @@ static Opt_k__LsMember k__ls_member(k__LsText *__kontur_v_source, k__LsPoint __k
 	}
 	bool _lazy10 = (__kontur_v_start <= ((k_int)0LL));
 	if (!_lazy10) {
-		_lazy10 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) - (u64)(((k_int)1LL)))), "kontur.c:85364:30") != ((u8)46LL));
+		_lazy10 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_start) - (u64)(((k_int)1LL)))), "kontur.c:85373:30") != ((u8)46LL));
 	}
 	if (_lazy10) {
 		Opt_k__LsMember _r11 = ((Opt_k__LsMember){0});
@@ -728962,9 +729023,9 @@ static Opt_k__LsMember k__ls_member(k__LsText *__kontur_v_source, k__LsPoint __k
 	for (;;) {
 		bool _lazy12 = (__kontur_v_receiver > ((k_int)0LL));
 		if (_lazy12) {
-			bool _lazy13 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_receiver) - (u64)(((k_int)1LL)))), "kontur.c:85369:34") == ((u8)32LL));
+			bool _lazy13 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_receiver) - (u64)(((k_int)1LL)))), "kontur.c:85378:34") == ((u8)32LL));
 			if (!_lazy13) {
-				_lazy13 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_receiver) - (u64)(((k_int)1LL)))), "kontur.c:85369:63") == ((u8)9LL));
+				_lazy13 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_receiver) - (u64)(((k_int)1LL)))), "kontur.c:85378:63") == ((u8)9LL));
 			}
 			_lazy12 = _lazy13;
 		}
@@ -729002,10 +729063,10 @@ static Opt_k__LsMember k__ls_member(k__LsText *__kontur_v_source, k__LsPoint __k
 	for (;;) {
 		bool _lazy26 = (__kontur_v_end < (__kontur_v_text).len);
 		if (_lazy26) {
-			bool _evaluated27 = k__letter(k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:85380:43"));
+			bool _evaluated27 = k__letter(k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:85389:43"));
 			bool _lazy28 = _evaluated27;
 			if (!_lazy28) {
-				bool _evaluated29 = k__digit(k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:85380:63"));
+				bool _evaluated29 = k__digit(k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:85389:63"));
 				_lazy28 = _evaluated29;
 			}
 			bool _evaluated30 = _lazy28;
@@ -729036,7 +729097,7 @@ static k_String k__ls_overlay(k_str __kontur_v_text, k__LsMember __kontur_v_memb
 	(void)(((void)0));
 	k_str _eval2 = __kontur_v_text;
 	k_int _eval3 = (__kontur_v_member).__kontur_v_dot;
-	k_String_push(&__kontur_v_result, k_str_slice(_eval2, 0, _eval3, false, "kontur.c:85389:25"));
+	k_String_push(&__kontur_v_result, k_str_slice(_eval2, 0, _eval3, false, "kontur.c:85398:25"));
 	(void)(((void)0));
 	k_int _start4 = (__kontur_v_member).__kontur_v_dot;
 	k_int _limit5 = (__kontur_v_member).__kontur_v_end;
@@ -729048,7 +729109,7 @@ static k_String k__ls_overlay(k_str __kontur_v_text, k__LsMember __kontur_v_memb
 	}
 	k_str _eval8 = __kontur_v_text;
 	k_int _eval9 = (__kontur_v_member).__kontur_v_end;
-	k_String_push(&__kontur_v_result, k_str_slice(_eval8, _eval9, 0, true, "kontur.c:85393:25"));
+	k_String_push(&__kontur_v_result, k_str_slice(_eval8, _eval9, 0, true, "kontur.c:85402:25"));
 	(void)(((void)0));
 	k_String _evaluated10 = k_String_take(&__kontur_v_result);
 	k_String _r11 = _evaluated10;
@@ -729057,18 +729118,18 @@ static k_String k__ls_overlay(k_str __kontur_v_text, k__LsMember __kontur_v_memb
 }
 
 static void k__verify_toolchain(void) {
-	((true) ? (void)0 : k_panic("kontur.c:85398:15", "assert не выполнился"));
+	((true) ? (void)0 : k_panic("kontur.c:85407:15", "assert не выполнился"));
 	(void)(((void)0));
 	bool _evaluated1 = (!false);
-	((_evaluated1) ? (void)0 : k_panic("kontur.c:85399:15", "assert не выполнился"));
+	((_evaluated1) ? (void)0 : k_panic("kontur.c:85408:15", "assert не выполнился"));
 	(void)(((void)0));
-	((true) ? (void)0 : k_panic("kontur.c:85400:15", "assert не выполнился"));
+	((true) ? (void)0 : k_panic("kontur.c:85409:15", "assert не выполнился"));
 	(void)(((void)0));
 	bool _evaluated2 = (!false);
-	((_evaluated2) ? (void)0 : k_panic("kontur.c:85401:15", "assert не выполнился"));
+	((_evaluated2) ? (void)0 : k_panic("kontur.c:85410:15", "assert не выполнился"));
 	(void)(((void)0));
 	bool _evaluated3 = (!false);
-	((_evaluated3) ? (void)0 : k_panic("kontur.c:85402:15", "assert не выполнился"));
+	((_evaluated3) ? (void)0 : k_panic("kontur.c:85411:15", "assert не выполнился"));
 	(void)(((void)0));
 	List_String _t1 = {0};
 	List_String *_l4 = (List_String_drop(&_t1), _t1 = List_String_of((k_String[4]){k_String_lit(K_STR("/SDK for tests/clang")), k_String_lit(K_STR("C:\\Android SDK\\bin\\clang.exe")), k_String_lit(K_STR("my 'SDK'/clang")), k_String_lit(K_STR("a\"b"))}, 4), &_t1);
@@ -729103,7 +729164,7 @@ static void k__verify_toolchain(void) {
 				_lazy17 = _evaluated23;
 			}
 			bool _evaluated24 = _lazy17;
-			((_evaluated24) ? (void)0 : k_panic("kontur.c:85407:19", "assert не выполнился"));
+			((_evaluated24) ? (void)0 : k_panic("kontur.c:85416:19", "assert не выполнился"));
 			(void)(((void)0));
 			k_String_drop(&_t3);
 			kc_cli_release(((k_int)(((k_int)__kontur_v_cmd))));
@@ -729121,7 +729182,7 @@ static void k__kc_verify_lsp_text(void) {
 	k_String _eval3 = _evaluated2;
 	k_String _eval4 = k_String_lit(K_STR("/tmp/я.h"));
 	bool _evaluated5 = ((void)_eval3, (void)_eval4, k_str_eq(k_String_view(_eval3), k_String_view(_eval4)));
-	((_evaluated5) ? (void)0 : k_panic("kontur.c:85412:15", "assert не выполнился"));
+	((_evaluated5) ? (void)0 : k_panic("kontur.c:85421:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_t2);
 	k__PpMarker_drop(&_t1);
@@ -729132,7 +729193,7 @@ static void k__kc_verify_lsp_text(void) {
 	k_String _eval8 = _evaluated7;
 	k_String _eval9 = k_String_lit(K_STR("shaders/light.k"));
 	bool _evaluated10 = ((void)_eval8, (void)_eval9, k_str_eq(k_String_view(_eval8), k_String_view(_eval9)));
-	((_evaluated10) ? (void)0 : k_panic("kontur.c:85413:15", "assert не выполнился"));
+	((_evaluated10) ? (void)0 : k_panic("kontur.c:85422:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_t4);
 	k__PpMarker_drop(&_t3);
@@ -729143,7 +729204,7 @@ static void k__kc_verify_lsp_text(void) {
 	k_String _eval13 = _evaluated12;
 	k_String _eval14 = k_String_lit(K_STR(""));
 	bool _evaluated15 = ((void)_eval13, (void)_eval14, k_str_eq(k_String_view(_eval13), k_String_view(_eval14)));
-	((_evaluated15) ? (void)0 : k_panic("kontur.c:85414:15", "assert не выполнился"));
+	((_evaluated15) ? (void)0 : k_panic("kontur.c:85423:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_t6);
 	k__PpMarker_drop(&_t5);
@@ -729153,7 +729214,7 @@ static void k__kc_verify_lsp_text(void) {
 	k_int _eval18 = ((k_int)(_evaluated17));
 	k_int _eval19 = ((k_int)(((k_int)0LL)));
 	bool _evaluated20 = ((void)_eval18, (void)_eval19, (_eval18 == _eval19));
-	((_evaluated20) ? (void)0 : k_panic("kontur.c:85415:15", "assert не выполнился"));
+	((_evaluated20) ? (void)0 : k_panic("kontur.c:85424:15", "assert не выполнился"));
 	(void)(((void)0));
 	k__PpMarker_drop(&_t7);
 	List_String _t8 = {0};
@@ -729178,7 +729239,7 @@ static void k__kc_verify_lsp_text(void) {
 			k_String _eval30 = _evaluated29;
 			k_String _eval31 = __kontur_v_path;
 			bool _evaluated32 = ((void)_eval30, (void)_eval31, k_str_eq(k_String_view(_eval30), k_String_view(_eval31)));
-			((_evaluated32) ? (void)0 : k_panic("kontur.c:85417:19", "assert не выполнился"));
+			((_evaluated32) ? (void)0 : k_panic("kontur.c:85426:19", "assert не выполнился"));
 			(void)(((void)0));
 			k_String_drop(&_v28);
 			k_String_drop(&_t10);
@@ -729208,7 +729269,7 @@ static void k__kc_verify_lsp_text(void) {
 			k_String _eval42 = _evaluated41;
 			k_String _eval43 = __kontur_v_path;
 			bool _evaluated44 = ((void)_eval42, (void)_eval43, k_str_eq(k_String_view(_eval42), k_String_view(_eval43)));
-			((_evaluated44) ? (void)0 : k_panic("kontur.c:85420:19", "assert не выполнился"));
+			((_evaluated44) ? (void)0 : k_panic("kontur.c:85429:19", "assert не выполнился"));
 			(void)(((void)0));
 			k_String_drop(&_v40);
 			k_String_drop(&_t13);
@@ -729230,7 +729291,7 @@ static void k__kc_verify_lsp_text(void) {
 	k_String _eval49 = _evaluated48;
 	k_String _eval50 = k_String_lit(K_STR(""));
 	bool _evaluated51 = ((void)_eval49, (void)_eval50, k_str_eq(k_String_view(_eval49), k_String_view(_eval50)));
-	((_evaluated51) ? (void)0 : k_panic("kontur.c:85422:15", "assert не выполнился"));
+	((_evaluated51) ? (void)0 : k_panic("kontur.c:85431:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_v47);
 	k_String_drop(&_t15);
@@ -729249,7 +729310,7 @@ static void k__kc_verify_lsp_text(void) {
 	k_String _eval56 = _evaluated55;
 	k_String _eval57 = k_String_lit(K_STR(""));
 	bool _evaluated58 = ((void)_eval56, (void)_eval57, k_str_eq(k_String_view(_eval56), k_String_view(_eval57)));
-	((_evaluated58) ? (void)0 : k_panic("kontur.c:85423:15", "assert не выполнился"));
+	((_evaluated58) ? (void)0 : k_panic("kontur.c:85432:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_v54);
 	k_String_drop(&_t17);
@@ -729268,7 +729329,7 @@ static void k__kc_verify_lsp_text(void) {
 	k_String _eval63 = _evaluated62;
 	k_String _eval64 = k_String_lit(K_STR("/a"));
 	bool _evaluated65 = ((void)_eval63, (void)_eval64, k_str_eq(k_String_view(_eval63), k_String_view(_eval64)));
-	((_evaluated65) ? (void)0 : k_panic("kontur.c:85424:15", "assert не выполнился"));
+	((_evaluated65) ? (void)0 : k_panic("kontur.c:85433:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_String_drop(&_v61);
 	k_String_drop(&_t19);
@@ -729280,7 +729341,7 @@ static void k__kc_verify_lsp_text(void) {
 		_lazy67 = ((__kontur_v_header).__kontur_v_offset == ((k_int)0LL));
 	}
 	bool _evaluated68 = _lazy67;
-	((_evaluated68) ? (void)0 : k_panic("kontur.c:85426:15", "assert не выполнился"));
+	((_evaluated68) ? (void)0 : k_panic("kontur.c:85435:15", "assert не выполнился"));
 	(void)(((void)0));
 	List_String _t20 = {0};
 	List_String *_l69 = (List_String_drop(&_t20), _t20 = List_String_of((k_String[2]){k_String_lit(K_STR("Content-Length: 5\015\n\015\nhello")), k_String_lit(K_STR("cOnTeNt-LeNgTh: 5\n\nhello"))}, 2), &_t20);
@@ -729295,22 +729356,22 @@ static void k__kc_verify_lsp_text(void) {
 					__kontur_v_header = _assigned74;
 					k_str _eval75 = k_String_view(__kontur_v_packet);
 					k_int _eval76 = __kontur_v_cut;
-					bool _evaluated77 = k__ls_header(&__kontur_v_header, k_str_slice(_eval75, 0, _eval76, false, "kontur.c:85430:49"));
+					bool _evaluated77 = k__ls_header(&__kontur_v_header, k_str_slice(_eval75, 0, _eval76, false, "kontur.c:85439:49"));
 					bool _lazy78 = _evaluated77;
 					if (_lazy78) {
 						_lazy78 = ((__kontur_v_header).__kontur_v_offset == ((k_int)0LL));
 					}
 					bool _evaluated79 = _lazy78;
-					((_evaluated79) ? (void)0 : k_panic("kontur.c:85430:23", "assert не выполнился"));
+					((_evaluated79) ? (void)0 : k_panic("kontur.c:85439:23", "assert не выполнился"));
 					(void)(((void)0));
 					bool _evaluated80 = k__ls_header(&__kontur_v_header, k_String_view(__kontur_v_packet));
-					((_evaluated80) ? (void)0 : k_panic("kontur.c:85431:23", "assert не выполнился"));
+					((_evaluated80) ? (void)0 : k_panic("kontur.c:85440:23", "assert не выполнился"));
 					(void)(((void)0));
 					bool _lazy81 = ((__kontur_v_header).__kontur_v_offset == ((k_int)((u64)((__kontur_v_packet).len) - (u64)(((k_int)5LL)))));
 					if (_lazy81) {
 						_lazy81 = ((__kontur_v_header).__kontur_v_length == ((k_int)5LL));
 					}
-					((_lazy81) ? (void)0 : k_panic("kontur.c:85432:23", "assert не выполнился"));
+					((_lazy81) ? (void)0 : k_panic("kontur.c:85441:23", "assert не выполнился"));
 					(void)(((void)0));
 				}
 			}
@@ -729326,7 +729387,7 @@ static void k__kc_verify_lsp_text(void) {
 			__kontur_v_header = _assigned84;
 			bool _evaluated85 = k__ls_header(&__kontur_v_header, k_String_view(__kontur_v_bad));
 			bool _evaluated86 = (!_evaluated85);
-			((_evaluated86) ? (void)0 : k_panic("kontur.c:85438:19", "assert не выполнился"));
+			((_evaluated86) ? (void)0 : k_panic("kontur.c:85447:19", "assert не выполнился"));
 			(void)(((void)0));
 		}
 	}
@@ -729350,7 +729411,7 @@ static void k__kc_verify_lsp_text(void) {
 			k_text_str(&_tx93, k_String_view(__kontur_v_framed));
 			k_str _eval94 = k_String_view(__kontur_v_framed);
 			k_int _eval95 = __kontur_v_cut;
-			k_text_str(&_tx93, k_str_slice(_eval94, 0, _eval95, false, "kontur.c:85443:54"));
+			k_text_str(&_tx93, k_str_slice(_eval94, 0, _eval95, false, "kontur.c:85452:54"));
 			k_String _formatted96 = (k_text_owned(&_tx93));
 			k_String _eval97 = k_String_take(&_formatted96);
 			k__LsInput _evaluated98 = ((void)_eval97, ((k__LsInput){.__kontur_v_bytes = _eval97}));
@@ -729361,23 +729422,23 @@ static void k__kc_verify_lsp_text(void) {
 			k__LsFlow _eval100 = _evaluated99;
 			k__LsFlow _eval101 = kV9_k__LsFlow_Open;
 			bool _evaluated102 = ((void)_eval100, (void)_eval101, (_eval100 == _eval101));
-			((_evaluated102) ? (void)0 : k_panic("kontur.c:85444:19", "assert не выполнился"));
+			((_evaluated102) ? (void)0 : k_panic("kontur.c:85453:19", "assert не выполнился"));
 			(void)(((void)0));
 			k_str _eval103 = k_String_view(__kontur_v_framed);
 			k_int _eval104 = __kontur_v_cut;
-			k_String_push(&(__kontur_v_stream).__kontur_v_bytes, k_str_slice(_eval103, _eval104, 0, true, "kontur.c:85445:37"));
+			k_String_push(&(__kontur_v_stream).__kontur_v_bytes, k_str_slice(_eval103, _eval104, 0, true, "kontur.c:85454:37"));
 			(void)(((void)0));
 			k__LsFlow _evaluated105 = k__ls_packets(&__kontur_v_stream, false);
 			k__LsFlow _eval106 = _evaluated105;
 			k__LsFlow _eval107 = kV9_k__LsFlow_Open;
 			bool _evaluated108 = ((void)_eval106, (void)_eval107, (_eval106 == _eval107));
-			((_evaluated108) ? (void)0 : k_panic("kontur.c:85446:19", "assert не выполнился"));
+			((_evaluated108) ? (void)0 : k_panic("kontur.c:85455:19", "assert не выполнился"));
 			(void)(((void)0));
 			bool _lazy109 = (((__kontur_v_stream).__kontur_v_bytes).len == ((k_int)0LL));
 			if (_lazy109) {
 				_lazy109 = (((__kontur_v_stream).__kontur_v_header).__kontur_v_offset == ((k_int)0LL));
 			}
-			((_lazy109) ? (void)0 : k_panic("kontur.c:85447:19", "assert не выполнился"));
+			((_lazy109) ? (void)0 : k_panic("kontur.c:85456:19", "assert не выполнился"));
 			(void)(((void)0));
 			k__LsInput_drop(&__kontur_v_stream);
 		}
@@ -729411,14 +729472,14 @@ static void k__kc_verify_lsp_text(void) {
 	if (_lazy120) {
 		_lazy120 = ((__kontur_v_point).__kontur_v_column == ((k_int)4LL));
 	}
-	((_lazy120) ? (void)0 : k_panic("kontur.c:85456:15", "assert не выполнился"));
+	((_lazy120) ? (void)0 : k_panic("kontur.c:85465:15", "assert не выполнился"));
 	(void)(((void)0));
 	k__LsPoint _evaluated121 = k__ls_at(&__kontur_v_source, ((k_int)((__kontur_v_point).__kontur_v_offset)));
 	k_int _evaluated122 = (_evaluated121).__kontur_v_units;
 	k_int _eval123 = ((k_int)(_evaluated122));
 	k_int _eval124 = ((k_int)(((k_int)4LL)));
 	bool _evaluated125 = ((void)_eval123, (void)_eval124, (_eval123 == _eval124));
-	((_evaluated125) ? (void)0 : k_panic("kontur.c:85457:15", "assert не выполнился"));
+	((_evaluated125) ? (void)0 : k_panic("kontur.c:85466:15", "assert не выполнился"));
 	(void)(((void)0));
 	k_int _evaluated126 = k__ls_start(&__kontur_v_source, ((k_int)(((k_int)66LL))));
 	k_int _eval127 = ((k_int)(_evaluated126));
@@ -729433,7 +729494,7 @@ static void k__kc_verify_lsp_text(void) {
 		_lazy130 = _evaluated134;
 	}
 	bool _evaluated135 = _lazy130;
-	((_evaluated135) ? (void)0 : k_panic("kontur.c:85458:15", "assert не выполнился"));
+	((_evaluated135) ? (void)0 : k_panic("kontur.c:85467:15", "assert не выполнился"));
 	(void)(((void)0));
 	Opt_k__LsMember _evaluated136 = k__ls_member(&__kontur_v_source, __kontur_v_point);
 	Opt_k__LsMember _b137 = _evaluated136;
@@ -729447,7 +729508,7 @@ static void k__kc_verify_lsp_text(void) {
 		if (_lazy139) {
 			_lazy139 = (((__kontur_v_member).__kontur_v_point).__kontur_v_units == ((k_int)1LL));
 		}
-		((_lazy139) ? (void)0 : k_panic("kontur.c:85460:19", "assert не выполнился"));
+		((_lazy139) ? (void)0 : k_panic("kontur.c:85469:19", "assert не выполнился"));
 		(void)(((void)0));
 		k_String _t22 = {0};
 		k_String _evaluated140 = (k_String_drop(&_t22), _t22 = k__ls_overlay(k_String_view((__kontur_v_source).__kontur_v_text), __kontur_v_member), _t22);
@@ -729455,11 +729516,11 @@ static void k__kc_verify_lsp_text(void) {
 		k_int _eval142 = ((k_int)(_evaluated141));
 		k_int _eval143 = ((k_int)(((__kontur_v_source).__kontur_v_text).len));
 		bool _evaluated144 = ((void)_eval142, (void)_eval143, (_eval142 == _eval143));
-		((_evaluated144) ? (void)0 : k_panic("kontur.c:85461:19", "assert не выполнился"));
+		((_evaluated144) ? (void)0 : k_panic("kontur.c:85470:19", "assert не выполнился"));
 		(void)(((void)0));
 		k_String_drop(&_t22);
 	} else {
-		((false) ? (void)0 : k_panic("kontur.c:85463:19", "assert не выполнился"));
+		((false) ? (void)0 : k_panic("kontur.c:85472:19", "assert не выполнился"));
 		(void)(((void)0));
 	}
 	k_int _evaluated145 = k__tc_native_text(K_STR("{\"changes\":[{\"text\":\"😀\\r\\nβ\"},{\"range\":{\"start\":{\"line\":0,\"character\":2},\"end\":{\"line\":1,\"character\":0}},\"text\":\"=\"}]}"));
@@ -729473,12 +729534,12 @@ static void k__kc_verify_lsp_text(void) {
 	if (_b151.ok) {
 		k__LsText __kontur_v_result = _b151.value;
 		k_String _t23 = {0};
-		((k_str_eq(k_String_view((__kontur_v_result).__kontur_v_text), k_String_view((k_String_drop(&_t23), _t23 = k_String_lit(K_STR("😀=β")), _t23)))) ? (void)0 : k_panic("kontur.c:85467:19", "assert не выполнился"));
+		((k_str_eq(k_String_view((__kontur_v_result).__kontur_v_text), k_String_view((k_String_drop(&_t23), _t23 = k_String_lit(K_STR("😀=β")), _t23)))) ? (void)0 : k_panic("kontur.c:85476:19", "assert не выполнился"));
 		(void)(((void)0));
 		k_String_drop(&_t23);
 		k__LsText_drop(&__kontur_v_result);
 	} else {
-		((false) ? (void)0 : k_panic("kontur.c:85469:19", "assert не выполнился"));
+		((false) ? (void)0 : k_panic("kontur.c:85478:19", "assert не выполнился"));
 		(void)(((void)0));
 	}
 	k_int _evaluated152 = k__tc_native_text(K_STR("{\"changes\":[{\"text\":\"😀\"},{\"range\":{\"start\":{\"line\":0,\"character\":1},\"end\":{\"line\":0,\"character\":2}},\"text\":\"x\"}]}"));
@@ -729492,7 +729553,7 @@ static void k__kc_verify_lsp_text(void) {
 	if (_b158.ok) {
 		k__LsText __kontur_v_changed = _b158.value;
 		(void)(__kontur_v_changed);
-		((false) ? (void)0 : k_panic("kontur.c:85474:19", "assert не выполнился"));
+		((false) ? (void)0 : k_panic("kontur.c:85483:19", "assert не выполнился"));
 		(void)(((void)0));
 		k__LsText_drop(&__kontur_v_changed);
 	} else {
@@ -729501,7 +729562,7 @@ static void k__kc_verify_lsp_text(void) {
 	k_int _eval160 = ((k_int)(_evaluated159));
 	k_int _eval161 = ((k_int)(((__kontur_v_source).__kontur_v_text).len));
 	bool _evaluated162 = ((void)_eval160, (void)_eval161, (_eval160 == _eval161));
-	((_evaluated162) ? (void)0 : k_panic("kontur.c:85476:15", "assert не выполнился"));
+	((_evaluated162) ? (void)0 : k_panic("kontur.c:85485:15", "assert не выполнился"));
 	(void)(((void)0));
 	k__LsText_drop(&__kontur_v_source);
 	k_String_drop(&__kontur_v_text);
@@ -729613,9 +729674,9 @@ static k_int k__ls_length(k_str __kontur_v_line, k_int __kontur_v_previous) {
 	k_int _limit3 = (__kontur_v_prefix).len;
 	for (k_int __kontur_v_i = _start2, _end4 = _limit3; __kontur_v_i < _end4; __kontur_v_i++) {
 		{
-			u8 _evaluated5 = k__cb_lower(k_str_at(__kontur_v_line, __kontur_v_i, "kontur.c:85522:29"));
+			u8 _evaluated5 = k__cb_lower(k_str_at(__kontur_v_line, __kontur_v_i, "kontur.c:85531:29"));
 			u8 _eval6 = _evaluated5;
-			u8 _eval7 = k_str_at(__kontur_v_prefix, __kontur_v_i, "kontur.c:85522:43");
+			u8 _eval7 = k_str_at(__kontur_v_prefix, __kontur_v_i, "kontur.c:85531:43");
 			bool _evaluated8 = ((void)_eval6, (void)_eval7, (_eval6 != _eval7));
 			if (_evaluated8) {
 				k_int _r9 = ((k_int)(__kontur_v_previous));
@@ -729629,7 +729690,7 @@ static k_int k__ls_length(k_str __kontur_v_line, k_int __kontur_v_previous) {
 	}
 	k_str _eval11 = __kontur_v_line;
 	k_int _eval12 = (__kontur_v_prefix).len;
-	k_String _evaluated13 = k__sh_trim(k_str_slice(_eval11, _eval12, 0, true, "kontur.c:85529:28"));
+	k_String _evaluated13 = k__sh_trim(k_str_slice(_eval11, _eval12, 0, true, "kontur.c:85538:28"));
 	k_String __kontur_v_raw = _evaluated13;
 	if (((__kontur_v_raw).len == ((k_int)0LL))) {
 		k_int _r14 = ((k_int)(((k_int)-2LL)));
@@ -729641,14 +729702,14 @@ static k_int k__ls_length(k_str __kontur_v_line, k_int __kontur_v_previous) {
 	k_int _limit16 = (__kontur_v_raw).len;
 	for (k_int __kontur_v_i = _start15, _end17 = _limit16; __kontur_v_i < _end17; __kontur_v_i++) {
 		{
-			bool _evaluated18 = k__digit(k_str_at(k_String_view(__kontur_v_raw), __kontur_v_i, "kontur.c:85535:26"));
+			bool _evaluated18 = k__digit(k_str_at(k_String_view(__kontur_v_raw), __kontur_v_i, "kontur.c:85544:26"));
 			bool _evaluated19 = (!_evaluated18);
 			if (_evaluated19) {
 				k_int _r20 = ((k_int)(((k_int)-2LL)));
 				k_String_drop(&__kontur_v_raw);
 				return _r20;
 			}
-			k_int _assigned21 = ((k_int)(((k_int)((u64)(((k_int)((u64)(((k_int)((u64)(__kontur_v_size) * (u64)(((k_int)10LL))))) + (u64)(((k_int)k_str_at(k_String_view(__kontur_v_raw), __kontur_v_i, "kontur.c:85538:39")))))) - (u64)(((k_int)48LL))))));
+			k_int _assigned21 = ((k_int)(((k_int)((u64)(((k_int)((u64)(((k_int)((u64)(__kontur_v_size) * (u64)(((k_int)10LL))))) + (u64)(((k_int)k_str_at(k_String_view(__kontur_v_raw), __kontur_v_i, "kontur.c:85547:39")))))) - (u64)(((k_int)48LL))))));
 			__kontur_v_size = _assigned21;
 			if ((__kontur_v_size > ((k_int)67108864LL))) {
 				k_int _r22 = ((k_int)(((k_int)-2LL)));
@@ -729673,19 +729734,19 @@ static bool k__ls_header(k__LsHeader *__kontur_v_header, k_str __kontur_v_bytes)
 		{
 			bool _lazy5 = (__kontur_v_i >= ((k_int)8192LL));
 			if (!_lazy5) {
-				_lazy5 = (k_str_at(__kontur_v_bytes, __kontur_v_i, "kontur.c:85557:34") == ((u8)0LL));
+				_lazy5 = (k_str_at(__kontur_v_bytes, __kontur_v_i, "kontur.c:85566:34") == ((u8)0LL));
 			}
 			if (_lazy5) {
 				bool _r6 = false;
 				return _r6;
 			}
-			if ((k_str_at(__kontur_v_bytes, __kontur_v_i, "kontur.c:85560:21") != ((u8)10LL))) {
+			if ((k_str_at(__kontur_v_bytes, __kontur_v_i, "kontur.c:85569:21") != ((u8)10LL))) {
 				continue;
 			}
 			k_str _eval7 = __kontur_v_bytes;
 			k_int _eval8 = ((*__kontur_v_header)).__kontur_v_first;
 			k_int _eval9 = __kontur_v_i;
-			k_str __kontur_v_line = k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:85563:27");
+			k_str __kontur_v_line = k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:85572:27");
 			bool _lazy10 = ((__kontur_v_line).len == ((k_int)0LL));
 			if (!_lazy10) {
 				_lazy10 = k_str_eq(__kontur_v_line, K_STR("\015"));
@@ -729775,10 +729836,10 @@ static k__LsText k__ls_load(k_str __kontur_v_path) {
 
 static void k__ls_remove(k_int __kontur_v_index) {
 	k_int _old1 = k__ls_pending_bytes;
-	k_int _rhs2 = ((k_int)(((*List_k__LsRequest_at(&k__ls_requests, __kontur_v_index, "kontur.c:85652:40"))).__kontur_v_bytes));
+	k_int _rhs2 = ((k_int)(((*List_k__LsRequest_at(&k__ls_requests, __kontur_v_index, "kontur.c:85661:40"))).__kontur_v_bytes));
 	k__ls_pending_bytes = ((k_int)((u64)(_old1) - (u64)(_rhs2)));
 	k__LsRequest _t1 = {0};
-	k__LsRequest _evaluated3 = (k__LsRequest_drop(&_t1), _t1 = List_k__LsRequest_remove(&k__ls_requests, (k_int)(__kontur_v_index), "kontur.c:85653:27"), _t1);
+	k__LsRequest _evaluated3 = (k__LsRequest_drop(&_t1), _t1 = List_k__LsRequest_remove(&k__ls_requests, (k_int)(__kontur_v_index), "kontur.c:85662:27"), _t1);
 	(void)(_evaluated3);
 	k__LsRequest_drop(&_t1);
 }
@@ -729883,13 +729944,13 @@ static void k__ls_open(k_str __kontur_v_uri, k_int __kontur_v_td) {
 		k__LsText _assigned41 = _evaluated40;
 		{
 			k__LsText _n42 = _assigned41;
-			k__LsText *_p43 = &((*List_k__LsDocument_at(&k__ls_documents, _index38, "kontur.c:85690:25"))).__kontur_v_source;
+			k__LsText *_p43 = &((*List_k__LsDocument_at(&k__ls_documents, _index38, "kontur.c:85699:25"))).__kontur_v_source;
 			k__LsText_drop(_p43);
 			*_p43 = _n42;
 		}
 		k_int _index44 = __kontur_v_index;
 		k_int _assigned45 = ((k_int)(__kontur_v_version));
-		((*List_k__LsDocument_at(&k__ls_documents, _index44, "kontur.c:85691:25"))).__kontur_v_version = _assigned45;
+		((*List_k__LsDocument_at(&k__ls_documents, _index44, "kontur.c:85700:25"))).__kontur_v_version = _assigned45;
 	}
 	k_String _evaluated46 = k_String_from(__kontur_v_uri);
 	k_String _assigned47 = _evaluated46;
@@ -729912,7 +729973,7 @@ static void k__ls_change(k_str __kontur_v_uri, k_int __kontur_v_td, k_int __kont
 	}
 	k_int _evaluated2 = k__jv_get(((k_int)(__kontur_v_td)), K_STR("version"));
 	k_int __kontur_v_field = ((k_int)(_evaluated2));
-	k_int __kontur_v_current = ((k_int)(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85703:32"))).__kontur_v_version));
+	k_int __kontur_v_current = ((k_int)(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85712:32"))).__kontur_v_version));
 	i64 _choice3 = {0};
 	if ((__kontur_v_field == ((k_int)0LL))) {
 		_choice3 = ((i64)((k_int)((u64)(__kontur_v_current) + (u64)(((k_int)1LL)))));
@@ -729926,7 +729987,7 @@ static void k__ls_change(k_str __kontur_v_uri, k_int __kontur_v_td, k_int __kont
 	if ((((k_int)__kontur_v_version) <= __kontur_v_current)) {
 		return;
 	}
-	k__LsText _eval7 = ((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85708:45"))).__kontur_v_source;
+	k__LsText _eval7 = ((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85717:45"))).__kontur_v_source;
 	Opt_k__LsText _evaluated8 = ((void)_eval7, k__ls_changed(&_eval7, ((k_int)(__kontur_v_changes))));
 	Opt_k__LsText _b9 = _evaluated8;
 	if (_b9.ok) {
@@ -729936,13 +729997,13 @@ static void k__ls_change(k_str __kontur_v_uri, k_int __kontur_v_td, k_int __kont
 		k__LsText _assigned12 = _evaluated11;
 		{
 			k__LsText _n13 = _assigned12;
-			k__LsText *_p14 = &((*List_k__LsDocument_at(&k__ls_documents, _index10, "kontur.c:85709:25"))).__kontur_v_source;
+			k__LsText *_p14 = &((*List_k__LsDocument_at(&k__ls_documents, _index10, "kontur.c:85718:25"))).__kontur_v_source;
 			k__LsText_drop(_p14);
 			*_p14 = _n13;
 		}
 		k_int _index15 = __kontur_v_index;
 		k_int _assigned16 = ((k_int)(__kontur_v_version));
-		((*List_k__LsDocument_at(&k__ls_documents, _index15, "kontur.c:85710:25"))).__kontur_v_version = _assigned16;
+		((*List_k__LsDocument_at(&k__ls_documents, _index15, "kontur.c:85719:25"))).__kontur_v_version = _assigned16;
 		k_String _evaluated17 = k_String_from(__kontur_v_uri);
 		k_String _assigned18 = _evaluated17;
 		{
@@ -729967,7 +730028,7 @@ static void k__ls_close(k_str __kontur_v_uri) {
 	k__ls_publish_one(__kontur_v_uri, K_STR(""), ((k_int)(__kontur_v_index)));
 	(void)(((void)0));
 	if ((__kontur_v_index >= ((k_int)0LL))) {
-		k_String _evaluated2 = k_String_take(&((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85723:35"))).__kontur_v_project);
+		k_String _evaluated2 = k_String_take(&((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85732:35"))).__kontur_v_project);
 		k_String _assigned3 = _evaluated2;
 		{
 			k_String _n4 = _assigned3;
@@ -729976,7 +730037,7 @@ static void k__ls_close(k_str __kontur_v_uri) {
 			*_p5 = _n4;
 		}
 		k__LsDocument _t1 = {0};
-		k__LsDocument _evaluated6 = (k__LsDocument_drop(&_t1), _t1 = List_k__LsDocument_remove(&k__ls_documents, (k_int)(__kontur_v_index), "kontur.c:85724:32"), _t1);
+		k__LsDocument _evaluated6 = (k__LsDocument_drop(&_t1), _t1 = List_k__LsDocument_remove(&k__ls_documents, (k_int)(__kontur_v_index), "kontur.c:85733:32"), _t1);
 		(void)(_evaluated6);
 		k__LsDocument_drop(&_t1);
 	}
@@ -730000,25 +730061,25 @@ static void k__ls_close(k_str __kontur_v_uri) {
 			k_int _old11 = __kontur_v_i;
 			k_int _rhs12 = ((k_int)(((k_int)1LL)));
 			__kontur_v_i = ((k_int)((u64)(_old11) - (u64)(_rhs12)));
-			bool _lazy13 = k_str_eq(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85736:28"))).__kontur_v_uri), __kontur_v_uri);
+			bool _lazy13 = k_str_eq(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85745:28"))).__kontur_v_uri), __kontur_v_uri);
 			if (!_lazy13) {
 				bool _lazy14 = (!__kontur_v_open);
 				if (_lazy14) {
-					_lazy14 = k_str_eq(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85736:68"))).__kontur_v_project), k_String_view(__kontur_v_project));
+					_lazy14 = k_str_eq(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85745:68"))).__kontur_v_project), k_String_view(__kontur_v_project));
 				}
 				_lazy13 = _lazy14;
 			}
 			if (_lazy13) {
-				if ((!k_str_eq(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85737:32"))).__kontur_v_uri), __kontur_v_uri))) {
-					k_str _eval15 = k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85738:48"))).__kontur_v_uri);
+				if ((!k_str_eq(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85746:32"))).__kontur_v_uri), __kontur_v_uri))) {
+					k_str _eval15 = k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85747:48"))).__kontur_v_uri);
 					k_str _eval16 = K_STR("");
-					k_int _evaluated17 = k__ls_doc(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85738:80"))).__kontur_v_uri));
+					k_int _evaluated17 = k__ls_doc(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85747:80"))).__kontur_v_uri));
 					k_int _eval18 = ((k_int)(_evaluated17));
 					((void)_eval15, (void)_eval16, (void)_eval18, k__ls_publish_one(_eval15, _eval16, _eval18));
 					(void)(((void)0));
 				}
 				k__LsPublished _t2 = {0};
-				k__LsPublished _evaluated19 = (k__LsPublished_drop(&_t2), _t2 = List_k__LsPublished_remove(&k__ls_published, (k_int)(__kontur_v_i), "kontur.c:85740:36"), _t2);
+				k__LsPublished _evaluated19 = (k__LsPublished_drop(&_t2), _t2 = List_k__LsPublished_remove(&k__ls_published, (k_int)(__kontur_v_i), "kontur.c:85749:36"), _t2);
 				(void)(_evaluated19);
 				k__LsPublished_drop(&_t2);
 			}
@@ -730029,7 +730090,7 @@ static void k__ls_close(k_str __kontur_v_uri) {
 		if (((k__ls_documents).len == ((k_int)0LL))) {
 			_choice20 = k_String_lit(K_STR(""));
 		} else {
-			k_String _evaluated21 = k_String_clone(((*List_k__LsDocument_at(&k__ls_documents, ((k_int)((u64)((k__ls_documents).len) - (u64)(((k_int)1LL)))), "kontur.c:85744:66"))).__kontur_v_uri);
+			k_String _evaluated21 = k_String_clone(((*List_k__LsDocument_at(&k__ls_documents, ((k_int)((u64)((k__ls_documents).len) - (u64)(((k_int)1LL)))), "kontur.c:85753:66"))).__kontur_v_uri);
 			_choice20 = _evaluated21;
 		}
 		k_String _evaluated22 = k_String_take(&_choice20);
@@ -730052,7 +730113,7 @@ static void k__ls_publish_one(k_str __kontur_v_uri, k_str __kontur_v_body, k_int
 	if ((__kontur_v_document >= ((k_int)0LL))) {
 		k_Text _tx1 = (k_Text){0};
 		k_text_str(&_tx1, K_STR(",\"version\":"));
-		k_text_int(&_tx1, (i64)((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_document, "kontur.c:85762:48"))).__kontur_v_version);
+		k_text_int(&_tx1, (i64)((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_document, "kontur.c:85771:48"))).__kontur_v_version);
 		k_String _formatted2 = (k_text_owned(&_tx1));
 		k_String _assigned3 = k_String_take(&_formatted2);
 		{
@@ -730105,7 +730166,7 @@ static k_String k__ls_diagnostic(k__LsText *__kontur_v_text, k_int __kontur_v_it
 		bool _condition10 = _lazy9;
 		if (!_condition10) break;
 		{
-			u8 __kontur_v_byte = k_str_at(k_String_view(((*__kontur_v_text)).__kontur_v_text), (__kontur_v_end).__kontur_v_offset, "kontur.c:85773:30");
+			u8 __kontur_v_byte = k_str_at(k_String_view(((*__kontur_v_text)).__kontur_v_text), (__kontur_v_end).__kontur_v_offset, "kontur.c:85782:30");
 			bool _evaluated11 = k__letter(__kontur_v_byte);
 			bool _evaluated12 = (!_evaluated11);
 			bool _lazy13 = _evaluated12;
@@ -730268,7 +730329,7 @@ static void k__ls_publish(k_int __kontur_v_result) {
 						*_p53 = _n52;
 					}
 				} else {
-					k_String _evaluated54 = k_String_clone(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85815:46"))).__kontur_v_uri);
+					k_String _evaluated54 = k_String_clone(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85824:46"))).__kontur_v_uri);
 					k_String _assigned55 = _evaluated54;
 					{
 						k_String _n56 = _assigned55;
@@ -730284,24 +730345,24 @@ static void k__ls_publish(k_int __kontur_v_result) {
 				(void)(((void)0));
 				k__LsReport_drop(&__kontur_v_report);
 			}
-			k_int __kontur_v_doc = ((k_int)(((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85819:27"))).__kontur_v_document));
+			k_int __kontur_v_doc = ((k_int)(((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85828:27"))).__kontur_v_document));
 			k_String _choice61 = {0};
 			if ((__kontur_v_doc >= ((k_int)0LL))) {
-				k__LsText _eval62 = ((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85820:59"))).__kontur_v_source;
+				k__LsText _eval62 = ((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85829:59"))).__kontur_v_source;
 				k_String _evaluated63 = ((void)_eval62, k__ls_diagnostic(&_eval62, ((k_int)(__kontur_v_item))));
 				_choice61 = _evaluated63;
 			} else {
-				k_String _evaluated64 = k__ls_diagnostic(&((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85820:102"))).__kontur_v_disk, ((k_int)(__kontur_v_item)));
+				k_String _evaluated64 = k__ls_diagnostic(&((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85829:102"))).__kontur_v_disk, ((k_int)(__kontur_v_item)));
 				_choice61 = _evaluated64;
 			}
 			k_String _evaluated65 = k_String_take(&_choice61);
 			k_String __kontur_v_value = _evaluated65;
 			k_String_drop(&_choice61);
-			if (((((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85821:23"))).__kontur_v_body).len != ((k_int)0LL))) {
-				k_String_push_byte(&((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85822:24"))).__kontur_v_body, ((u8)44LL));
+			if (((((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85830:23"))).__kontur_v_body).len != ((k_int)0LL))) {
+				k_String_push_byte(&((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85831:24"))).__kontur_v_body, ((u8)44LL));
 				(void)(((void)0));
 			}
-			k_String_push(&((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85824:20"))).__kontur_v_body, k_String_view(__kontur_v_value));
+			k_String_push(&((*List_k__LsReport_at(&__kontur_v_reports, __kontur_v_index, "kontur.c:85833:20"))).__kontur_v_body, k_String_view(__kontur_v_value));
 			(void)(((void)0));
 			k_String_drop(&__kontur_v_value);
 			k_String_drop(&__kontur_v_path);
@@ -730330,19 +730391,19 @@ static void k__ls_publish(k_int __kontur_v_result) {
 			k_int _old73 = __kontur_v_i;
 			k_int _rhs74 = ((k_int)(((k_int)1LL)));
 			__kontur_v_i = ((k_int)((u64)(_old73) - (u64)(_rhs74)));
-			if (k_str_eq(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85833:28"))).__kontur_v_project), k_String_view((k__ls_worker).__kontur_v_project))) {
-				bool _evaluated75 = (Map_String__bool_ref(&__kontur_v_active, k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85834:44"))).__kontur_v_uri)) != NULL);
+			if (k_str_eq(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85842:28"))).__kontur_v_project), k_String_view((k__ls_worker).__kontur_v_project))) {
+				bool _evaluated75 = (Map_String__bool_ref(&__kontur_v_active, k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85843:44"))).__kontur_v_uri)) != NULL);
 				bool _evaluated76 = (!_evaluated75);
 				if (_evaluated76) {
-					k_str _eval77 = k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85835:48"))).__kontur_v_uri);
+					k_str _eval77 = k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85844:48"))).__kontur_v_uri);
 					k_str _eval78 = K_STR("");
-					k_int _evaluated79 = k__ls_doc(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85835:80"))).__kontur_v_uri));
+					k_int _evaluated79 = k__ls_doc(k_String_view(((*List_k__LsPublished_at(&k__ls_published, __kontur_v_i, "kontur.c:85844:80"))).__kontur_v_uri));
 					k_int _eval80 = ((k_int)(_evaluated79));
 					((void)_eval77, (void)_eval78, (void)_eval80, k__ls_publish_one(_eval77, _eval78, _eval80));
 					(void)(((void)0));
 				}
 				k__LsPublished _t1 = {0};
-				k__LsPublished _evaluated81 = (k__LsPublished_drop(&_t1), _t1 = List_k__LsPublished_remove(&k__ls_published, (k_int)(__kontur_v_i), "kontur.c:85837:36"), _t1);
+				k__LsPublished _evaluated81 = (k__LsPublished_drop(&_t1), _t1 = List_k__LsPublished_remove(&k__ls_published, (k_int)(__kontur_v_i), "kontur.c:85846:36"), _t1);
 				(void)(_evaluated81);
 				k__LsPublished_drop(&_t1);
 			}
@@ -730397,7 +730458,7 @@ static k_String k__ls_location(k_int __kontur_v_definition) {
 	k__LsText _t1 = {0};
 	k__LsPoint _choice9 = {0};
 	if ((__kontur_v_doc >= ((k_int)0LL))) {
-		k__LsText _eval10 = ((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85857:53"))).__kontur_v_source;
+		k__LsText _eval10 = ((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85866:53"))).__kontur_v_source;
 		k__LsPoint _evaluated11 = ((void)_eval10, k__ls_position(&_eval10, ((k_int)(__kontur_v_row)), ((k_int)(__kontur_v_col)), false));
 		_choice9 = _evaluated11;
 	} else {
@@ -730413,7 +730474,7 @@ static k_String k__ls_location(k_int __kontur_v_definition) {
 	k__LsText_drop(&_t1);
 	k_String _choice18 = {0};
 	if ((__kontur_v_doc >= ((k_int)0LL))) {
-		k_String _evaluated19 = k_String_clone(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85858:39"))).__kontur_v_uri);
+		k_String _evaluated19 = k_String_clone(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85867:39"))).__kontur_v_uri);
 		_choice18 = _evaluated19;
 	} else {
 		k_String _evaluated20 = k__ls_uri(k_String_view(__kontur_v_file));
@@ -730515,7 +730576,7 @@ static void k__ls_answer(k__LsRequest *__kontur_v_request, k_int __kontur_v_resu
 	k_int __kontur_v_doc = ((k_int)(_evaluated1));
 	bool _lazy2 = (__kontur_v_doc < ((k_int)0LL));
 	if (!_lazy2) {
-		_lazy2 = (((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85885:35"))).__kontur_v_version != ((*__kontur_v_request)).__kontur_v_version);
+		_lazy2 = (((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:85894:35"))).__kontur_v_version != ((*__kontur_v_request)).__kontur_v_version);
 	}
 	if (_lazy2) {
 		k__ls_error(k_String_view(((*__kontur_v_request)).__kontur_v_id), ((k_int)(((k_int)-32801LL))), K_STR("Content modified"));
@@ -730717,7 +730778,7 @@ static bool k__ls_start_worker(k_int __kontur_v_index, k_int __kontur_v_special,
 	((void)_eval4, (void)_eval6, kc_cli_push(_eval4, _eval6));
 	(void)(((void)0));
 	k_int _eval7 = ((k_int)(((k_int)__kontur_v_args)));
-	k_int _evaluated8 = k__tc_native_text(k_String_view(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85980:54"))).__kontur_v_path));
+	k_int _evaluated8 = k__tc_native_text(k_String_view(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85989:54"))).__kontur_v_path));
 	k_int _eval9 = ((k_int)(_evaluated8));
 	((void)_eval7, (void)_eval9, kc_cli_push(_eval7, _eval9));
 	(void)(((void)0));
@@ -730774,7 +730835,7 @@ static bool k__ls_start_worker(k_int __kontur_v_index, k_int __kontur_v_special,
 	}
 	bool _assigned32 = true;
 	(k__ls_worker).__kontur_v_exists = _assigned32;
-	k_String _evaluated33 = k_String_clone(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:85996:41"))).__kontur_v_project);
+	k_String _evaluated33 = k_String_clone(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:86005:41"))).__kontur_v_project);
 	k_String _assigned34 = _evaluated33;
 	{
 		k_String _n35 = _assigned34;
@@ -730823,7 +730884,7 @@ static void k__ls_failed(void) {
 		}
 		k_str _eval11 = k_String_view(__kontur_v_message);
 		k_int _eval12 = __kontur_v_end;
-		k__ls_log(k_str_slice(_eval11, 0, _eval12, false, "kontur.c:86011:27"));
+		k__ls_log(k_str_slice(_eval11, 0, _eval12, false, "kontur.c:86020:27"));
 		(void)(((void)0));
 	}
 	k__ls_cancel_all(((k_int)(((k_int)-32603LL))), K_STR("Analysis worker failed"));
@@ -730851,8 +730912,8 @@ static void k__ls_received(k_int __kontur_v_serial, k_int __kontur_v_result, k_s
 	k_int _limit5 = (k__ls_requests).len;
 	for (k_int __kontur_v_i = _start4, _end6 = _limit5; __kontur_v_i < _end6; __kontur_v_i++) {
 		{
-			if ((((*List_k__LsRequest_at(&k__ls_requests, __kontur_v_i, "kontur.c:86025:27"))).__kontur_v_serial == __kontur_v_serial)) {
-				k__LsRequest _eval7 = (*List_k__LsRequest_at(&k__ls_requests, __kontur_v_i, "kontur.c:86026:38"));
+			if ((((*List_k__LsRequest_at(&k__ls_requests, __kontur_v_i, "kontur.c:86034:27"))).__kontur_v_serial == __kontur_v_serial)) {
+				k__LsRequest _eval7 = (*List_k__LsRequest_at(&k__ls_requests, __kontur_v_i, "kontur.c:86035:38"));
 				((void)_eval7, k__ls_answer(&_eval7, ((k_int)(__kontur_v_result)), __kontur_v_direct));
 				(void)(((void)0));
 				k__ls_remove(((k_int)(__kontur_v_i)));
@@ -730885,7 +730946,7 @@ static void k__ls_receive(k_int __kontur_v_body) {
 		k_int __kontur_v_end = ((k_int)((__kontur_v_packet).len));
 		bool _lazy4 = (__kontur_v_end > ((k_int)0LL));
 		if (_lazy4) {
-			_lazy4 = (k_str_at(k_String_view(__kontur_v_packet), ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:86045:33") == ((u8)13LL));
+			_lazy4 = (k_str_at(k_String_view(__kontur_v_packet), ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:86054:33") == ((u8)13LL));
 		}
 		if (_lazy4) {
 			k_int _old5 = __kontur_v_end;
@@ -730894,7 +730955,7 @@ static void k__ls_receive(k_int __kontur_v_body) {
 		}
 		bool _lazy7 = (__kontur_v_end < ((k_int)((u64)((__kontur_v_prefix).len) + (u64)(((k_int)3LL)))));
 		if (!_lazy7) {
-			_lazy7 = (k_str_at(k_String_view(__kontur_v_packet), ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:86048:46") != ((u8)125LL));
+			_lazy7 = (k_str_at(k_String_view(__kontur_v_packet), ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:86057:46") != ((u8)125LL));
 		}
 		bool _lazy8 = _lazy7;
 		if (!_lazy8) {
@@ -730913,16 +730974,16 @@ static void k__ls_receive(k_int __kontur_v_body) {
 		k_str _eval12 = k_String_view(__kontur_v_packet);
 		k_int _eval13 = (__kontur_v_prefix).len;
 		k_int _eval14 = ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL))));
-		k_str __kontur_v_payload = k_str_slice(_eval12, _eval13, _eval14, false, "kontur.c:86052:31");
-		bool _lazy15 = (k_str_at(__kontur_v_payload, ((k_int)0LL), "kontur.c:86053:24") != ((u8)91LL));
+		k_str __kontur_v_payload = k_str_slice(_eval12, _eval13, _eval14, false, "kontur.c:86061:31");
+		bool _lazy15 = (k_str_at(__kontur_v_payload, ((k_int)0LL), "kontur.c:86062:24") != ((u8)91LL));
 		if (!_lazy15) {
-			_lazy15 = (k_str_at(__kontur_v_payload, ((k_int)((u64)((__kontur_v_payload).len) - (u64)(((k_int)1LL)))), "kontur.c:86053:45") != ((u8)93LL));
+			_lazy15 = (k_str_at(__kontur_v_payload, ((k_int)((u64)((__kontur_v_payload).len) - (u64)(((k_int)1LL)))), "kontur.c:86062:45") != ((u8)93LL));
 		}
 		bool _lazy16 = _lazy15;
 		if (_lazy16) {
-			bool _lazy17 = (k_str_at(__kontur_v_payload, ((k_int)0LL), "kontur.c:86053:82") != ((u8)123LL));
+			bool _lazy17 = (k_str_at(__kontur_v_payload, ((k_int)0LL), "kontur.c:86062:82") != ((u8)123LL));
 			if (!_lazy17) {
-				_lazy17 = (k_str_at(__kontur_v_payload, ((k_int)((u64)((__kontur_v_payload).len) - (u64)(((k_int)1LL)))), "kontur.c:86053:103") != ((u8)125LL));
+				_lazy17 = (k_str_at(__kontur_v_payload, ((k_int)((u64)((__kontur_v_payload).len) - (u64)(((k_int)1LL)))), "kontur.c:86062:103") != ((u8)125LL));
 			}
 			_lazy16 = _lazy17;
 		}
@@ -730977,7 +731038,7 @@ static void k__ls_dispatch(void) {
 	if (((k__ls_requests).len == ((k_int)0LL))) {
 		return;
 	}
-	k__LsRequest __kontur_v_request = (*List_k__LsRequest_at(&k__ls_requests, ((k_int)0LL), "kontur.c:86081:32"));
+	k__LsRequest __kontur_v_request = (*List_k__LsRequest_at(&k__ls_requests, ((k_int)0LL), "kontur.c:86090:32"));
 	k_int _evaluated1 = k__ls_doc(k_String_view((__kontur_v_request).__kontur_v_uri));
 	k_int __kontur_v_index = ((k_int)(_evaluated1));
 	if ((__kontur_v_index < ((k_int)0LL))) {
@@ -730987,7 +731048,7 @@ static void k__ls_dispatch(void) {
 		(void)(((void)0));
 		return;
 	}
-	k__LsDocument __kontur_v_doc = (*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:86088:29"));
+	k__LsDocument __kontur_v_doc = (*List_k__LsDocument_at(&k__ls_documents, __kontur_v_index, "kontur.c:86097:29"));
 	bool _lazy2 = (k__ls_worker).__kontur_v_exists;
 	if (_lazy2) {
 		bool _lazy3 = (!k_str_eq(k_String_view((k__ls_worker).__kontur_v_project), k_String_view((__kontur_v_doc).__kontur_v_project)));
@@ -731311,7 +731372,7 @@ static void k__ls_enqueue(k_str __kontur_v_id, k_str __kontur_v_method, k_str __
 	k_String _evaluated14 = k_String_from(__kontur_v_uri);
 	k_String _eval15 = _evaluated14;
 	k_int _eval16 = ((k_int)(k__ls_serial));
-	k_int _eval17 = ((k_int)(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:86186:53"))).__kontur_v_version));
+	k_int _eval17 = ((k_int)(((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:86195:53"))).__kontur_v_version));
 	k_int _eval18 = ((k_int)(__kontur_v_bytes));
 	k_int _evaluated19 = k__jv_int(((k_int)(__kontur_v_position)), K_STR("line"), ((k_int)(((k_int)0LL))));
 	k_int _eval20 = ((k_int)(_evaluated19));
@@ -731421,10 +731482,10 @@ static bool k__ls_handle(k_int __kontur_v_body, k_int __kontur_v_size) {
 			k_int _limit20 = (k__ls_requests).len;
 			for (k_int __kontur_v_i = _start19, _end21 = _limit20; __kontur_v_i < _end21; __kontur_v_i++) {
 				{
-					if (k_str_eq(k_String_view(((*List_k__LsRequest_at(&k__ls_requests, __kontur_v_i, "kontur.c:86231:31"))).__kontur_v_id), k_String_view(__kontur_v_cancel))) {
+					if (k_str_eq(k_String_view(((*List_k__LsRequest_at(&k__ls_requests, __kontur_v_i, "kontur.c:86240:31"))).__kontur_v_id), k_String_view(__kontur_v_cancel))) {
 						k__ls_error(k_String_view(__kontur_v_cancel), ((k_int)(((k_int)-32800LL))), K_STR("Request cancelled"));
 						(void)(((void)0));
-						if (((k__ls_worker).__kontur_v_special == ((*List_k__LsRequest_at(&k__ls_requests, __kontur_v_i, "kontur.c:86233:56"))).__kontur_v_serial)) {
+						if (((k__ls_worker).__kontur_v_special == ((*List_k__LsRequest_at(&k__ls_requests, __kontur_v_i, "kontur.c:86242:56"))).__kontur_v_serial)) {
 							k__ls_invalidate(false);
 							(void)(((void)0));
 						}
@@ -731477,7 +731538,7 @@ static bool k__ls_handle(k_int __kontur_v_body, k_int __kontur_v_size) {
 			} else {
 				k_String _t3 = {0};
 				k_str _eval35 = k_String_view(__kontur_v_id);
-				k__LsText _eval36 = ((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:86258:53"))).__kontur_v_source;
+				k__LsText _eval36 = ((*List_k__LsDocument_at(&k__ls_documents, __kontur_v_doc, "kontur.c:86267:53"))).__kontur_v_source;
 				k_String _evaluated37 = (k_String_drop(&_t3), _t3 = ((void)_eval36, k__ls_format(&_eval36)), _t3);
 				k_str _eval38 = k_String_view(_evaluated37);
 				((void)_eval35, (void)_eval38, k__ls_reply(_eval35, _eval38));
@@ -731568,7 +731629,7 @@ static k__LsFlow k__ls_packets(k__LsInput *__kontur_v_input, bool __kontur_v_wor
 				if (_lazy6) {
 					k_str _eval7 = k_String_view(((*__kontur_v_input)).__kontur_v_bytes);
 					k_int _eval8 = __kontur_v_start;
-					bool _evaluated9 = k__ls_header(&((*__kontur_v_input)).__kontur_v_header, k_str_slice(_eval7, _eval8, 0, true, "kontur.c:86333:85"));
+					bool _evaluated9 = k__ls_header(&((*__kontur_v_input)).__kontur_v_header, k_str_slice(_eval7, _eval8, 0, true, "kontur.c:86342:85"));
 					bool _evaluated10 = (!_evaluated9);
 					_lazy6 = _evaluated10;
 				}
@@ -731593,7 +731654,7 @@ static k__LsFlow k__ls_packets(k__LsInput *__kontur_v_input, bool __kontur_v_wor
 			k_str _eval16 = k_String_view(((*__kontur_v_input)).__kontur_v_bytes);
 			k_int _eval17 = __kontur_v_first;
 			k_int _eval18 = __kontur_v_end;
-			bool _evaluated19 = k__ls_deliver(k_str_slice(_eval16, _eval17, _eval18, false, "kontur.c:86346:38"), __kontur_v_worker);
+			bool _evaluated19 = k__ls_deliver(k_str_slice(_eval16, _eval17, _eval18, false, "kontur.c:86355:38"), __kontur_v_worker);
 			if (_evaluated19) {
 				k__LsFlow _r20 = kV9_k__LsFlow_Exit;
 				return _r20;
@@ -731630,7 +731691,7 @@ static k__LsFlow k__ls_packets(k__LsInput *__kontur_v_input, bool __kontur_v_wor
 		} else {
 			k_str _eval29 = k_String_view(((*__kontur_v_input)).__kontur_v_bytes);
 			k_int _eval30 = __kontur_v_start;
-			k_String _evaluated31 = k_String_from(k_str_slice(_eval29, _eval30, 0, true, "kontur.c:86359:36"));
+			k_String _evaluated31 = k_String_from(k_str_slice(_eval29, _eval30, 0, true, "kontur.c:86368:36"));
 			k_String __kontur_v_tail = _evaluated31;
 			k_String _evaluated32 = k_String_take(&__kontur_v_tail);
 			k_String _assigned33 = _evaluated32;
@@ -731728,7 +731789,7 @@ static bool k__ls_flush(void) {
 		{
 			k_str _eval2 = k_String_view((k__ls_worker).__kontur_v_command);
 			k_int _eval3 = (k__ls_worker).__kontur_v_sent;
-			k_str __kontur_v_left = k_str_slice(_eval2, _eval3, 0, true, "kontur.c:86401:39");
+			k_str __kontur_v_left = k_str_slice(_eval2, _eval3, 0, true, "kontur.c:86410:39");
 			k_int __kontur_v_count = ((k_int){0});
 			{
 				k_int _evaluated4 = kc_ls_write((void *)(((u8 *)(__kontur_v_left).ptr)), ((k_int)((__kontur_v_left).len)));
@@ -731876,7 +731937,7 @@ static k_int k__cli_lsp(bool __kontur_v_warnings) {
 	k__LsInput_drop(&__kontur_v_client);
 	kc_ls_close(((k_int)(((k_int)__kontur_v_saved))));
 	(void)(((void)0));
-	k_panic("kontur.c:86428:9", "конец процедуры без return");
+	k_panic("kontur.c:86437:9", "конец процедуры без return");
 }
 
 static k_int k__host_args(List_String __kontur_v_words) {
@@ -732719,9 +732780,9 @@ static k_int k__compiler_section(k_str __kontur_v_source, k_str __kontur_v_name)
 			for (;;) {
 				bool _lazy4 = (__kontur_v_at < (__kontur_v_source).len);
 				if (_lazy4) {
-					bool _lazy5 = (k_str_at(__kontur_v_source, __kontur_v_at, "kontur.c:86585:43") == ((u8)32LL));
+					bool _lazy5 = (k_str_at(__kontur_v_source, __kontur_v_at, "kontur.c:86594:43") == ((u8)32LL));
 					if (!_lazy5) {
-						_lazy5 = (k_str_at(__kontur_v_source, __kontur_v_at, "kontur.c:86585:64") == ((u8)9LL));
+						_lazy5 = (k_str_at(__kontur_v_source, __kontur_v_at, "kontur.c:86594:64") == ((u8)9LL));
 					}
 					_lazy4 = _lazy5;
 				}
@@ -732737,7 +732798,7 @@ static k_int k__compiler_section(k_str __kontur_v_source, k_str __kontur_v_name)
 			for (;;) {
 				bool _lazy9 = (__kontur_v_at < (__kontur_v_source).len);
 				if (_lazy9) {
-					_lazy9 = (k_str_at(__kontur_v_source, __kontur_v_at, "kontur.c:86589:42") != ((u8)10LL));
+					_lazy9 = (k_str_at(__kontur_v_source, __kontur_v_at, "kontur.c:86598:42") != ((u8)10LL));
 				}
 				bool _condition10 = _lazy9;
 				if (!_condition10) break;
@@ -732805,7 +732866,7 @@ static k_int k__compiler_section(k_str __kontur_v_source, k_str __kontur_v_name)
 	k_str _eval29 = __kontur_v_source;
 	k_int _eval30 = __kontur_v_begin;
 	k_int _eval31 = __kontur_v_end;
-	k_String _evaluated32 = k_String_from(k_str_slice(_eval29, _eval30, _eval31, false, "kontur.c:86613:26"));
+	k_String _evaluated32 = k_String_from(k_str_slice(_eval29, _eval30, _eval31, false, "kontur.c:86622:26"));
 	k_String __kontur_v_section = _evaluated32;
 	k_int _evaluated33 = k__tc_native_text(k_String_view(__kontur_v_section));
 	k_int _r34 = ((k_int)(_evaluated33));
@@ -732894,7 +732955,7 @@ static bool k__self_project_sources(k_int __kontur_v_work, k_str __kontur_v_sour
 			k_str _eval11 = __kontur_v_source;
 			k_int _eval12 = __kontur_v_at;
 			k_int _eval13 = __kontur_v_nl;
-			k_str __kontur_v_name = k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:86645:28");
+			k_str __kontur_v_name = k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:86654:28");
 			k_int _evaluated14 = k__text_find(__kontur_v_source, __kontur_v_stop, ((k_int)(__kontur_v_nl)));
 			k_int __kontur_v_end = ((k_int)(_evaluated14));
 			bool _lazy15 = (__kontur_v_end < ((k_int)0LL));
@@ -732935,7 +732996,7 @@ static bool k__self_project_sources(k_int __kontur_v_work, k_str __kontur_v_sour
 				k_str _eval35 = __kontur_v_source;
 				k_int _eval36 = ((k_int)((u64)(__kontur_v_nl) + (u64)(((k_int)1LL))));
 				k_int _eval37 = ((k_int)((u64)(__kontur_v_end) + (u64)(((k_int)1LL))));
-				bool _evaluated38 = k__cli_save(((k_int)(__kontur_v_file)), k_str_slice(_eval35, _eval36, _eval37, false, "kontur.c:86653:42"));
+				bool _evaluated38 = k__cli_save(((k_int)(__kontur_v_file)), k_str_slice(_eval35, _eval36, _eval37, false, "kontur.c:86662:42"));
 				bool _evaluated39 = (!_evaluated38);
 				if (_evaluated39) {
 					bool _r40 = false;
@@ -733365,13 +733426,13 @@ static k_int k__self_mini_header(k__SelfBuild *__kontur_v_plan) {
 	k_int _limit36 = (__kontur_v_packed).len;
 	for (k_int __kontur_v_i = _start35, _end37 = _limit36; __kontur_v_i < _end37; __kontur_v_i++) {
 		{
-			if ((((k_int)k_smod((i64)(__kontur_v_i), (i64)(((k_int)32LL)), "kontur.c:86776:18")) == ((k_int)0LL))) {
+			if ((((k_int)k_smod((i64)(__kontur_v_i), (i64)(((k_int)32LL)), "kontur.c:86785:18")) == ((k_int)0LL))) {
 				k_String_push(&__kontur_v_out, K_STR("\t\""));
 				(void)(((void)0));
 			}
-			k__cp_octal(&__kontur_v_out, ((k_int)(((k_int)k_str_at(k_String_view(__kontur_v_packed), __kontur_v_i, "kontur.c:86779:38")))));
+			k__cp_octal(&__kontur_v_out, ((k_int)(((k_int)k_str_at(k_String_view(__kontur_v_packed), __kontur_v_i, "kontur.c:86788:38")))));
 			(void)(((void)0));
-			bool _lazy38 = (((k_int)k_smod((i64)(__kontur_v_i), (i64)(((k_int)32LL)), "kontur.c:86780:18")) == ((k_int)31LL));
+			bool _lazy38 = (((k_int)k_smod((i64)(__kontur_v_i), (i64)(((k_int)32LL)), "kontur.c:86789:18")) == ((k_int)31LL));
 			if (!_lazy38) {
 				_lazy38 = (((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))) == (__kontur_v_packed).len);
 			}
@@ -734211,7 +734272,7 @@ static k_int k__self_language(k_str __kontur_v_raw, k_int __kontur_v_path) {
 	k_str _eval11 = __kontur_v_raw;
 	k_int _eval12 = ((k_int)((u64)((__kontur_v_part).__kontur_v_first) - (u64)(((k_int)1LL))));
 	k_int _eval13 = (__kontur_v_part).__kontur_v_last;
-	k_int _evaluated14 = k__tc_native_text(k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:86997:52"));
+	k_int _evaluated14 = k__tc_native_text(k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:87006:52"));
 	k_int _evaluated15 = kc_self_normalize(((k_int)(_evaluated14)));
 	i64 _evaluated16 = ((i64)_evaluated15);
 	k_int _r17 = ((k_int)(_evaluated16));
@@ -734237,7 +734298,7 @@ static k_int k__self_generate(k_int __kontur_v_input, k_int __kontur_v_path) {
 		k_String_drop(&_t1);
 		return _r10;
 	}
-	k_panic("kontur.c:87000:9", "конец процедуры без return");
+	k_panic("kontur.c:87009:9", "конец процедуры без return");
 }
 
 static k_int k__self_format(k_int __kontur_v_path, k_int __kontur_v_input, k_str __kontur_v_raw, bool __kontur_v_check) {
@@ -734274,7 +734335,7 @@ static k_int k__self_format(k_int __kontur_v_path, k_int __kontur_v_input, k_str
 	k_str _eval11 = __kontur_v_raw;
 	k_int _eval12 = (__kontur_v_part).__kontur_v_first;
 	k_int _eval13 = (__kontur_v_part).__kontur_v_last;
-	k_int _evaluated14 = k__tc_native_text(k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:87012:63"));
+	k_int _evaluated14 = k__tc_native_text(k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:87021:63"));
 	k_int _evaluated15 = kc_self_normalize(((k_int)(_evaluated14)));
 	i64 _evaluated16 = ((i64)_evaluated15);
 	k_String _evaluated17 = k__tr_text(((k_int)(_evaluated16)));
@@ -734456,7 +734517,7 @@ static k_int k__self_check_seed(k_int __kontur_v_path, k_int __kontur_v_input, k
 	k_str _eval28 = __kontur_v_raw;
 	k_int _eval29 = (__kontur_v_part).__kontur_v_first;
 	k_int _eval30 = (__kontur_v_part).__kontur_v_last;
-	k_str __kontur_v_previous = k_str_slice(_eval28, _eval29, _eval30, false, "kontur.c:87037:25");
+	k_str __kontur_v_previous = k_str_slice(_eval28, _eval29, _eval30, false, "kontur.c:87046:25");
 	bool _lazy31 = (__kontur_v_part).__kontur_v_crlf;
 	if (_lazy31) {
 		k_int _evaluated32 = k__tc_native_text(__kontur_v_previous);
@@ -734596,7 +734657,7 @@ static k_int k__self_seed(k_int __kontur_v_path, k_int __kontur_v_input, k_str _
 		k_int _r29 = ((k_int)(_evaluated28));
 		return _r29;
 	}
-	k_panic("kontur.c:87051:9", "конец процедуры без return");
+	k_panic("kontur.c:87060:9", "конец процедуры без return");
 }
 
 K_EXPORT k_int kc_self_edit(k_int __kontur_v_root, bool __kontur_v_seed, bool __kontur_v_flag) {
@@ -734615,7 +734676,7 @@ K_EXPORT k_int kc_self_edit(k_int __kontur_v_root, bool __kontur_v_seed, bool __
 		k_int _r6 = ((k_int)(_evaluated5));
 		return _r6;
 	}
-	k_panic("kontur.c:87068:16", "конец процедуры без return");
+	k_panic("kontur.c:87077:16", "конец процедуры без return");
 }
 
 K_EXPORT k_int kc_self_source(k_int __kontur_v_path, bool __kontur_v_generate) {
@@ -734632,7 +734693,7 @@ K_EXPORT k_int kc_self_source(k_int __kontur_v_path, bool __kontur_v_generate) {
 		k_int _r5 = ((k_int)(_evaluated4));
 		return _r5;
 	}
-	k_panic("kontur.c:87079:16", "конец процедуры без return");
+	k_panic("kontur.c:87088:16", "конец процедуры без return");
 }
 
 static k_int k__self_root_if_present(void) {
@@ -735592,12 +735653,12 @@ static k_int k__text_find(k_str __kontur_v_text, k_str __kontur_v_needle, k_int 
 	k_int _limit3 = ((k_int)((u64)(__kontur_v_last) + (u64)(((k_int)1LL))));
 	for (k_int __kontur_v_i = _start2, _end4 = _limit3; __kontur_v_i < _end4; __kontur_v_i++) {
 		{
-			bool _lazy5 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:87263:16") == k_str_at(__kontur_v_needle, ((k_int)0LL), "kontur.c:87263:29"));
+			bool _lazy5 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:87272:16") == k_str_at(__kontur_v_needle, ((k_int)0LL), "kontur.c:87272:29"));
 			if (_lazy5) {
 				k_str _eval6 = __kontur_v_text;
 				k_int _eval7 = __kontur_v_i;
 				k_int _eval8 = ((k_int)((u64)(__kontur_v_i) + (u64)((__kontur_v_needle).len)));
-				_lazy5 = k_str_eq(k_str_slice(_eval6, _eval7, _eval8, false, "kontur.c:87263:40"), __kontur_v_needle);
+				_lazy5 = k_str_eq(k_str_slice(_eval6, _eval7, _eval8, false, "kontur.c:87272:40"), __kontur_v_needle);
 			}
 			if (_lazy5) {
 				k_int _r9 = ((k_int)(__kontur_v_i));
@@ -735614,7 +735675,7 @@ static k__SourceLine k__source_line(k_str __kontur_v_text, k_int __kontur_v_firs
 	for (;;) {
 		bool _lazy1 = (__kontur_v_end < (__kontur_v_text).len);
 		if (_lazy1) {
-			_lazy1 = (k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:87278:31") != ((u8)10LL));
+			_lazy1 = (k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:87287:31") != ((u8)10LL));
 		}
 		bool _condition2 = _lazy1;
 		if (!_condition2) break;
@@ -735633,7 +735694,7 @@ static k__SourceLine k__source_line(k_str __kontur_v_text, k_int __kontur_v_firs
 	k_int __kontur_v_next = ((k_int)(_choice5));
 	bool _lazy6 = (__kontur_v_end > __kontur_v_first);
 	if (_lazy6) {
-		_lazy6 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:87282:27") == ((u8)13LL));
+		_lazy6 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:87291:27") == ((u8)13LL));
 	}
 	if (_lazy6) {
 		k_int _old7 = __kontur_v_end;
@@ -735648,7 +735709,7 @@ static k_str k__source_text(k_str __kontur_v_text, k__SourceLine __kontur_v_line
 	k_str _eval1 = __kontur_v_text;
 	k_int _eval2 = (__kontur_v_line).__kontur_v_first;
 	k_int _eval3 = (__kontur_v_line).__kontur_v_end;
-	k_str _r4 = k_str_slice(_eval1, _eval2, _eval3, false, "kontur.c:87288:67");
+	k_str _r4 = k_str_slice(_eval1, _eval2, _eval3, false, "kontur.c:87297:67");
 	return _r4;
 }
 
@@ -735682,7 +735743,7 @@ static void k__self_quote_line(k_String *__kontur_v_out, k_str __kontur_v_line) 
 	k_int _limit2 = (__kontur_v_line).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			u8 __kontur_v_ch = k_str_at(__kontur_v_line, __kontur_v_i, "kontur.c:87306:19");
+			u8 __kontur_v_ch = k_str_at(__kontur_v_line, __kontur_v_i, "kontur.c:87315:19");
 			bool _lazy4 = (__kontur_v_ch == ((u8)92LL));
 			if (!_lazy4) {
 				_lazy4 = (__kontur_v_ch == ((u8)34LL));
@@ -735699,7 +735760,7 @@ static void k__self_quote_line(k_String *__kontur_v_out, k_str __kontur_v_line) 
 				k_str _eval7 = __kontur_v_line;
 				k_int _eval8 = __kontur_v_start;
 				k_int _eval9 = __kontur_v_i;
-				k_String_push(__kontur_v_out, k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:87308:26"));
+				k_String_push(__kontur_v_out, k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:87317:26"));
 				(void)(((void)0));
 				{
 					u8 _s10 = __kontur_v_ch;
@@ -735724,7 +735785,7 @@ static void k__self_quote_line(k_String *__kontur_v_out, k_str __kontur_v_line) 
 	}
 	k_str _eval12 = __kontur_v_line;
 	k_int _eval13 = __kontur_v_start;
-	k_String_push(__kontur_v_out, k_str_slice(_eval12, _eval13, 0, true, "kontur.c:87322:18"));
+	k_String_push(__kontur_v_out, k_str_slice(_eval12, _eval13, 0, true, "kontur.c:87331:18"));
 	(void)(((void)0));
 	k_String_push(__kontur_v_out, K_STR("\\n\"\n"));
 	(void)(((void)0));
@@ -735758,7 +735819,7 @@ static k_String k__self_resources(k_str __kontur_v_raw, bool __kontur_v_browser)
 				}
 				k_str _eval7 = __kontur_v_line;
 				k_int _eval8 = ((k_int)8LL);
-				k_str __kontur_v_name = k_str_slice(_eval7, _eval8, 0, true, "kontur.c:87342:26");
+				k_str __kontur_v_name = k_str_slice(_eval7, _eval8, 0, true, "kontur.c:87351:26");
 				bool _lazy9 = __kontur_v_browser;
 				if (_lazy9) {
 					_lazy9 = k_str_eq(__kontur_v_name, K_STR("runtime/k.h"));
@@ -735942,7 +736003,7 @@ static k_String k__self_library(k_int __kontur_v_path, bool __kontur_v_browser) 
 		k_String _r13 = _evaluated12;
 		return _r13;
 	}
-	k_panic("kontur.c:87388:5", "конец процедуры без return");
+	k_panic("kontur.c:87397:5", "конец процедуры без return");
 }
 
 static k_int k__self_files_header(k_int __kontur_v_path, bool __kontur_v_browser) {
@@ -735993,7 +736054,7 @@ static bool k__toc_rule(k_str __kontur_v_text, k_str __kontur_v_prefix) {
 		bool _r5 = false;
 		return _r5;
 	}
-	u8 __kontur_v_symbol = k_str_at(__kontur_v_text, (__kontur_v_prefix).len, "kontur.c:87419:23");
+	u8 __kontur_v_symbol = k_str_at(__kontur_v_text, (__kontur_v_prefix).len, "kontur.c:87428:23");
 	bool _lazy6 = (__kontur_v_symbol != ((u8)61LL));
 	if (_lazy6) {
 		_lazy6 = (__kontur_v_symbol != ((u8)45LL));
@@ -736006,7 +736067,7 @@ static bool k__toc_rule(k_str __kontur_v_text, k_str __kontur_v_prefix) {
 	for (;;) {
 		bool _lazy8 = (__kontur_v_end < (__kontur_v_text).len);
 		if (_lazy8) {
-			_lazy8 = (k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:87424:35") == __kontur_v_symbol);
+			_lazy8 = (k_str_at(__kontur_v_text, __kontur_v_end, "kontur.c:87433:35") == __kontur_v_symbol);
 		}
 		bool _condition9 = _lazy8;
 		if (!_condition9) break;
@@ -736022,7 +736083,7 @@ static bool k__toc_rule(k_str __kontur_v_text, k_str __kontur_v_prefix) {
 		if (!_lazy13) {
 			k_str _eval14 = __kontur_v_text;
 			k_int _eval15 = __kontur_v_end;
-			_lazy13 = k_str_eq(k_str_slice(_eval14, _eval15, 0, true, "kontur.c:87427:66"), K_STR(" */"));
+			_lazy13 = k_str_eq(k_str_slice(_eval14, _eval15, 0, true, "kontur.c:87436:66"), K_STR(" */"));
 		}
 		_lazy12 = _lazy13;
 	}
@@ -736039,7 +736100,7 @@ static k_String k__toc_short(k_str __kontur_v_title) {
 		{
 			k_str _eval3 = __kontur_v_title;
 			k_int _eval4 = __kontur_v_limit;
-			k_int _evaluated5 = k__text_find(k_str_slice(_eval3, 0, _eval4, false, "kontur.c:87433:34"), k_String_view(__kontur_v_separator), ((k_int)(((k_int)0LL))));
+			k_int _evaluated5 = k__text_find(k_str_slice(_eval3, 0, _eval4, false, "kontur.c:87442:34"), k_String_view(__kontur_v_separator), ((k_int)(((k_int)0LL))));
 			k_int __kontur_v_at = ((k_int)(_evaluated5));
 			if ((__kontur_v_at >= ((k_int)0LL))) {
 				k_int _assigned6 = ((k_int)(__kontur_v_at));
@@ -736053,11 +736114,11 @@ static k_String k__toc_short(k_str __kontur_v_title) {
 	k_int _limit8 = __kontur_v_limit;
 	for (k_int __kontur_v_i = _start7, _end9 = _limit8; __kontur_v_i < _end9; __kontur_v_i++) {
 		{
-			if (((k_str_at(__kontur_v_title, __kontur_v_i, "kontur.c:87440:22") & ((u8)192LL)) != ((u8)128LL))) {
+			if (((k_str_at(__kontur_v_title, __kontur_v_i, "kontur.c:87449:22") & ((u8)192LL)) != ((u8)128LL))) {
 				if ((__kontur_v_width == ((k_int)50LL))) {
 					k_str _eval10 = __kontur_v_title;
 					k_int _eval11 = __kontur_v_i;
-					k_String _evaluated12 = k_String_from(k_str_slice(_eval10, 0, _eval11, false, "kontur.c:87442:33"));
+					k_String _evaluated12 = k_String_from(k_str_slice(_eval10, 0, _eval11, false, "kontur.c:87451:33"));
 					k_String _r13 = _evaluated12;
 					return _r13;
 				}
@@ -736069,7 +736130,7 @@ static k_String k__toc_short(k_str __kontur_v_title) {
 	}
 	k_str _eval16 = __kontur_v_title;
 	k_int _eval17 = __kontur_v_limit;
-	k_String _evaluated18 = k_String_from(k_str_slice(_eval16, 0, _eval17, false, "kontur.c:87447:21"));
+	k_String _evaluated18 = k_String_from(k_str_slice(_eval16, 0, _eval17, false, "kontur.c:87456:21"));
 	k_String _r19 = _evaluated18;
 	return _r19;
 }
@@ -736079,7 +736140,7 @@ static k_int k__toc_digits(k_str __kontur_v_text, k_int __kontur_v_first) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy1) {
-			bool _evaluated2 = k__digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:87452:39"));
+			bool _evaluated2 = k__digit(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:87461:39"));
 			_lazy1 = _evaluated2;
 		}
 		bool _evaluated3 = _lazy1;
@@ -736133,13 +736194,13 @@ static k_String k__toc_part(k_str __kontur_v_text) {
 	}
 	bool _lazy15 = (__kontur_v_at < (__kontur_v_text).len);
 	if (_lazy15) {
-		_lazy15 = (k_str_at(__kontur_v_text, __kontur_v_at, "kontur.c:87474:37") != ((u8)32LL));
+		_lazy15 = (k_str_at(__kontur_v_text, __kontur_v_at, "kontur.c:87483:37") != ((u8)32LL));
 	}
 	k_String _choice16 = {0};
 	if (_lazy15) {
 		k_str _eval17 = __kontur_v_text;
 		k_int _eval18 = __kontur_v_at;
-		k_String _evaluated19 = k_String_from(k_str_slice(_eval17, _eval18, 0, true, "kontur.c:87474:55"));
+		k_String _evaluated19 = k_String_from(k_str_slice(_eval17, _eval18, 0, true, "kontur.c:87483:55"));
 		_choice16 = _evaluated19;
 	} else {
 		_choice16 = k_String_lit(K_STR(""));
@@ -736161,7 +736222,7 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 	for (;;) {
 		bool _lazy4 = (__kontur_v_start < (__kontur_v_text).len);
 		if (_lazy4) {
-			_lazy4 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:87482:37") == ((u8)45LL));
+			_lazy4 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:87491:37") == ((u8)45LL));
 		}
 		bool _condition5 = _lazy4;
 		if (!_condition5) break;
@@ -736173,7 +736234,7 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 	}
 	bool _lazy8 = (__kontur_v_start == (__kontur_v_text).len);
 	if (!_lazy8) {
-		_lazy8 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:87485:37") != ((u8)32LL));
+		_lazy8 = (k_str_at(__kontur_v_text, __kontur_v_start, "kontur.c:87494:37") != ((u8)32LL));
 	}
 	if (_lazy8) {
 		k_String _r9 = k_String_lit(K_STR(""));
@@ -736197,7 +736258,7 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 	for (;;) {
 		bool _lazy18 = (__kontur_v_end > __kontur_v_start);
 		if (_lazy18) {
-			_lazy18 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:87490:32") == ((u8)32LL));
+			_lazy18 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:87499:32") == ((u8)32LL));
 		}
 		bool _condition19 = _lazy18;
 		if (!_condition19) break;
@@ -736211,7 +736272,7 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 	for (;;) {
 		bool _lazy22 = (__kontur_v_padding > __kontur_v_start);
 		if (_lazy22) {
-			_lazy22 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_padding) - (u64)(((k_int)1LL)))), "kontur.c:87494:36") == ((u8)45LL));
+			_lazy22 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_padding) - (u64)(((k_int)1LL)))), "kontur.c:87503:36") == ((u8)45LL));
 		}
 		bool _condition23 = _lazy22;
 		if (!_condition23) break;
@@ -736227,7 +736288,7 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 	}
 	bool _lazy27 = _lazy26;
 	if (_lazy27) {
-		_lazy27 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_padding) - (u64)(((k_int)1LL)))), "kontur.c:87497:57") == ((u8)32LL));
+		_lazy27 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_padding) - (u64)(((k_int)1LL)))), "kontur.c:87506:57") == ((u8)32LL));
 	}
 	if (_lazy27) {
 		k_int _assigned28 = ((k_int)(__kontur_v_padding));
@@ -736245,11 +736306,11 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 	}
 	bool _lazy32 = _lazy31;
 	if (_lazy32) {
-		_lazy32 = (k_str_at(__kontur_v_text, __kontur_v_number, "kontur.c:87504:54") == ((u8)46LL));
+		_lazy32 = (k_str_at(__kontur_v_text, __kontur_v_number, "kontur.c:87513:54") == ((u8)46LL));
 	}
 	bool _lazy33 = _lazy32;
 	if (_lazy33) {
-		bool _evaluated34 = k__digit(k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_number) + (u64)(((k_int)1LL)))), "kontur.c:87504:83"));
+		bool _evaluated34 = k__digit(k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_number) + (u64)(((k_int)1LL)))), "kontur.c:87513:83"));
 		_lazy33 = _evaluated34;
 	}
 	bool _evaluated35 = _lazy33;
@@ -736258,7 +736319,7 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 		k_int __kontur_v_index = ((k_int)(_evaluated36));
 		bool _lazy37 = (__kontur_v_index < __kontur_v_end);
 		if (_lazy37) {
-			_lazy37 = (k_str_at(__kontur_v_text, __kontur_v_index, "kontur.c:87506:35") == ((u8)41LL));
+			_lazy37 = (k_str_at(__kontur_v_text, __kontur_v_index, "kontur.c:87515:35") == ((u8)41LL));
 		}
 		if (_lazy37) {
 			k_int _old38 = __kontur_v_index;
@@ -736267,7 +736328,7 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 		}
 		bool _lazy40 = (__kontur_v_index < __kontur_v_end);
 		if (_lazy40) {
-			_lazy40 = (k_str_at(__kontur_v_text, __kontur_v_index, "kontur.c:87509:35") == ((u8)32LL));
+			_lazy40 = (k_str_at(__kontur_v_text, __kontur_v_index, "kontur.c:87518:35") == ((u8)32LL));
 		}
 		if (_lazy40) {
 			k_int _assigned41 = ((k_int)(((k_int)((u64)(__kontur_v_index) + (u64)(((k_int)1LL))))));
@@ -736277,7 +736338,7 @@ static k_String k__toc_section(k_str __kontur_v_text) {
 	k_str _eval42 = __kontur_v_text;
 	k_int _eval43 = __kontur_v_start;
 	k_int _eval44 = __kontur_v_end;
-	k_String _evaluated45 = k__sh_trim(k_str_slice(_eval42, _eval43, _eval44, false, "kontur.c:87513:28"));
+	k_String _evaluated45 = k__sh_trim(k_str_slice(_eval42, _eval43, _eval44, false, "kontur.c:87522:28"));
 	k_String _r46 = _evaluated45;
 	return _r46;
 }
@@ -736419,7 +736480,7 @@ static void k__toc_collect(k__Contents *__kontur_v_plan, k_str __kontur_v_raw, k
 	k_text_str(&_tx5, K_STR(" * "));
 	k_str _eval6 = __kontur_v_rule;
 	k_int _eval7 = ((k_int)((u64)((__kontur_v_rule).len) - (u64)(((k_int)3LL))));
-	k_text_str(&_tx5, k_str_slice(_eval6, 0, _eval7, false, "kontur.c:87568:28"));
+	k_text_str(&_tx5, k_str_slice(_eval6, 0, _eval7, false, "kontur.c:87577:28"));
 	k_String _formatted8 = (k_text_str(&_tx5, K_STR(" */")), k_text_owned(&_tx5));
 	k_String __kontur_v_closed = k_String_take(&_formatted8);
 	k_String_drop(&_formatted8);
@@ -736457,7 +736518,7 @@ static void k__toc_collect(k__Contents *__kontur_v_plan, k_str __kontur_v_raw, k
 				((*__kontur_v_plan)).__kontur_v_section = ((k_int)((u64)(_old21) + (u64)(_rhs22)));
 				k_str _eval23 = __kontur_v_text;
 				k_int _eval24 = ((k_int)8LL);
-				k__toc_entry(__kontur_v_plan, k_str_slice(_eval23, _eval24, 0, true, "kontur.c:87580:38"), ((k_int)(__kontur_v_row)));
+				k__toc_entry(__kontur_v_plan, k_str_slice(_eval23, _eval24, 0, true, "kontur.c:87589:38"), ((k_int)(__kontur_v_row)));
 				(void)(((void)0));
 				for (;;) {
 					bool _condition25 = (__kontur_v_at < (__kontur_v_raw).len);
@@ -736713,7 +736774,7 @@ static bool k__toc_apply(k__Contents *__kontur_v_plan, k_str __kontur_v_raw, k_i
 		bool _r1 = false;
 		return _r1;
 	}
-	k_int __kontur_v_first = ((k_int)((((*List_k__ContentsEdit_at(&((*__kontur_v_plan)).__kontur_v_edits, ((k_int)0LL), "kontur.c:87648:28"))).__kontur_v_line).__kontur_v_first));
+	k_int __kontur_v_first = ((k_int)((((*List_k__ContentsEdit_at(&((*__kontur_v_plan)).__kontur_v_edits, ((k_int)0LL), "kontur.c:87657:28"))).__kontur_v_line).__kontur_v_first));
 	k_int __kontur_v_at = ((k_int)(__kontur_v_first));
 	k_String __kontur_v_next = ((k_String){0});
 	List_k__ContentsEdit *_l2 = &((*__kontur_v_plan)).__kontur_v_edits;
@@ -736723,7 +736784,7 @@ static bool k__toc_apply(k__Contents *__kontur_v_plan, k_str __kontur_v_raw, k_i
 			k_str _eval4 = __kontur_v_raw;
 			k_int _eval5 = __kontur_v_at;
 			k_int _eval6 = (((*__kontur_v_edit)).__kontur_v_line).__kontur_v_first;
-			k_String_push(&__kontur_v_next, k_str_slice(_eval4, _eval5, _eval6, false, "kontur.c:87652:26"));
+			k_String_push(&__kontur_v_next, k_str_slice(_eval4, _eval5, _eval6, false, "kontur.c:87661:26"));
 			(void)(((void)0));
 			k_String_push(&__kontur_v_next, k_String_view(((*__kontur_v_edit)).__kontur_v_text));
 			(void)(((void)0));
@@ -736823,7 +736884,7 @@ static bool k__toc_plan(k_int __kontur_v_path, k_int __kontur_v_input, k_str __k
 					k_str _eval31 = __kontur_v_raw;
 					k_int _eval32 = (__kontur_v_header).__kontur_v_end;
 					k_int _eval33 = (__kontur_v_header).__kontur_v_next;
-					k_String _evaluated34 = k__toc_body(&__kontur_v_headings, ((k_int)(((k_int)((u64)(((k_int)((u64)(__kontur_v_row) - (u64)(__kontur_v_start)))) - (u64)(((k_int)1LL)))))), k_str_slice(_eval31, _eval32, _eval33, false, "kontur.c:87689:65"));
+					k_String _evaluated34 = k__toc_body(&__kontur_v_headings, ((k_int)(((k_int)((u64)(((k_int)((u64)(__kontur_v_row) - (u64)(__kontur_v_start)))) - (u64)(((k_int)1LL)))))), k_str_slice(_eval31, _eval32, _eval33, false, "kontur.c:87698:65"));
 					k_String __kontur_v_body = _evaluated34;
 					k__SourceLine __kontur_v_region = ((k__SourceLine){.__kontur_v_first = ((k_int)((__kontur_v_header).__kontur_v_next)), .__kontur_v_end = ((k_int)((__kontur_v_bottom).__kontur_v_end)), .__kontur_v_next = ((k_int)((__kontur_v_bottom).__kontur_v_next))});
 					k__Contents * _eval35 = &__kontur_v_plan;
@@ -736925,7 +736986,7 @@ static bool k__self_toc(k_int __kontur_v_path) {
 		bool _r3 = _evaluated2;
 		return _r3;
 	}
-	k_panic("kontur.c:87703:9", "конец процедуры без return");
+	k_panic("kontur.c:87712:9", "конец процедуры без return");
 }
 
 static k_int k__bootstrap_root(void) {
@@ -737188,7 +737249,7 @@ static k_int k__development_path(k_int __kontur_v_root, k_str __kontur_v_relativ
 		_choice3 = ((k_int)(__kontur_v_slash));
 	}
 	k_int _eval4 = _choice3;
-	k_str __kontur_v_group = k_str_slice(_eval2, 0, _eval4, false, "kontur.c:87812:23");
+	k_str __kontur_v_group = k_str_slice(_eval2, 0, _eval4, false, "kontur.c:87821:23");
 	k_str _choice5 = {0};
 	if (k_str_eq(__kontur_v_group, K_STR("examples"))) {
 		_choice5 = K_STR("docs");
@@ -737276,7 +737337,7 @@ static k_int k__development_path(k_int __kontur_v_root, k_str __kontur_v_relativ
 			} else {
 				k_str _eval48 = __kontur_v_relative;
 				k_int _eval49 = ((k_int)((u64)(__kontur_v_slash) + (u64)(((k_int)1LL))));
-				k_int _evaluated50 = k__package_child(((k_int)(__kontur_v_old)), k_str_slice(_eval48, _eval49, 0, true, "kontur.c:87820:65"));
+				k_int _evaluated50 = k__package_child(((k_int)(__kontur_v_old)), k_str_slice(_eval48, _eval49, 0, true, "kontur.c:87829:65"));
 				_choice47 = ((k_int)(_evaluated50));
 			}
 			k_int _evaluated51 = _choice47;
@@ -737381,7 +737442,7 @@ static List_String k__developer_programs(k_int __kontur_v_root, bool __kontur_v_
 							}
 							bool _lazy34 = _lazy33;
 							if (!_lazy34) {
-								bool _evaluated35 = k__digit(k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:87849:101"));
+								bool _evaluated35 = k__digit(k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:87858:101"));
 								_lazy34 = _evaluated35;
 							}
 							bool _evaluated36 = _lazy34;
@@ -737668,14 +737729,14 @@ static k_int k__self_same_program(List_k__SelfTool __kontur_v_tools, k_str __kon
 	}
 	k_int _evaluated4 = _choice2;
 	k_int __kontur_v_environment = ((k_int)(_evaluated4));
-	k__CliProcess _evaluated5 = k__developer_export(((k_int)(((*List_k__SelfTool_at(&__kontur_v_tools, ((k_int)0LL), "kontur.c:87960:40"))).__kontur_v_binary)), __kontur_v_path, ((k_int)(__kontur_v_environment)));
+	k__CliProcess _evaluated5 = k__developer_export(((k_int)(((*List_k__SelfTool_at(&__kontur_v_tools, ((k_int)0LL), "kontur.c:87969:40"))).__kontur_v_binary)), __kontur_v_path, ((k_int)(__kontur_v_environment)));
 	k__CliProcess __kontur_v_first = _evaluated5;
 	k_int _start6 = ((k_int)1LL);
 	k_int _limit7 = ((k_int)((u64)(((k_int)2LL)) * (u64)((__kontur_v_tools).len)));
 	for (k_int __kontur_v_round = _start6, _end8 = _limit7; __kontur_v_round < _end8; __kontur_v_round++) {
 		k_TempMark _tm9 = k_temp_mark();
 		{
-			k__SelfTool __kontur_v_tool = (*List_k__SelfTool_at(&__kontur_v_tools, ((k_int)k_smod((i64)(__kontur_v_round), (i64)((__kontur_v_tools).len), "kontur.c:87962:34")), "kontur.c:87962:27"));
+			k__SelfTool __kontur_v_tool = (*List_k__SelfTool_at(&__kontur_v_tools, ((k_int)k_smod((i64)(__kontur_v_round), (i64)((__kontur_v_tools).len), "kontur.c:87971:34")), "kontur.c:87971:27"));
 			k__CliProcess _evaluated10 = k__developer_export(((k_int)((__kontur_v_tool).__kontur_v_binary)), __kontur_v_path, ((k_int)(__kontur_v_environment)));
 			k__CliProcess __kontur_v_got = _evaluated10;
 			bool _lazy11 = ((__kontur_v_got).__kontur_v_code != (__kontur_v_first).__kontur_v_code);
@@ -738096,7 +738157,7 @@ static void k__self_msan(k__CheckReport *__kontur_v_summary, k_int __kontur_v_wo
 		k_text_free(&_tx47);
 		k_str _eval51 = k_String_view((__kontur_v_result).__kontur_v_errors);
 		k_int _eval52 = __kontur_v_at;
-		List_String _evaluated53 = k__sh_lines(k_str_slice(_eval51, _eval52, 0, true, "kontur.c:88064:44"));
+		List_String _evaluated53 = k__sh_lines(k_str_slice(_eval51, _eval52, 0, true, "kontur.c:88073:44"));
 		List_String __kontur_v_lines = _evaluated53;
 		k_int _start54 = ((k_int)0LL);
 		k_int _limit55 = (__kontur_v_lines).len;
@@ -738143,22 +738204,22 @@ static void k__self_inspect(k__CheckReport *__kontur_v_summary, k_int __kontur_v
 	k_String __kontur_v_base = _evaluated4;
 	k_str _eval5 = k_String_view(__kontur_v_base);
 	k_int _eval6 = ((k_int)((u64)((__kontur_v_base).len) - (u64)(((k_int)2LL))));
-	k_str __kontur_v_name = k_str_slice(_eval5, 0, _eval6, false, "kontur.c:88082:22");
+	k_str __kontur_v_name = k_str_slice(_eval5, 0, _eval6, false, "kontur.c:88091:22");
 	bool _lazy7 = ((__kontur_v_name).len >= ((k_int)3LL));
 	if (_lazy7) {
-		_lazy7 = (k_str_at(__kontur_v_name, ((k_int)0LL), "kontur.c:88084:34") == ((u8)51LL));
+		_lazy7 = (k_str_at(__kontur_v_name, ((k_int)0LL), "kontur.c:88093:34") == ((u8)51LL));
 	}
 	bool _lazy8 = _lazy7;
 	if (_lazy8) {
-		_lazy8 = (k_str_at(__kontur_v_name, ((k_int)1LL), "kontur.c:88084:52") >= ((u8)49LL));
+		_lazy8 = (k_str_at(__kontur_v_name, ((k_int)1LL), "kontur.c:88093:52") >= ((u8)49LL));
 	}
 	bool _lazy9 = _lazy8;
 	if (_lazy9) {
-		_lazy9 = (k_str_at(__kontur_v_name, ((k_int)1LL), "kontur.c:88084:70") <= ((u8)53LL));
+		_lazy9 = (k_str_at(__kontur_v_name, ((k_int)1LL), "kontur.c:88093:70") <= ((u8)53LL));
 	}
 	bool _lazy10 = _lazy9;
 	if (_lazy10) {
-		_lazy10 = (k_str_at(__kontur_v_name, ((k_int)2LL), "kontur.c:88084:88") == ((u8)95LL));
+		_lazy10 = (k_str_at(__kontur_v_name, ((k_int)2LL), "kontur.c:88093:88") == ((u8)95LL));
 	}
 	bool _lazy11 = _lazy10;
 	if (!_lazy11) {
@@ -738678,7 +738739,7 @@ static List_String k__asset_paths(k_int __kontur_v_root) {
 
 static void k__asset_base64(k_str __kontur_v_bytes, k_String *__kontur_v_out) {
 	k_str __kontur_v_abc = K_STR("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-	k_int _str_capacity1 = (k_int)(((k_int)((u64)(((*__kontur_v_out)).len) + (u64)(((k_int)((u64)(((k_int)k_sdiv((i64)(((k_int)((u64)((__kontur_v_bytes).len) + (u64)(((k_int)2LL))))), (i64)(((k_int)3LL)), "kontur.c:88217:47"))) * (u64)(((k_int)4LL))))))));
+	k_int _str_capacity1 = (k_int)(((k_int)((u64)(((*__kontur_v_out)).len) + (u64)(((k_int)((u64)(((k_int)k_sdiv((i64)(((k_int)((u64)((__kontur_v_bytes).len) + (u64)(((k_int)2LL))))), (i64)(((k_int)3LL)), "kontur.c:88226:47"))) * (u64)(((k_int)4LL))))))));
 	k_String_reserve(__kontur_v_out, _str_capacity1);
 	(void)(((void)0));
 	k_int __kontur_v_at = ((k_int)(((k_int)0LL)));
@@ -738686,24 +738747,24 @@ static void k__asset_base64(k_str __kontur_v_bytes, k_String *__kontur_v_out) {
 		bool _condition2 = (__kontur_v_at < (__kontur_v_bytes).len);
 		if (!_condition2) break;
 		{
-			k_int __kontur_v_v = ((k_int)(((k_int)((u64)(((k_int)k_str_at(__kontur_v_bytes, __kontur_v_at, "kontur.c:88220:27"))) << ((((k_int)16LL)) & 63)))));
+			k_int __kontur_v_v = ((k_int)(((k_int)((u64)(((k_int)k_str_at(__kontur_v_bytes, __kontur_v_at, "kontur.c:88229:27"))) << ((((k_int)16LL)) & 63)))));
 			if ((((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL)))) < (__kontur_v_bytes).len)) {
 				k_int _old3 = __kontur_v_v;
-				k_int _rhs4 = ((k_int)(((k_int)((u64)(((k_int)k_str_at(__kontur_v_bytes, ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL)))), "kontur.c:88222:31"))) << ((((k_int)8LL)) & 63)))));
+				k_int _rhs4 = ((k_int)(((k_int)((u64)(((k_int)k_str_at(__kontur_v_bytes, ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL)))), "kontur.c:88231:31"))) << ((((k_int)8LL)) & 63)))));
 				__kontur_v_v = (_old3 | _rhs4);
 			}
 			if ((((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL)))) < (__kontur_v_bytes).len)) {
 				k_int _old5 = __kontur_v_v;
-				k_int _rhs6 = ((k_int)(((k_int)k_str_at(__kontur_v_bytes, ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL)))), "kontur.c:88225:31"))));
+				k_int _rhs6 = ((k_int)(((k_int)k_str_at(__kontur_v_bytes, ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL)))), "kontur.c:88234:31"))));
 				__kontur_v_v = (_old5 | _rhs6);
 			}
-			k_String_push_byte(__kontur_v_out, k_str_at(__kontur_v_abc, ((k_int)((__kontur_v_v) >> ((((k_int)18LL)) & 63))), "kontur.c:88227:25"));
+			k_String_push_byte(__kontur_v_out, k_str_at(__kontur_v_abc, ((k_int)((__kontur_v_v) >> ((((k_int)18LL)) & 63))), "kontur.c:88236:25"));
 			(void)(((void)0));
-			k_String_push_byte(__kontur_v_out, k_str_at(__kontur_v_abc, (((k_int)((__kontur_v_v) >> ((((k_int)12LL)) & 63))) & ((k_int)63LL)), "kontur.c:88228:25"));
+			k_String_push_byte(__kontur_v_out, k_str_at(__kontur_v_abc, (((k_int)((__kontur_v_v) >> ((((k_int)12LL)) & 63))) & ((k_int)63LL)), "kontur.c:88237:25"));
 			(void)(((void)0));
 			u8 _choice7 = {0};
 			if ((((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL)))) < (__kontur_v_bytes).len)) {
-				_choice7 = k_str_at(__kontur_v_abc, (((k_int)((__kontur_v_v) >> ((((k_int)6LL)) & 63))) & ((k_int)63LL)), "kontur.c:88229:46");
+				_choice7 = k_str_at(__kontur_v_abc, (((k_int)((__kontur_v_v) >> ((((k_int)6LL)) & 63))) & ((k_int)63LL)), "kontur.c:88238:46");
 			} else {
 				_choice7 = ((u8)61LL);
 			}
@@ -738711,7 +738772,7 @@ static void k__asset_base64(k_str __kontur_v_bytes, k_String *__kontur_v_out) {
 			(void)(((void)0));
 			u8 _choice8 = {0};
 			if ((((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL)))) < (__kontur_v_bytes).len)) {
-				_choice8 = k_str_at(__kontur_v_abc, (__kontur_v_v & ((k_int)63LL)), "kontur.c:88230:46");
+				_choice8 = k_str_at(__kontur_v_abc, (__kontur_v_v & ((k_int)63LL)), "kontur.c:88239:46");
 			} else {
 				_choice8 = ((u8)61LL);
 			}
@@ -739069,7 +739130,7 @@ static k_String k__web_rebuild(k_int __kontur_v_root) {
 	return _r23;
 }
 static int64_t k__web_digit(u8 v1) {
-#line 88338 "kontur.c"
+#line 88347 "kontur.c"
 	u8 v2;
 	bool v3;
 	u8 v4;
@@ -739208,14 +739269,14 @@ static k_String k__web_decode(k_str __kontur_v_encoded, bool __kontur_v_wasm) {
 	}
 	bool _lazy5 = _lazy4;
 	if (!_lazy5) {
-		_lazy5 = (((k_int)k_smod((i64)((__kontur_v_encoded).len), (i64)(((k_int)4LL)), "kontur.c:88353:77")) != ((k_int)0LL));
+		_lazy5 = (((k_int)k_smod((i64)((__kontur_v_encoded).len), (i64)(((k_int)4LL)), "kontur.c:88362:77")) != ((k_int)0LL));
 	}
 	if (_lazy5) {
 		k__cli_fatal(__kontur_v_invalid);
 		(void)(((void)0));
 	}
 	k_String __kontur_v_result = ((k_String){0});
-	k_int _str_capacity6 = (k_int)(((k_int)((u64)(((k_int)k_sdiv((i64)((__kontur_v_encoded).len), (i64)(((k_int)4LL)), "kontur.c:88357:36"))) * (u64)(((k_int)3LL)))));
+	k_int _str_capacity6 = (k_int)(((k_int)((u64)(((k_int)k_sdiv((i64)((__kontur_v_encoded).len), (i64)(((k_int)4LL)), "kontur.c:88366:36"))) * (u64)(((k_int)3LL)))));
 	k_String_reserve(&__kontur_v_result, _str_capacity6);
 	(void)(((void)0));
 	k_int __kontur_v_i = ((k_int)(((k_int)0LL)));
@@ -739226,23 +739287,23 @@ static k_String k__web_decode(k_str __kontur_v_encoded, bool __kontur_v_wasm) {
 			bool __kontur_v_last = (((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)4LL)))) == (__kontur_v_encoded).len);
 			bool _lazy8 = __kontur_v_last;
 			if (_lazy8) {
-				_lazy8 = (k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:88361:36") == ((u8)61LL));
+				_lazy8 = (k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:88370:36") == ((u8)61LL));
 			}
 			bool __kontur_v_pad2 = _lazy8;
 			bool _lazy9 = __kontur_v_last;
 			if (_lazy9) {
-				_lazy9 = (k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)3LL)))), "kontur.c:88362:36") == ((u8)61LL));
+				_lazy9 = (k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)3LL)))), "kontur.c:88371:36") == ((u8)61LL));
 			}
 			bool __kontur_v_pad1 = _lazy9;
-			k_int _evaluated10 = k__web_digit(k_str_at(__kontur_v_encoded, __kontur_v_i, "kontur.c:88363:35"));
+			k_int _evaluated10 = k__web_digit(k_str_at(__kontur_v_encoded, __kontur_v_i, "kontur.c:88372:35"));
 			k_int __kontur_v_a = ((k_int)(_evaluated10));
-			k_int _evaluated11 = k__web_digit(k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:88364:35"));
+			k_int _evaluated11 = k__web_digit(k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:88373:35"));
 			k_int __kontur_v_b = ((k_int)(_evaluated11));
 			k_int _choice12 = {0};
 			if (__kontur_v_pad2) {
 				_choice12 = ((k_int)(((k_int)0LL)));
 			} else {
-				k_int _evaluated13 = k__web_digit(k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:88365:46"));
+				k_int _evaluated13 = k__web_digit(k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:88374:46"));
 				_choice12 = ((k_int)(_evaluated13));
 			}
 			k_int _evaluated14 = _choice12;
@@ -739251,7 +739312,7 @@ static k_String k__web_decode(k_str __kontur_v_encoded, bool __kontur_v_wasm) {
 			if (__kontur_v_pad1) {
 				_choice15 = ((k_int)(((k_int)0LL)));
 			} else {
-				k_int _evaluated16 = k__web_digit(k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)3LL)))), "kontur.c:88366:46"));
+				k_int _evaluated16 = k__web_digit(k_str_at(__kontur_v_encoded, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)3LL)))), "kontur.c:88375:46"));
 				_choice15 = ((k_int)(_evaluated16));
 			}
 			k_int _evaluated17 = _choice15;
@@ -739310,30 +739371,30 @@ static k_String k__web_decode(k_str __kontur_v_encoded, bool __kontur_v_wasm) {
 	if (__kontur_v_wasm) {
 		bool _lazy28 = ((__kontur_v_result).len < ((k_int)8LL));
 		if (!_lazy28) {
-			_lazy28 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)0LL), "kontur.c:88380:40") != ((u8)0LL));
+			_lazy28 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)0LL), "kontur.c:88389:40") != ((u8)0LL));
 		}
 		bool _lazy29 = _lazy28;
 		if (!_lazy29) {
 			k_str _eval30 = k_String_view(__kontur_v_result);
 			k_int _eval31 = ((k_int)1LL);
 			k_int _eval32 = ((k_int)4LL);
-			_lazy29 = (!k_str_eq(k_str_slice(_eval30, _eval31, _eval32, false, "kontur.c:88380:58"), K_STR("asm")));
+			_lazy29 = (!k_str_eq(k_str_slice(_eval30, _eval31, _eval32, false, "kontur.c:88389:58"), K_STR("asm")));
 		}
 		bool _lazy33 = _lazy29;
 		if (!_lazy33) {
-			_lazy33 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)4LL), "kontur.c:88380:83") != ((u8)1LL));
+			_lazy33 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)4LL), "kontur.c:88389:83") != ((u8)1LL));
 		}
 		bool _lazy34 = _lazy33;
 		if (!_lazy34) {
-			_lazy34 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)5LL), "kontur.c:88380:101") != ((u8)0LL));
+			_lazy34 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)5LL), "kontur.c:88389:101") != ((u8)0LL));
 		}
 		bool _lazy35 = _lazy34;
 		if (!_lazy35) {
-			_lazy35 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)6LL), "kontur.c:88380:119") != ((u8)0LL));
+			_lazy35 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)6LL), "kontur.c:88389:119") != ((u8)0LL));
 		}
 		bool _lazy36 = _lazy35;
 		if (!_lazy36) {
-			_lazy36 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)7LL), "kontur.c:88380:137") != ((u8)0LL));
+			_lazy36 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)7LL), "kontur.c:88389:137") != ((u8)0LL));
 		}
 		if (_lazy36) {
 			k__cli_fatal(__kontur_v_invalid);
@@ -739342,15 +739403,15 @@ static k_String k__web_decode(k_str __kontur_v_encoded, bool __kontur_v_wasm) {
 	} else {
 		bool _lazy37 = ((__kontur_v_result).len < ((k_int)18LL));
 		if (!_lazy37) {
-			_lazy37 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)0LL), "kontur.c:88383:44") != ((u8)31LL));
+			_lazy37 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)0LL), "kontur.c:88392:44") != ((u8)31LL));
 		}
 		bool _lazy38 = _lazy37;
 		if (!_lazy38) {
-			_lazy38 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)1LL), "kontur.c:88383:63") != ((u8)139LL));
+			_lazy38 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)1LL), "kontur.c:88392:63") != ((u8)139LL));
 		}
 		bool _lazy39 = _lazy38;
 		if (!_lazy39) {
-			_lazy39 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)2LL), "kontur.c:88383:83") != ((u8)8LL));
+			_lazy39 = (k_str_at(k_String_view(__kontur_v_result), ((k_int)2LL), "kontur.c:88392:83") != ((u8)8LL));
 		}
 		if (_lazy39) {
 			k__cli_fatal(__kontur_v_invalid);
@@ -739684,7 +739745,7 @@ static k_int k__web_publish(k_int __kontur_v_folder, k_str __kontur_v_loader, bo
 	k_str _eval7 = __kontur_v_loader;
 	k_int _eval8 = ((k_int)((u64)(__kontur_v_start) + (u64)((__kontur_v_begin).len)));
 	k_int _eval9 = __kontur_v_finish;
-	k_String _evaluated10 = k__web_decode(k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:88438:36"), false);
+	k_String _evaluated10 = k__web_decode(k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:88447:36"), false);
 	k_String __kontur_v_packed = _evaluated10;
 	k_String __kontur_v_script = ((k_String){0});
 	bool __kontur_v_xz = ((__kontur_v_decoder).len != ((k_int)0LL));
@@ -739731,7 +739792,7 @@ static k_int k__web_publish(k_int __kontur_v_folder, k_str __kontur_v_loader, bo
 	if (_lazy22) {
 		k_str _eval23 = __kontur_v_loader;
 		k_int _eval24 = __kontur_v_start;
-		k_String_push(&__kontur_v_script, k_str_slice(_eval23, 0, _eval24, false, "kontur.c:88450:31"));
+		k_String_push(&__kontur_v_script, k_str_slice(_eval23, 0, _eval24, false, "kontur.c:88459:31"));
 		(void)(((void)0));
 		if (__kontur_v_xz) {
 			k_String * _eval25 = &__kontur_v_script;
@@ -739761,7 +739822,7 @@ static k_int k__web_publish(k_int __kontur_v_folder, k_str __kontur_v_loader, bo
 		}
 		k_str _eval30 = __kontur_v_loader;
 		k_int _eval31 = __kontur_v_finish;
-		k_String_push(&__kontur_v_script, k_str_slice(_eval30, _eval31, 0, true, "kontur.c:88460:31"));
+		k_String_push(&__kontur_v_script, k_str_slice(_eval30, _eval31, 0, true, "kontur.c:88469:31"));
 		(void)(((void)0));
 	}
 	k_int _evaluated32 = kc_sh_fs(((k_int)(((k_int)8LL))), ((k_int)(__kontur_v_folder)), ((k_int)(((k_int)0LL))));
@@ -740202,14 +740263,14 @@ static k_int k__self_web(k_int __kontur_v_root, k_int __kontur_v_args) {
 			k_str _eval83 = k_String_view(__kontur_v_loader);
 			k_int _eval84 = (k_c_k__web_decoder_marker).len;
 			k_int _eval85 = __kontur_v_end;
-			k_int _evaluated86 = k__web_publish(((k_int)(__kontur_v_folder)), k_str_slice(_eval81, _eval82, 0, true, "kontur.c:88535:50"), __kontur_v_single, k_str_slice(_eval83, _eval84, _eval85, false, "kontur.c:88535:77"));
+			k_int _evaluated86 = k__web_publish(((k_int)(__kontur_v_folder)), k_str_slice(_eval81, _eval82, 0, true, "kontur.c:88544:50"), __kontur_v_single, k_str_slice(_eval83, _eval84, _eval85, false, "kontur.c:88544:77"));
 			k_int _r87 = ((k_int)(_evaluated86));
 			k_String_drop(&__kontur_v_loader);
 			return _r87;
 		}
 		k_str _eval88 = k_String_view(__kontur_v_loader);
 		k_int _eval89 = ((k_int)((u64)(__kontur_v_end) + (u64)(((k_int)1LL))));
-		k_int _evaluated90 = k__web_publish(((k_int)(__kontur_v_folder)), k_str_slice(_eval88, _eval89, 0, true, "kontur.c:88537:46"), __kontur_v_single, K_STR(""));
+		k_int _evaluated90 = k__web_publish(((k_int)(__kontur_v_folder)), k_str_slice(_eval88, _eval89, 0, true, "kontur.c:88546:46"), __kontur_v_single, K_STR(""));
 		k_int _r91 = ((k_int)(_evaluated90));
 		k_String_drop(&__kontur_v_loader);
 		return _r91;
@@ -740252,7 +740313,7 @@ static k_String k__text_replace(k_str __kontur_v_s, k_str __kontur_v_what, k_str
 			k_str _eval5 = __kontur_v_s;
 			k_int _eval6 = __kontur_v_first;
 			k_int _eval7 = __kontur_v_i;
-			k_String_push(&__kontur_v_out, k_str_slice(_eval5, _eval6, _eval7, false, "kontur.c:88559:23"));
+			k_String_push(&__kontur_v_out, k_str_slice(_eval5, _eval6, _eval7, false, "kontur.c:88568:23"));
 			(void)(((void)0));
 			k_String_push(&__kontur_v_out, __kontur_v_replacement);
 			(void)(((void)0));
@@ -740262,7 +740323,7 @@ static k_String k__text_replace(k_str __kontur_v_s, k_str __kontur_v_what, k_str
 	}
 	k_str _eval9 = __kontur_v_s;
 	k_int _eval10 = __kontur_v_first;
-	k_String_push(&__kontur_v_out, k_str_slice(_eval9, _eval10, 0, true, "kontur.c:88563:19"));
+	k_String_push(&__kontur_v_out, k_str_slice(_eval9, _eval10, 0, true, "kontur.c:88572:19"));
 	(void)(((void)0));
 	k_String _evaluated11 = k_String_take(&__kontur_v_out);
 	k_String _r12 = _evaluated11;
@@ -740271,7 +740332,7 @@ static k_String k__text_replace(k_str __kontur_v_s, k_str __kontur_v_what, k_str
 }
 
 static k_int k__doc_space(k_str __kontur_v_text, k_int __kontur_v_i) {
-	u8 __kontur_v_a = k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88569:18");
+	u8 __kontur_v_a = k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88578:18");
 	bool _lazy1 = (__kontur_v_a == ((u8)32LL));
 	if (!_lazy1) {
 		bool _lazy2 = (__kontur_v_a >= ((u8)9LL));
@@ -740300,7 +740361,7 @@ static k_int k__doc_space(k_str __kontur_v_text, k_int __kontur_v_i) {
 		k_int _r7 = ((k_int)(((k_int)0LL)));
 		return _r7;
 	}
-	u8 __kontur_v_b = k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:88576:18");
+	u8 __kontur_v_b = k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:88585:18");
 	bool _lazy8 = (__kontur_v_a == ((u8)194LL));
 	if (_lazy8) {
 		bool _lazy9 = (__kontur_v_b == ((u8)133LL));
@@ -740317,7 +740378,7 @@ static k_int k__doc_space(k_str __kontur_v_text, k_int __kontur_v_i) {
 		k_int _r11 = ((k_int)(((k_int)0LL)));
 		return _r11;
 	}
-	u8 __kontur_v_c = k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:88583:18");
+	u8 __kontur_v_c = k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)2LL)))), "kontur.c:88592:18");
 	bool _lazy12 = (__kontur_v_a == ((u8)225LL));
 	if (_lazy12) {
 		_lazy12 = (__kontur_v_b == ((u8)154LL));
@@ -740411,7 +740472,7 @@ static k_str k__doc_trim(k_str __kontur_v_text) {
 			for (;;) {
 				bool _lazy6 = (__kontur_v_i > __kontur_v_first);
 				if (_lazy6) {
-					_lazy6 = ((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88603:35") & ((u8)192LL)) == ((u8)128LL));
+					_lazy6 = ((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88612:35") & ((u8)192LL)) == ((u8)128LL));
 				}
 				bool _condition7 = _lazy6;
 				if (!_condition7) break;
@@ -740435,7 +740496,7 @@ static k_str k__doc_trim(k_str __kontur_v_text) {
 	k_str _eval15 = __kontur_v_text;
 	k_int _eval16 = __kontur_v_first;
 	k_int _eval17 = __kontur_v_last;
-	k_str _r18 = k_str_slice(_eval15, _eval16, _eval17, false, "kontur.c:88611:20");
+	k_str _r18 = k_str_slice(_eval15, _eval16, _eval17, false, "kontur.c:88620:20");
 	return _r18;
 }
 
@@ -740449,7 +740510,7 @@ static k_str k__doc_newlines(k_str __kontur_v_text, bool __kontur_v_both) {
 		}
 		bool _lazy2 = _lazy1;
 		if (_lazy2) {
-			_lazy2 = (k_str_at(__kontur_v_text, __kontur_v_first, "kontur.c:88616:41") == ((u8)10LL));
+			_lazy2 = (k_str_at(__kontur_v_text, __kontur_v_first, "kontur.c:88625:41") == ((u8)10LL));
 		}
 		bool _condition3 = _lazy2;
 		if (!_condition3) break;
@@ -740462,7 +740523,7 @@ static k_str k__doc_newlines(k_str __kontur_v_text, bool __kontur_v_both) {
 	for (;;) {
 		bool _lazy6 = (__kontur_v_first < __kontur_v_last);
 		if (_lazy6) {
-			_lazy6 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_last) - (u64)(((k_int)1LL)))), "kontur.c:88619:33") == ((u8)10LL));
+			_lazy6 = (k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_last) - (u64)(((k_int)1LL)))), "kontur.c:88628:33") == ((u8)10LL));
 		}
 		bool _condition7 = _lazy6;
 		if (!_condition7) break;
@@ -740475,7 +740536,7 @@ static k_str k__doc_newlines(k_str __kontur_v_text, bool __kontur_v_both) {
 	k_str _eval10 = __kontur_v_text;
 	k_int _eval11 = __kontur_v_first;
 	k_int _eval12 = __kontur_v_last;
-	k_str _r13 = k_str_slice(_eval10, _eval11, _eval12, false, "kontur.c:88622:20");
+	k_str _r13 = k_str_slice(_eval10, _eval11, _eval12, false, "kontur.c:88631:20");
 	return _r13;
 }
 
@@ -740486,7 +740547,7 @@ static k_String k__html_escape(k_str __kontur_v_text) {
 	k_int _limit2 = (__kontur_v_text).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			u8 __kontur_v_byte = k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88629:25");
+			u8 __kontur_v_byte = k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88638:25");
 			bool _lazy4 = (__kontur_v_byte == ((u8)38LL));
 			if (!_lazy4) {
 				_lazy4 = (__kontur_v_byte == ((u8)60LL));
@@ -740499,7 +740560,7 @@ static k_String k__html_escape(k_str __kontur_v_text) {
 				k_str _eval6 = __kontur_v_text;
 				k_int _eval7 = __kontur_v_start;
 				k_int _eval8 = __kontur_v_i;
-				k_String_push(&__kontur_v_result, k_str_slice(_eval6, _eval7, _eval8, false, "kontur.c:88631:33"));
+				k_String_push(&__kontur_v_result, k_str_slice(_eval6, _eval7, _eval8, false, "kontur.c:88640:33"));
 				(void)(((void)0));
 				k_str _choice9 = {0};
 				if ((__kontur_v_byte == ((u8)38LL))) {
@@ -740522,7 +740583,7 @@ static k_String k__html_escape(k_str __kontur_v_text) {
 	}
 	k_str _eval12 = __kontur_v_text;
 	k_int _eval13 = __kontur_v_start;
-	k_String_push(&__kontur_v_result, k_str_slice(_eval12, _eval13, 0, true, "kontur.c:88636:25"));
+	k_String_push(&__kontur_v_result, k_str_slice(_eval12, _eval13, 0, true, "kontur.c:88645:25"));
 	(void)(((void)0));
 	k_String _evaluated14 = k_String_take(&__kontur_v_result);
 	k_String _r15 = _evaluated14;
@@ -740535,18 +740596,18 @@ static bool k__doc_id(k_str __kontur_v_name) {
 	k_int _limit2 = (__kontur_v_name).len;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			bool _evaluated4 = k__letter(k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:88642:28"));
+			bool _evaluated4 = k__letter(k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:88651:28"));
 			bool _evaluated5 = (!_evaluated4);
 			bool _lazy6 = _evaluated5;
 			if (_lazy6) {
-				bool _evaluated7 = k__digit(k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:88642:47"));
+				bool _evaluated7 = k__digit(k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:88651:47"));
 				bool _evaluated8 = (!_evaluated7);
 				_lazy6 = _evaluated8;
 			}
 			bool _evaluated9 = _lazy6;
 			bool _lazy10 = _evaluated9;
 			if (_lazy10) {
-				_lazy10 = (k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:88642:59") != ((u8)45LL));
+				_lazy10 = (k_str_at(__kontur_v_name, __kontur_v_i, "kontur.c:88651:59") != ((u8)45LL));
 			}
 			bool _evaluated11 = _lazy10;
 			if (_evaluated11) {
@@ -740567,7 +740628,7 @@ static k_String k__doc_slug(k_str __kontur_v_text) {
 		bool _condition1 = (__kontur_v_i < (__kontur_v_text).len);
 		if (!_condition1) break;
 		{
-			if ((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88654:20") == ((u8)60LL))) {
+			if ((k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88663:20") == ((u8)60LL))) {
 				k_int _evaluated2 = k__text_find(__kontur_v_text, K_STR(">"), ((k_int)(((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))))));
 				k_int __kontur_v_end = ((k_int)(_evaluated2));
 				if ((__kontur_v_end >= ((k_int)0LL))) {
@@ -740576,7 +740637,7 @@ static k_String k__doc_slug(k_str __kontur_v_text) {
 					continue;
 				}
 			}
-			k_int __kontur_v_code = ((k_int)(((k_int)k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88661:29"))));
+			k_int __kontur_v_code = ((k_int)(((k_int)k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:88670:29"))));
 			k_int _choice4 = {0};
 			if ((__kontur_v_code < ((k_int)128LL))) {
 				_choice4 = ((k_int)(((k_int)1LL)));
@@ -740587,7 +740648,7 @@ static k_String k__doc_slug(k_str __kontur_v_text) {
 			k_int _evaluated6 = _choice4;
 			k_int __kontur_v_width = ((k_int)(_evaluated6));
 			if ((__kontur_v_width == ((k_int)2LL))) {
-				k_int _assigned7 = ((k_int)((((k_int)((u64)((__kontur_v_code & ((k_int)31LL))) << ((((k_int)6LL)) & 63))) | (((k_int)k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:88664:54")) & ((k_int)63LL)))));
+				k_int _assigned7 = ((k_int)((((k_int)((u64)((__kontur_v_code & ((k_int)31LL))) << ((((k_int)6LL)) & 63))) | (((k_int)k_str_at(__kontur_v_text, ((k_int)((u64)(__kontur_v_i) + (u64)(((k_int)1LL)))), "kontur.c:88673:54")) & ((k_int)63LL)))));
 				__kontur_v_code = _assigned7;
 			} else {
 				if ((__kontur_v_width != ((k_int)1LL))) {
@@ -740696,13 +740757,13 @@ static k__DocHeading k__doc_heading(k_str __kontur_v_raw) {
 	k_int _eval6 = ((k_int)(_evaluated5));
 	k_int _evaluated7 = ((void)_eval2, (void)_eval6, ((k_int)((u64)(_eval2) - (u64)(_eval6))));
 	k_int _eval8 = _evaluated7;
-	k_str _evaluated9 = k_str_slice(_eval1, 0, _eval8, false, "kontur.c:88706:21");
+	k_str _evaluated9 = k_str_slice(_eval1, 0, _eval8, false, "kontur.c:88715:21");
 	k_str __kontur_v_text = _evaluated9;
 	k_int __kontur_v_level = ((k_int)(((k_int)0LL)));
 	for (;;) {
 		bool _lazy10 = (__kontur_v_level < (__kontur_v_text).len);
 		if (_lazy10) {
-			_lazy10 = (k_str_at(__kontur_v_text, __kontur_v_level, "kontur.c:88708:37") == ((u8)35LL));
+			_lazy10 = (k_str_at(__kontur_v_text, __kontur_v_level, "kontur.c:88717:37") == ((u8)35LL));
 		}
 		bool _lazy11 = _lazy10;
 		if (_lazy11) {
@@ -740726,14 +740787,14 @@ static k__DocHeading k__doc_heading(k_str __kontur_v_raw) {
 	}
 	bool _lazy17 = _lazy16;
 	if (!_lazy17) {
-		_lazy17 = (k_str_at(__kontur_v_text, __kontur_v_level, "kontur.c:88711:67") != ((u8)32LL));
+		_lazy17 = (k_str_at(__kontur_v_text, __kontur_v_level, "kontur.c:88720:67") != ((u8)32LL));
 	}
 	if (_lazy17) {
 		k__DocHeading _r18 = ((k__DocHeading){0});
 		return _r18;
 	}
 	k_int __kontur_v_start = ((k_int)(((k_int)((u64)(__kontur_v_level) + (u64)(((k_int)1LL))))));
-	if ((k_str_at(__kontur_v_text, ((k_int)((u64)((__kontur_v_text).len) - (u64)(((k_int)1LL)))), "kontur.c:88715:16") == ((u8)125LL))) {
+	if ((k_str_at(__kontur_v_text, ((k_int)((u64)((__kontur_v_text).len) - (u64)(((k_int)1LL)))), "kontur.c:88724:16") == ((u8)125LL))) {
 		k_int __kontur_v_open = ((k_int)(((k_int)((u64)((__kontur_v_text).len) - (u64)(((k_int)4LL))))));
 		for (;;) {
 			bool _condition19 = (__kontur_v_open > __kontur_v_start);
@@ -740744,13 +740805,13 @@ static k__DocHeading k__doc_heading(k_str __kontur_v_raw) {
 					k_str _eval21 = __kontur_v_text;
 					k_int _eval22 = ((k_int)((u64)(__kontur_v_open) + (u64)(((k_int)3LL))));
 					k_int _eval23 = ((k_int)((u64)((__kontur_v_text).len) - (u64)(((k_int)1LL))));
-					k_str __kontur_v_id = k_str_slice(_eval21, _eval22, _eval23, false, "kontur.c:88719:32");
+					k_str __kontur_v_id = k_str_slice(_eval21, _eval22, _eval23, false, "kontur.c:88728:32");
 					bool _evaluated24 = k__doc_id(__kontur_v_id);
 					if (_evaluated24) {
 						k_str _eval25 = __kontur_v_text;
 						k_int _eval26 = __kontur_v_start;
 						k_int _eval27 = __kontur_v_open;
-						k_String _evaluated28 = k_String_from(k_str_slice(_eval25, _eval26, _eval27, false, "kontur.c:88721:54"));
+						k_String _evaluated28 = k_String_from(k_str_slice(_eval25, _eval26, _eval27, false, "kontur.c:88730:54"));
 						k_String _eval29 = _evaluated28;
 						k_String _evaluated30 = k_String_from(__kontur_v_id);
 						k_String _eval31 = _evaluated30;
@@ -740769,11 +740830,11 @@ static k__DocHeading k__doc_heading(k_str __kontur_v_raw) {
 	}
 	k_str _eval37 = __kontur_v_text;
 	k_int _eval38 = __kontur_v_start;
-	k_String _evaluated39 = k_String_from(k_str_slice(_eval37, _eval38, 0, true, "kontur.c:88728:38"));
+	k_String _evaluated39 = k_String_from(k_str_slice(_eval37, _eval38, 0, true, "kontur.c:88737:38"));
 	k_String _eval40 = _evaluated39;
 	k_str _eval41 = __kontur_v_text;
 	k_int _eval42 = __kontur_v_start;
-	k_String _evaluated43 = k__doc_slug(k_str_slice(_eval41, _eval42, 0, true, "kontur.c:88728:74"));
+	k_String _evaluated43 = k__doc_slug(k_str_slice(_eval41, _eval42, 0, true, "kontur.c:88737:74"));
 	k_String _eval44 = _evaluated43;
 	k_int _eval45 = ((k_int)(__kontur_v_level));
 	k__DocHeading _evaluated46 = ((void)_eval40, (void)_eval44, (void)_eval45, ((k__DocHeading){.__kontur_v_title = _eval40, .__kontur_v_id = _eval44, .__kontur_v_level = ((k_int)(_eval45))}));
@@ -740786,7 +740847,7 @@ static k_int k__doc_next_word(k_str __kontur_v_info, k_int __kontur_v_at) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_i < (__kontur_v_info).len);
 		if (_lazy1) {
-			bool _evaluated2 = k__sh_space(k_str_at(__kontur_v_info, __kontur_v_i, "kontur.c:88733:43"));
+			bool _evaluated2 = k__sh_space(k_str_at(__kontur_v_info, __kontur_v_i, "kontur.c:88742:43"));
 			bool _evaluated3 = (!_evaluated2);
 			_lazy1 = _evaluated3;
 		}
@@ -740812,7 +740873,7 @@ static void k__doc_attributes(k__DocFence *__kontur_v_fence, k_str __kontur_v_in
 	} else {
 		k_str _eval3 = __kontur_v_info;
 		k_int _eval4 = __kontur_v_first;
-		k_String _evaluated5 = k_String_from(k_str_slice(_eval3, 0, _eval4, false, "kontur.c:88741:52"));
+		k_String _evaluated5 = k_String_from(k_str_slice(_eval3, 0, _eval4, false, "kontur.c:88750:52"));
 		_choice2 = _evaluated5;
 	}
 	k_String _evaluated6 = k_String_take(&_choice2);
@@ -740843,7 +740904,7 @@ static void k__doc_attributes(k__DocFence *__kontur_v_fence, k_str __kontur_v_in
 		if (!_condition11) break;
 		k_TempMark _tm12 = k_temp_mark();
 		{
-			bool _evaluated13 = k__sh_space(k_str_at(__kontur_v_info, __kontur_v_first, "kontur.c:88747:29"));
+			bool _evaluated13 = k__sh_space(k_str_at(__kontur_v_info, __kontur_v_first, "kontur.c:88756:29"));
 			if (_evaluated13) {
 				k_int _old14 = __kontur_v_first;
 				k_int _rhs15 = ((k_int)(((k_int)1LL)));
@@ -740856,7 +740917,7 @@ static void k__doc_attributes(k__DocFence *__kontur_v_fence, k_str __kontur_v_in
 				k_str _v17;
 				k_str _eval18 = __kontur_v_info;
 				k_int _eval19 = ((k_int)((u64)(__kontur_v_first) + (u64)(((k_int)9LL))));
-				k_str _evaluated20 = k__doc_trim(k_str_slice(_eval18, _eval19, 0, true, "kontur.c:88752:51"));
+				k_str _evaluated20 = k__doc_trim(k_str_slice(_eval18, _eval19, 0, true, "kontur.c:88761:51"));
 				k_str * _eval21 = (_v17 = _evaluated20, &_v17);
 				k_String _evaluated22 = ((void)_eval21, k_String_from((*_eval21)));
 				k_String _assigned23 = _evaluated22;
@@ -740873,7 +740934,7 @@ static void k__doc_attributes(k__DocFence *__kontur_v_fence, k_str __kontur_v_in
 			k_str _eval27 = __kontur_v_info;
 			k_int _eval28 = __kontur_v_first;
 			k_int _eval29 = __kontur_v_end;
-			k_str __kontur_v_attr = k_str_slice(_eval27, _eval28, _eval29, false, "kontur.c:88756:26");
+			k_str __kontur_v_attr = k_str_slice(_eval27, _eval28, _eval29, false, "kontur.c:88765:26");
 			bool _lazy30 = __kontur_v_mode;
 			if (_lazy30) {
 				bool _lazy31 = k_str_eq(__kontur_v_attr, K_STR("run"));
@@ -740975,7 +741036,7 @@ static void k__doc_attributes(k__DocFence *__kontur_v_fence, k_str __kontur_v_in
 						}
 						k_str _eval61 = __kontur_v_attr;
 						k_int _eval62 = ((k_int)3LL);
-						bool _evaluated63 = k__doc_id(k_str_slice(_eval61, _eval62, 0, true, "kontur.c:88768:32"));
+						bool _evaluated63 = k__doc_id(k_str_slice(_eval61, _eval62, 0, true, "kontur.c:88777:32"));
 						bool _evaluated64 = (!_evaluated63);
 						if (_evaluated64) {
 							bool _evaluated65 = kc_english();
@@ -741003,7 +741064,7 @@ static void k__doc_attributes(k__DocFence *__kontur_v_fence, k_str __kontur_v_in
 						}
 						k_str _eval72 = __kontur_v_attr;
 						k_int _eval73 = ((k_int)3LL);
-						k_String _evaluated74 = k_String_from(k_str_slice(_eval72, _eval73, 0, true, "kontur.c:88771:32"));
+						k_String _evaluated74 = k_String_from(k_str_slice(_eval72, _eval73, 0, true, "kontur.c:88780:32"));
 						k_String _assigned75 = _evaluated74;
 						{
 							k_String _n76 = _assigned75;
@@ -741051,7 +741112,7 @@ static void k__doc_attributes(k__DocFence *__kontur_v_fence, k_str __kontur_v_in
 }
 
 static k__DocFence k__doc_fence(List_String __kontur_v_lines, k_int __kontur_v_at, k_str __kontur_v_source) {
-	k_str _evaluated1 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_at, "kontur.c:88783:31"))));
+	k_str _evaluated1 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_at, "kontur.c:88792:31"))));
 	k_str __kontur_v_line = _evaluated1;
 	bool _evaluated2 = k__sh_starts(__kontur_v_line, K_STR("```"));
 	bool _evaluated3 = (!_evaluated2);
@@ -741067,7 +741128,7 @@ static k__DocFence k__doc_fence(List_String __kontur_v_lines, k_int __kontur_v_a
 	k__DocFence * _eval9 = &__kontur_v_fence;
 	k_str _eval10 = __kontur_v_line;
 	k_int _eval11 = ((k_int)3LL);
-	k_str _evaluated12 = k__doc_trim(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:88788:45"));
+	k_str _evaluated12 = k__doc_trim(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:88797:45"));
 	k_str _eval13 = _evaluated12;
 	((void)_eval9, (void)_eval13, k__doc_attributes(_eval9, _eval13));
 	(void)(((void)0));
@@ -741075,7 +741136,7 @@ static k__DocFence k__doc_fence(List_String __kontur_v_lines, k_int __kontur_v_a
 	k_int _limit15 = (__kontur_v_lines).len;
 	for (k_int __kontur_v_i = _start14, _end16 = _limit15; __kontur_v_i < _end16; __kontur_v_i++) {
 		{
-			k_str _evaluated17 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:88790:40"))));
+			k_str _evaluated17 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:88799:40"))));
 			k_str _eval18 = _evaluated17;
 			k_str _eval19 = K_STR("```");
 			bool _evaluated20 = ((void)_eval18, (void)_eval19, k__sh_starts(_eval18, _eval19));
@@ -741091,7 +741152,7 @@ static k__DocFence k__doc_fence(List_String __kontur_v_lines, k_int __kontur_v_a
 				k_String_push(&(__kontur_v_fence).__kontur_v_code, K_STR("\n"));
 				(void)(((void)0));
 			}
-			k_String_push(&(__kontur_v_fence).__kontur_v_code, k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:88797:34"))));
+			k_String_push(&(__kontur_v_fence).__kontur_v_code, k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:88806:34"))));
 			(void)(((void)0));
 		}
 	}
@@ -741230,7 +741291,7 @@ static k_String k__doc_hide_code(k_str __kontur_v_input, List_String *__kontur_v
 					k_str _eval9 = __kontur_v_input;
 					k_int _eval10 = __kontur_v_first;
 					k_int _eval11 = __kontur_v_end;
-					bool _evaluated12 = k__kb_contains(k_str_slice(_eval9, _eval10, _eval11, false, "kontur.c:88832:53"), K_STR("\001"));
+					bool _evaluated12 = k__kb_contains(k_str_slice(_eval9, _eval10, _eval11, false, "kontur.c:88841:53"), K_STR("\001"));
 					bool _evaluated13 = (!_evaluated12);
 					_lazy8 = _evaluated13;
 				}
@@ -741239,7 +741300,7 @@ static k_String k__doc_hide_code(k_str __kontur_v_input, List_String *__kontur_v
 					k_str _eval15 = __kontur_v_input;
 					k_int _eval16 = __kontur_v_first;
 					k_int _eval17 = __kontur_v_end;
-					k_str __kontur_v_code = k_str_slice(_eval15, _eval16, _eval17, false, "kontur.c:88833:35");
+					k_str __kontur_v_code = k_str_slice(_eval15, _eval16, _eval17, false, "kontur.c:88842:35");
 					k_int _evaluated18 = k__source_width(__kontur_v_code);
 					k_int _eval19 = ((k_int)(_evaluated18));
 					k_int _eval20 = ((k_int)(((k_int)24LL)));
@@ -741279,7 +741340,7 @@ static k_String k__doc_hide_code(k_str __kontur_v_input, List_String *__kontur_v
 					continue;
 				}
 			}
-			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_input, __kontur_v_at, "kontur.c:88841:27"));
+			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_input, __kontur_v_at, "kontur.c:88850:27"));
 			(void)(((void)0));
 			k_int _old32 = __kontur_v_at;
 			k_int _rhs33 = ((k_int)(((k_int)1LL)));
@@ -741312,7 +741373,7 @@ static k_String k__doc_bold(k_str __kontur_v_input) {
 					k_str _eval7 = __kontur_v_input;
 					k_int _eval8 = ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL))));
 					k_int _eval9 = __kontur_v_end;
-					k_text_str(&_tx6, k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:88854:40"));
+					k_text_str(&_tx6, k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:88863:40"));
 					((void)_eval5, (k_text_str(&_tx6, K_STR("</b>")), k_text_into(_eval5, &_tx6)));
 					(void)(((void)0));
 					k_text_free(&_tx6);
@@ -741322,7 +741383,7 @@ static k_String k__doc_bold(k_str __kontur_v_input) {
 					continue;
 				}
 			}
-			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_input, __kontur_v_at, "kontur.c:88859:27"));
+			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_input, __kontur_v_at, "kontur.c:88868:27"));
 			(void)(((void)0));
 			k_int _old11 = __kontur_v_at;
 			k_int _rhs12 = ((k_int)(((k_int)1LL)));
@@ -741344,7 +741405,7 @@ static k_String k__doc_links(k_str __kontur_v_input) {
 		if (!_condition1) break;
 		k_TempMark _tm2 = k_temp_mark();
 		{
-			if ((k_str_at(__kontur_v_input, __kontur_v_at, "kontur.c:88869:21") == ((u8)91LL))) {
+			if ((k_str_at(__kontur_v_input, __kontur_v_at, "kontur.c:88878:21") == ((u8)91LL))) {
 				k_int _evaluated3 = k__text_find(__kontur_v_input, K_STR("]"), ((k_int)(((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL)))))));
 				k_int __kontur_v_close = ((k_int)(_evaluated3));
 				bool _lazy4 = (__kontur_v_close > ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL)))));
@@ -741353,7 +741414,7 @@ static k_String k__doc_links(k_str __kontur_v_input) {
 				}
 				bool _lazy5 = _lazy4;
 				if (_lazy5) {
-					_lazy5 = (k_str_at(__kontur_v_input, ((k_int)((u64)(__kontur_v_close) + (u64)(((k_int)1LL)))), "kontur.c:88871:68") == ((u8)40LL));
+					_lazy5 = (k_str_at(__kontur_v_input, ((k_int)((u64)(__kontur_v_close) + (u64)(((k_int)1LL)))), "kontur.c:88880:68") == ((u8)40LL));
 				}
 				if (_lazy5) {
 					k_int _evaluated6 = k__text_find(__kontur_v_input, K_STR(")"), ((k_int)(((k_int)((u64)(__kontur_v_close) + (u64)(((k_int)2LL)))))));
@@ -741362,7 +741423,7 @@ static k_String k__doc_links(k_str __kontur_v_input) {
 						k_str _eval7 = __kontur_v_input;
 						k_int _eval8 = ((k_int)((u64)(__kontur_v_close) + (u64)(((k_int)2LL))));
 						k_int _eval9 = __kontur_v_end;
-						k_String _evaluated10 = k__text_replace(k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:88874:51"), K_STR("\""), K_STR("&quot;"));
+						k_String _evaluated10 = k__text_replace(k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:88883:51"), K_STR("\""), K_STR("&quot;"));
 						k_String __kontur_v_href = _evaluated10;
 						k_String * _eval11 = &__kontur_v_out;
 						k_Text _tx12 = (k_Text){0};
@@ -741372,7 +741433,7 @@ static k_String k__doc_links(k_str __kontur_v_input) {
 						k_str _eval13 = __kontur_v_input;
 						k_int _eval14 = ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL))));
 						k_int _eval15 = __kontur_v_close;
-						k_text_str(&_tx12, k_str_slice(_eval13, _eval14, _eval15, false, "kontur.c:88875:58"));
+						k_text_str(&_tx12, k_str_slice(_eval13, _eval14, _eval15, false, "kontur.c:88884:58"));
 						((void)_eval11, (k_text_str(&_tx12, K_STR("</a>")), k_text_into(_eval11, &_tx12)));
 						(void)(((void)0));
 						k_text_free(&_tx12);
@@ -741384,7 +741445,7 @@ static k_String k__doc_links(k_str __kontur_v_input) {
 					}
 				}
 			}
-			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_input, __kontur_v_at, "kontur.c:88881:27"));
+			k_String_push_byte(&__kontur_v_out, k_str_at(__kontur_v_input, __kontur_v_at, "kontur.c:88890:27"));
 			(void)(((void)0));
 			k_int _old17 = __kontur_v_at;
 			k_int _rhs18 = ((k_int)(((k_int)1LL)));
@@ -741430,13 +741491,13 @@ static k_String k__doc_inline(k_str __kontur_v_input) {
 		bool _condition9 = (__kontur_v_at < (__kontur_v_text).len);
 		if (!_condition9) break;
 		{
-			if ((k_str_at(k_String_view(__kontur_v_text), __kontur_v_at, "kontur.c:88899:20") == ((u8)1LL))) {
+			if ((k_str_at(k_String_view(__kontur_v_text), __kontur_v_at, "kontur.c:88908:20") == ((u8)1LL))) {
 				k_int __kontur_v_end = ((k_int)(((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL))))));
 				k_int __kontur_v_index = ((k_int)(((k_int)0LL)));
 				for (;;) {
 					bool _lazy10 = (__kontur_v_end < (__kontur_v_text).len);
 					if (_lazy10) {
-						bool _evaluated11 = k__digit(k_str_at(k_String_view(__kontur_v_text), __kontur_v_end, "kontur.c:88901:49"));
+						bool _evaluated11 = k__digit(k_str_at(k_String_view(__kontur_v_text), __kontur_v_end, "kontur.c:88910:49"));
 						_lazy10 = _evaluated11;
 					}
 					bool _evaluated12 = _lazy10;
@@ -741448,7 +741509,7 @@ static k_String k__doc_inline(k_str __kontur_v_input) {
 					bool _condition15 = _evaluated14;
 					if (!_condition15) break;
 					{
-						k_int _assigned16 = ((k_int)(((k_int)((u64)(((k_int)((u64)(((k_int)((u64)(__kontur_v_index) * (u64)(((k_int)10LL))))) + (u64)(((k_int)k_str_at(k_String_view(__kontur_v_text), __kontur_v_end, "kontur.c:88902:50")))))) - (u64)(((k_int)48LL))))));
+						k_int _assigned16 = ((k_int)(((k_int)((u64)(((k_int)((u64)(((k_int)((u64)(__kontur_v_index) * (u64)(((k_int)10LL))))) + (u64)(((k_int)k_str_at(k_String_view(__kontur_v_text), __kontur_v_end, "kontur.c:88911:50")))))) - (u64)(((k_int)48LL))))));
 						__kontur_v_index = _assigned16;
 						k_int _old17 = __kontur_v_end;
 						k_int _rhs18 = ((k_int)(((k_int)1LL)));
@@ -741461,21 +741522,21 @@ static k_String k__doc_inline(k_str __kontur_v_input) {
 				}
 				bool _lazy20 = _lazy19;
 				if (_lazy20) {
-					_lazy20 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_end, "kontur.c:88905:58") == ((u8)1LL));
+					_lazy20 = (k_str_at(k_String_view(__kontur_v_text), __kontur_v_end, "kontur.c:88914:58") == ((u8)1LL));
 				}
 				bool _lazy21 = _lazy20;
 				if (_lazy21) {
 					_lazy21 = (__kontur_v_index < (__kontur_v_codes).len);
 				}
 				if (_lazy21) {
-					k_String_push(&__kontur_v_out, k_String_view((*List_String_at(&__kontur_v_codes, __kontur_v_index, "kontur.c:88906:36"))));
+					k_String_push(&__kontur_v_out, k_String_view((*List_String_at(&__kontur_v_codes, __kontur_v_index, "kontur.c:88915:36"))));
 					(void)(((void)0));
 					k_int _assigned22 = ((k_int)(((k_int)((u64)(__kontur_v_end) + (u64)(((k_int)1LL))))));
 					__kontur_v_at = _assigned22;
 					continue;
 				}
 			}
-			k_String_push_byte(&__kontur_v_out, k_str_at(k_String_view(__kontur_v_text), __kontur_v_at, "kontur.c:88911:26"));
+			k_String_push_byte(&__kontur_v_out, k_str_at(k_String_view(__kontur_v_text), __kontur_v_at, "kontur.c:88920:26"));
 			(void)(((void)0));
 			k_int _old23 = __kontur_v_at;
 			k_int _rhs24 = ((k_int)(((k_int)1LL)));
@@ -741517,7 +741578,7 @@ static bool k__doc_count(k_str __kontur_v_line) {
 	k_int _limit8 = __kontur_v_i;
 	for (k_int __kontur_v_j = _start7, _end9 = _limit8; __kontur_v_j < _end9; __kontur_v_j++) {
 		{
-			bool _evaluated10 = k__sh_space(k_str_at(__kontur_v_line, __kontur_v_j, "kontur.c:88931:29"));
+			bool _evaluated10 = k__sh_space(k_str_at(__kontur_v_line, __kontur_v_j, "kontur.c:88940:29"));
 			if (_evaluated10) {
 				bool _r11 = false;
 				return _r11;
@@ -741580,11 +741641,11 @@ static k__ExampleDiagnostic k__doc_error(k_str __kontur_v_line) {
 	k_int _limit5 = (__kontur_v_line).len;
 	for (k_int __kontur_v_at = _start4, _end6 = _limit5; __kontur_v_at < _end6; __kontur_v_at++) {
 		{
-			bool _evaluated7 = k__sh_space(k_str_at(__kontur_v_line, __kontur_v_at, "kontur.c:88952:29"));
+			bool _evaluated7 = k__sh_space(k_str_at(__kontur_v_line, __kontur_v_at, "kontur.c:88961:29"));
 			if (_evaluated7) {
 				break;
 			}
-			bool _lazy8 = (k_str_at(__kontur_v_line, __kontur_v_at, "kontur.c:88955:20") != ((u8)58LL));
+			bool _lazy8 = (k_str_at(__kontur_v_line, __kontur_v_at, "kontur.c:88964:20") != ((u8)58LL));
 			if (!_lazy8) {
 				_lazy8 = (__kontur_v_at == ((k_int)0LL));
 			}
@@ -741599,7 +741660,7 @@ static k__ExampleDiagnostic k__doc_error(k_str __kontur_v_line) {
 			}
 			bool _lazy11 = _lazy10;
 			if (!_lazy11) {
-				_lazy11 = (k_str_at(__kontur_v_line, __kontur_v_row, "kontur.c:88959:56") != ((u8)58LL));
+				_lazy11 = (k_str_at(__kontur_v_line, __kontur_v_row, "kontur.c:88968:56") != ((u8)58LL));
 			}
 			if (_lazy11) {
 				continue;
@@ -741616,11 +741677,11 @@ static k__ExampleDiagnostic k__doc_error(k_str __kontur_v_line) {
 				k_str _eval16 = __kontur_v_line;
 				k_int _eval17 = ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)1LL))));
 				k_int _eval18 = __kontur_v_row;
-				k_String _evaluated19 = k_String_from(k_str_slice(_eval16, _eval17, _eval18, false, "kontur.c:88964:52"));
+				k_String _evaluated19 = k_String_from(k_str_slice(_eval16, _eval17, _eval18, false, "kontur.c:88973:52"));
 				k_String _eval20 = _evaluated19;
 				k_str _eval21 = __kontur_v_line;
 				k_int _eval22 = ((k_int)((u64)(__kontur_v_col) + (u64)((__kontur_v_marker).len)));
-				k_String _evaluated23 = k_String_from(k_str_slice(_eval21, _eval22, 0, true, "kontur.c:88964:88"));
+				k_String _evaluated23 = k_String_from(k_str_slice(_eval21, _eval22, 0, true, "kontur.c:88973:88"));
 				k_String _eval24 = _evaluated23;
 				k__ExampleDiagnostic _evaluated25 = ((void)_eval20, (void)_eval24, ((k__ExampleDiagnostic){.__kontur_v_line = _eval20, .__kontur_v_message = _eval24}));
 				k__ExampleDiagnostic _r26 = _evaluated25;
@@ -741643,7 +741704,7 @@ static k_String k__doc_summary(k_str __kontur_v_text, bool __kontur_v_errors) {
 		_choice3 = ((k_int)(__kontur_v_line));
 	}
 	k_int _eval4 = _choice3;
-	k_str __kontur_v_first = k_str_slice(_eval2, 0, _eval4, false, "kontur.c:88972:23");
+	k_str __kontur_v_first = k_str_slice(_eval2, 0, _eval4, false, "kontur.c:88981:23");
 	if (__kontur_v_errors) {
 		k__ExampleDiagnostic _evaluated5 = k__doc_error(__kontur_v_first);
 		k__ExampleDiagnostic __kontur_v_error = _evaluated5;
@@ -741668,7 +741729,7 @@ static k_String k__doc_summary(k_str __kontur_v_text, bool __kontur_v_errors) {
 			}
 			bool _lazy12 = _lazy11;
 			if (_lazy12) {
-				_lazy12 = (k_str_at(__kontur_v_first, __kontur_v_row, "kontur.c:88983:63") == ((u8)58LL));
+				_lazy12 = (k_str_at(__kontur_v_first, __kontur_v_row, "kontur.c:88992:63") == ((u8)58LL));
 			}
 			if (_lazy12) {
 				k_int _evaluated13 = k__toc_digits(__kontur_v_first, ((k_int)(((k_int)((u64)(__kontur_v_row) + (u64)(((k_int)1LL)))))));
@@ -741682,7 +741743,7 @@ static k_String k__doc_summary(k_str __kontur_v_text, bool __kontur_v_errors) {
 				if (_evaluated16) {
 					k_str _eval17 = __kontur_v_first;
 					k_int _eval18 = ((k_int)((u64)(__kontur_v_col) + (u64)(((k_int)2LL))));
-					k_String _evaluated19 = k_String_from(k_str_slice(_eval17, _eval18, 0, true, "kontur.c:88986:37"));
+					k_String _evaluated19 = k_String_from(k_str_slice(_eval17, _eval18, 0, true, "kontur.c:88995:37"));
 					k_String _r20 = _evaluated19;
 					return _r20;
 				}
@@ -741691,7 +741752,7 @@ static k_String k__doc_summary(k_str __kontur_v_text, bool __kontur_v_errors) {
 			if (_evaluated21) {
 				k_str _eval22 = __kontur_v_first;
 				k_int _eval23 = ((k_int)((u64)(__kontur_v_colon) + (u64)(((k_int)2LL))));
-				k_String _evaluated24 = k_String_from(k_str_slice(_eval22, _eval23, 0, true, "kontur.c:88990:33"));
+				k_String _evaluated24 = k_String_from(k_str_slice(_eval22, _eval23, 0, true, "kontur.c:88999:33"));
 				k_String _r25 = _evaluated24;
 				return _r25;
 			}
@@ -741909,7 +741970,7 @@ static k_String k__doc_hints(k_int __kontur_v_folder, k_str __kontur_v_compiler,
 				for (;;) {
 					bool _lazy59 = (__kontur_v_start < (__kontur_v_line).len);
 					if (_lazy59) {
-						bool _evaluated60 = k__sh_space(k_str_at(__kontur_v_line, __kontur_v_start, "kontur.c:89053:54"));
+						bool _evaluated60 = k__sh_space(k_str_at(__kontur_v_line, __kontur_v_start, "kontur.c:89062:54"));
 						_lazy59 = _evaluated60;
 					}
 					bool _evaluated61 = _lazy59;
@@ -741931,7 +741992,7 @@ static k_String k__doc_hints(k_int __kontur_v_folder, k_str __kontur_v_compiler,
 						k_text_str(&_tx69, K_STR("\n"));
 						k_str _eval70 = __kontur_v_line;
 						k_int _eval71 = __kontur_v_start;
-						k_text_str(&_tx69, k_str_slice(_eval70, 0, _eval71, false, "kontur.c:89057:37"));
+						k_text_str(&_tx69, k_str_slice(_eval70, 0, _eval71, false, "kontur.c:89066:37"));
 						k_text_str(&_tx69, K_STR("// ↑ "));
 						k_text_str(&_tx69, k_String_view(__kontur_v_hint));
 						((void)_eval68, (k_text_into(_eval68, &_tx69)));
@@ -742872,7 +742933,7 @@ static bool k__doc_expectation(k_str __kontur_v_line) {
 	for (;;) {
 		bool _lazy4 = (__kontur_v_first < (__kontur_v_line).len);
 		if (_lazy4) {
-			_lazy4 = (k_str_at(__kontur_v_line, __kontur_v_first, "kontur.c:89204:37") == ((u8)32LL));
+			_lazy4 = (k_str_at(__kontur_v_line, __kontur_v_first, "kontur.c:89213:37") == ((u8)32LL));
 		}
 		bool _condition5 = _lazy4;
 		if (!_condition5) break;
@@ -742969,7 +743030,7 @@ static k__DocFixture k__doc_fixture(k_str __kontur_v_name, k_str __kontur_v_inpu
 	for (;;) {
 		bool _lazy32 = (__kontur_v_end > ((k_int)0LL));
 		if (_lazy32) {
-			k_str _evaluated33 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:89229:39"))));
+			k_str _evaluated33 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:89238:39"))));
 			k_int _evaluated34 = (_evaluated33).len;
 			k_int _eval35 = ((k_int)(_evaluated34));
 			k_int _eval36 = ((k_int)(((k_int)0LL)));
@@ -742989,7 +743050,7 @@ static k__DocFixture k__doc_fixture(k_str __kontur_v_name, k_str __kontur_v_inpu
 	for (;;) {
 		bool _lazy42 = (__kontur_v_first < __kontur_v_end);
 		if (_lazy42) {
-			bool _evaluated43 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89233:44"))), K_STR("//"));
+			bool _evaluated43 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89242:44"))), K_STR("//"));
 			_lazy42 = _evaluated43;
 		}
 		bool _evaluated44 = _lazy42;
@@ -743001,9 +743062,9 @@ static k__DocFixture k__doc_fixture(k_str __kontur_v_name, k_str __kontur_v_inpu
 				(void)(((void)0));
 			}
 			k_String * _eval46 = &(__kontur_v_fixture).__kontur_v_description;
-			k_str _eval47 = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89237:52")));
+			k_str _eval47 = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89246:52")));
 			k_int _eval48 = ((k_int)2LL);
-			k_str _evaluated49 = k__doc_trim(k_str_slice(_eval47, _eval48, 0, true, "kontur.c:89237:59"));
+			k_str _evaluated49 = k__doc_trim(k_str_slice(_eval47, _eval48, 0, true, "kontur.c:89246:59"));
 			k_str _eval50 = _evaluated49;
 			((void)_eval46, (void)_eval50, k_String_push(_eval46, _eval50));
 			(void)(((void)0));
@@ -743015,7 +743076,7 @@ static k__DocFixture k__doc_fixture(k_str __kontur_v_name, k_str __kontur_v_inpu
 	for (;;) {
 		bool _lazy53 = (__kontur_v_first < __kontur_v_end);
 		if (_lazy53) {
-			_lazy53 = (((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89240:33"))).len == ((k_int)0LL));
+			_lazy53 = (((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89249:33"))).len == ((k_int)0LL));
 		}
 		bool _condition54 = _lazy53;
 		if (!_condition54) break;
@@ -743035,7 +743096,7 @@ static k__DocFixture k__doc_fixture(k_str __kontur_v_name, k_str __kontur_v_inpu
 				k_String_push(&(__kontur_v_fixture).__kontur_v_code, K_STR("\n"));
 				(void)(((void)0));
 			}
-			k_String_push(&(__kontur_v_fixture).__kontur_v_code, k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:89248:37"))));
+			k_String_push(&(__kontur_v_fixture).__kontur_v_code, k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:89257:37"))));
 			(void)(((void)0));
 		}
 	}
@@ -743131,11 +743192,11 @@ static List_k__DocFixture k__doc_fixtures(k_int __kontur_v_root, u8 __kontur_v_p
 			k_String __kontur_v_name = _evaluated16;
 			bool _lazy17 = ((__kontur_v_name).len < ((k_int)5LL));
 			if (!_lazy17) {
-				_lazy17 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:89274:36") != __kontur_v_prefix);
+				_lazy17 = (k_str_at(k_String_view(__kontur_v_name), ((k_int)0LL), "kontur.c:89283:36") != __kontur_v_prefix);
 			}
 			bool _lazy18 = _lazy17;
 			if (!_lazy18) {
-				bool _evaluated19 = k__digit(k_str_at(k_String_view(__kontur_v_name), ((k_int)1LL), "kontur.c:89274:64"));
+				bool _evaluated19 = k__digit(k_str_at(k_String_view(__kontur_v_name), ((k_int)1LL), "kontur.c:89283:64"));
 				bool _evaluated20 = (!_evaluated19);
 				_lazy18 = _evaluated20;
 			}
@@ -743153,7 +743214,7 @@ static List_k__DocFixture k__doc_fixtures(k_int __kontur_v_root, u8 __kontur_v_p
 			}
 			k_int _evaluated26 = k__toc_digits(k_String_view(__kontur_v_name), ((k_int)(((k_int)1LL))));
 			k_int __kontur_v_end = ((k_int)(_evaluated26));
-			if ((k_str_at(k_String_view(__kontur_v_name), __kontur_v_end, "kontur.c:89278:20") == ((u8)95LL))) {
+			if ((k_str_at(k_String_view(__kontur_v_name), __kontur_v_end, "kontur.c:89287:20") == ((u8)95LL))) {
 				if ((__kontur_v_end > __kontur_v_longest)) {
 					k_int _assigned27 = ((k_int)(__kontur_v_end));
 					__kontur_v_longest = _assigned27;
@@ -743178,7 +743239,7 @@ static List_k__DocFixture k__doc_fixtures(k_int __kontur_v_root, u8 __kontur_v_p
 			k_int _limit35 = (__kontur_v_names).len;
 			for (k_int __kontur_v_i = _start34, _end36 = _limit35; __kontur_v_i < _end36; __kontur_v_i++) {
 				{
-					if (((*List_int_at(&__kontur_v_lengths, __kontur_v_i, "kontur.c:89289:27")) == __kontur_v_n)) {
+					if (((*List_int_at(&__kontur_v_lengths, __kontur_v_i, "kontur.c:89298:27")) == __kontur_v_n)) {
 						k_int _evaluated37 = k__package_child(((k_int)(__kontur_v_folder)), k_String_view((&__kontur_v_names)->data[__kontur_v_i]));
 						k_String _evaluated38 = k__asset_text(((k_int)(_evaluated37)));
 						k_String __kontur_v_source = _evaluated38;
@@ -743382,7 +743443,7 @@ static k_int k__doc_item(k_str __kontur_v_line) {
 }
 
 static k__DocRows k__doc_list(List_String __kontur_v_lines, k_int __kontur_v_first, k_int __kontur_v_end) {
-	bool _evaluated1 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89339:31"))), K_STR("- "));
+	bool _evaluated1 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89348:31"))), K_STR("- "));
 	k_str _choice2 = {0};
 	if (_evaluated1) {
 		_choice2 = K_STR("ul");
@@ -743406,14 +743467,14 @@ static k__DocRows k__doc_list(List_String __kontur_v_lines, k_int __kontur_v_fir
 		if (!_condition9) break;
 		k_TempMark _tm10 = k_temp_mark();
 		{
-			k_int _evaluated11 = k__doc_item(k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89342:36"))));
+			k_int _evaluated11 = k__doc_item(k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89351:36"))));
 			k_int __kontur_v_start = ((k_int)(_evaluated11));
 			if ((__kontur_v_start == ((k_int)0LL))) {
 				break;
 			}
-			k_str _eval12 = k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89346:26")));
+			k_str _eval12 = k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89355:26")));
 			k_int _eval13 = __kontur_v_start;
-			k_String _evaluated14 = k_String_from(k_str_slice(_eval12, _eval13, 0, true, "kontur.c:89346:37"));
+			k_String _evaluated14 = k_String_from(k_str_slice(_eval12, _eval13, 0, true, "kontur.c:89355:37"));
 			k_String __kontur_v_item = _evaluated14;
 			k_int _old15 = (__kontur_v_rows).__kontur_v_next;
 			k_int _rhs16 = ((k_int)(((k_int)1LL)));
@@ -743423,7 +743484,7 @@ static k__DocRows k__doc_list(List_String __kontur_v_lines, k_int __kontur_v_fir
 				bool _condition17 = ((__kontur_v_rows).__kontur_v_next < __kontur_v_end);
 				if (!_condition17) break;
 				{
-					k_str __kontur_v_line = k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89350:31")));
+					k_str __kontur_v_line = k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89359:31")));
 					bool _evaluated18 = k__sh_starts(__kontur_v_line, K_STR("  "));
 					bool _evaluated19 = (!_evaluated18);
 					if (_evaluated19) {
@@ -743431,13 +743492,13 @@ static k__DocRows k__doc_list(List_String __kontur_v_lines, k_int __kontur_v_fir
 					}
 					k_str _eval20 = __kontur_v_line;
 					k_int _eval21 = ((k_int)2LL);
-					k_int _evaluated22 = k__doc_item(k_str_slice(_eval20, _eval21, 0, true, "kontur.c:89354:38"));
+					k_int _evaluated22 = k__doc_item(k_str_slice(_eval20, _eval21, 0, true, "kontur.c:89363:38"));
 					k_int __kontur_v_rest = ((k_int)(_evaluated22));
 					if ((__kontur_v_rest != ((k_int)0LL))) {
 						List_String * _eval23 = &__kontur_v_sub;
 						k_str _eval24 = __kontur_v_line;
 						k_int _eval25 = ((k_int)((u64)(__kontur_v_rest) + (u64)(((k_int)2LL))));
-						k_String _evaluated26 = k_String_from(k_str_slice(_eval24, _eval25, 0, true, "kontur.c:89356:34"));
+						k_String _evaluated26 = k_String_from(k_str_slice(_eval24, _eval25, 0, true, "kontur.c:89365:34"));
 						k_String _eval27 = _evaluated26;
 						((void)_eval23, (void)_eval27, List_String_push(_eval23, _eval27));
 						(void)(((void)0));
@@ -743464,9 +743525,9 @@ static k__DocRows k__doc_list(List_String __kontur_v_lines, k_int __kontur_v_fir
 						} else {
 							if (((__kontur_v_sub).len != ((k_int)0LL))) {
 								k_int __kontur_v_last = ((k_int)(((k_int)((u64)((__kontur_v_sub).len) - (u64)(((k_int)1LL))))));
-								k_String_push(List_String_at(&__kontur_v_sub, __kontur_v_last, "kontur.c:89361:24"), K_STR(" "));
+								k_String_push(List_String_at(&__kontur_v_sub, __kontur_v_last, "kontur.c:89370:24"), K_STR(" "));
 								(void)(((void)0));
-								k_String * _eval39 = List_String_at(&__kontur_v_sub, __kontur_v_last, "kontur.c:89362:24");
+								k_String * _eval39 = List_String_at(&__kontur_v_sub, __kontur_v_last, "kontur.c:89371:24");
 								k_str _evaluated40 = k__doc_trim(__kontur_v_line);
 								k_str _eval41 = _evaluated40;
 								((void)_eval39, (void)_eval41, k_String_push(_eval39, _eval41));
@@ -743556,7 +743617,7 @@ static bool k__doc_divider(k_str __kontur_v_text) {
 	for (;;) {
 		bool _lazy4 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy4) {
-			_lazy4 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:89386:33") == ((u8)45LL));
+			_lazy4 = (k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:89395:33") == ((u8)45LL));
 		}
 		bool _condition5 = _lazy4;
 		if (!_condition5) break;
@@ -743572,7 +743633,7 @@ static bool k__doc_divider(k_str __kontur_v_text) {
 		if (!_lazy9) {
 			k_str _eval10 = __kontur_v_text;
 			k_int _eval11 = __kontur_v_i;
-			_lazy9 = k_str_eq(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:89389:51"), K_STR(":"));
+			_lazy9 = k_str_eq(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:89398:51"), K_STR(":"));
 		}
 		_lazy8 = _lazy9;
 	}
@@ -743585,7 +743646,7 @@ static k__DocRows k__doc_table(List_String __kontur_v_lines, k_int __kontur_v_fi
 	for (;;) {
 		bool _lazy1 = ((__kontur_v_rows).__kontur_v_next < __kontur_v_end);
 		if (_lazy1) {
-			bool _evaluated2 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89394:47"))), K_STR("|"));
+			bool _evaluated2 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89403:47"))), K_STR("|"));
 			_lazy1 = _evaluated2;
 		}
 		bool _evaluated3 = _lazy1;
@@ -743593,7 +743654,7 @@ static k__DocRows k__doc_table(List_String __kontur_v_lines, k_int __kontur_v_fi
 		if (!_condition4) break;
 		k_TempMark _tm5 = k_temp_mark();
 		{
-			k_str _evaluated6 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89395:35"))));
+			k_str _evaluated6 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, (__kontur_v_rows).__kontur_v_next, "kontur.c:89404:35"))));
 			k_str __kontur_v_line = _evaluated6;
 			List_String __kontur_v_cells = ((List_String){0});
 			bool __kontur_v_divider = ((__kontur_v_rows).__kontur_v_next == ((k_int)((u64)(__kontur_v_first) + (u64)(((k_int)1LL)))));
@@ -743602,9 +743663,9 @@ static k__DocRows k__doc_table(List_String __kontur_v_lines, k_int __kontur_v_fi
 			k_int _limit8 = (__kontur_v_line).len;
 			for (k_int __kontur_v_i = _start7, _end9 = _limit8; __kontur_v_i < _end9; __kontur_v_i++) {
 				{
-					bool _lazy10 = (k_str_at(__kontur_v_line, __kontur_v_i, "kontur.c:89400:24") != ((u8)124LL));
+					bool _lazy10 = (k_str_at(__kontur_v_line, __kontur_v_i, "kontur.c:89409:24") != ((u8)124LL));
 					if (!_lazy10) {
-						_lazy10 = (k_str_at(__kontur_v_line, ((k_int)((u64)(__kontur_v_i) - (u64)(((k_int)1LL)))), "kontur.c:89400:42") == ((u8)92LL));
+						_lazy10 = (k_str_at(__kontur_v_line, ((k_int)((u64)(__kontur_v_i) - (u64)(((k_int)1LL)))), "kontur.c:89409:42") == ((u8)92LL));
 					}
 					if (_lazy10) {
 						continue;
@@ -743612,7 +743673,7 @@ static k__DocRows k__doc_table(List_String __kontur_v_lines, k_int __kontur_v_fi
 					k_str _eval11 = __kontur_v_line;
 					k_int _eval12 = __kontur_v_from;
 					k_int _eval13 = __kontur_v_i;
-					k_str _evaluated14 = k__doc_trim(k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:89403:51"));
+					k_str _evaluated14 = k__doc_trim(k_str_slice(_eval11, _eval12, _eval13, false, "kontur.c:89412:51"));
 					k_str _eval15 = _evaluated14;
 					k_str _eval16 = K_STR("\\|");
 					k_str _eval17 = K_STR("|");
@@ -744606,7 +744667,7 @@ static f64 k__doc_group_node(k__MethodDiagram *__kontur_v_graph, k__DocGroup *__
 	for (k_int __kontur_v_i = _start20, _end22 = _limit21; __kontur_v_i < _end22; __kontur_v_i++) {
 		{
 			List_String * _eval23 = &((*__kontur_v_graph)).__kontur_v_edges;
-			k_String _evaluated24 = k__doc_edge(K_STR("type"), k_String_view(((*List_k__DocType_at(&((*__kontur_v_group)).__kontur_v_types, __kontur_v_i, "kontur.c:89747:58"))).__kontur_v_name), (250.0 + __kontur_v_width), __kontur_v_y, 470.0, (&__kontur_v_rows)->data[__kontur_v_i]);
+			k_String _evaluated24 = k__doc_edge(K_STR("type"), k_String_view(((*List_k__DocType_at(&((*__kontur_v_group)).__kontur_v_types, __kontur_v_i, "kontur.c:89756:58"))).__kontur_v_name), (250.0 + __kontur_v_width), __kontur_v_y, 470.0, (&__kontur_v_rows)->data[__kontur_v_i]);
 			k_String _eval25 = _evaluated24;
 			((void)_eval23, (void)_eval25, List_String_push(_eval23, _eval25));
 			(void)(((void)0));
@@ -745214,7 +745275,7 @@ static k_String k__doc_diagram(k__DocBuilder *__kontur_v_builder) {
 			k_text_str(&_tx73, K_STR("<span class=\"m m-"));
 			k_text_str(&_tx73, k_String_view((&__kontur_v_kinds)->data[__kontur_v_i]));
 			k_text_str(&_tx73, K_STR("\">"));
-			k_text_str(&_tx73, k_String_view((*List_String_at(&__kontur_v_labels, __kontur_v_i, "kontur.c:89868:59"))));
+			k_text_str(&_tx73, k_String_view((*List_String_at(&__kontur_v_labels, __kontur_v_i, "kontur.c:89877:59"))));
 			((void)_eval72, (k_text_str(&_tx73, K_STR("</span>")), k_text_into(_eval72, &_tx73)));
 			(void)(((void)0));
 			k_text_free(&_tx73);
@@ -745251,7 +745312,7 @@ static k_String k__doc_cards(List_String __kontur_v_lines, k_int __kontur_v_firs
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		k_TempMark _tm4 = k_temp_mark();
 		{
-			k_str __kontur_v_item = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:89881:27")));
+			k_str __kontur_v_item = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:89890:27")));
 			bool _evaluated5 = k__sh_starts(__kontur_v_item, K_STR("- **"));
 			bool _evaluated6 = (!_evaluated5);
 			if (_evaluated6) {
@@ -745267,7 +745328,7 @@ static k_String k__doc_cards(List_String __kontur_v_lines, k_int __kontur_v_firs
 			k_int __kontur_v_next = ((k_int)(((k_int)((u64)(__kontur_v_stop) + (u64)(((k_int)2LL))))));
 			bool _lazy8 = (__kontur_v_next < (__kontur_v_item).len);
 			if (_lazy8) {
-				_lazy8 = (k_str_at(__kontur_v_item, __kontur_v_next, "kontur.c:89890:39") == ((u8)32LL));
+				_lazy8 = (k_str_at(__kontur_v_item, __kontur_v_next, "kontur.c:89899:39") == ((u8)32LL));
 			}
 			if (_lazy8) {
 				k_int _old9 = __kontur_v_next;
@@ -745282,12 +745343,12 @@ static k_String k__doc_cards(List_String __kontur_v_lines, k_int __kontur_v_firs
 			k_str _eval13 = __kontur_v_item;
 			k_int _eval14 = ((k_int)4LL);
 			k_int _eval15 = __kontur_v_stop;
-			k_String _evaluated16 = (k_String_drop(&_t1), _t1 = k__doc_inline(k_str_slice(_eval13, _eval14, _eval15, false, "kontur.c:89893:60")), _t1);
+			k_String _evaluated16 = (k_String_drop(&_t1), _t1 = k__doc_inline(k_str_slice(_eval13, _eval14, _eval15, false, "kontur.c:89902:60")), _t1);
 			k_text_str(&_tx12, k_String_view(_evaluated16));
 			k_text_str(&_tx12, K_STR("</b><span>"));
 			k_str _eval17 = __kontur_v_item;
 			k_int _eval18 = __kontur_v_next;
-			k_String _evaluated19 = (k_String_drop(&_t2), _t2 = k__doc_inline(k_str_slice(_eval17, _eval18, 0, true, "kontur.c:89893:97")), _t2);
+			k_String _evaluated19 = (k_String_drop(&_t2), _t2 = k__doc_inline(k_str_slice(_eval17, _eval18, 0, true, "kontur.c:89902:97")), _t2);
 			k_text_str(&_tx12, k_String_view(_evaluated19));
 			((void)_eval11, (k_text_str(&_tx12, K_STR("</span></div>")), k_text_into(_eval11, &_tx12)));
 			(void)(((void)0));
@@ -745328,8 +745389,8 @@ static k_String k__doc_rule_count(k_str __kontur_v_body) {
 		k_String _r6 = k_String_lit(K_STR(""));
 		return _r6;
 	}
-	k_int __kontur_v_tens = ((k_int)(((k_int)k_smod((i64)(__kontur_v_rules), (i64)(((k_int)100LL)), "kontur.c:89912:30"))));
-	k_int __kontur_v_units = ((k_int)(((k_int)k_smod((i64)(__kontur_v_rules), (i64)(((k_int)10LL)), "kontur.c:89912:43"))));
+	k_int __kontur_v_tens = ((k_int)(((k_int)k_smod((i64)(__kontur_v_rules), (i64)(((k_int)100LL)), "kontur.c:89921:30"))));
+	k_int __kontur_v_units = ((k_int)(((k_int)k_smod((i64)(__kontur_v_rules), (i64)(((k_int)10LL)), "kontur.c:89921:43"))));
 	bool _lazy7 = (__kontur_v_units == ((k_int)0LL));
 	if (!_lazy7) {
 		_lazy7 = (__kontur_v_units >= ((k_int)5LL));
@@ -745399,7 +745460,7 @@ static k_int k__doc_block_end(List_String __kontur_v_lines, k_int __kontur_v_fir
 	k_int _limit2 = __kontur_v_limit;
 	for (k_int __kontur_v_i = _start1, _end3 = _limit2; __kontur_v_i < _end3; __kontur_v_i++) {
 		{
-			k_str _evaluated4 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:89921:35"))));
+			k_str _evaluated4 = k__doc_trim(k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:89930:35"))));
 			k_str __kontur_v_line = _evaluated4;
 			bool _evaluated5 = k__sh_starts(__kontur_v_line, K_STR("```"));
 			if (_evaluated5) {
@@ -745487,9 +745548,9 @@ static k__DocRows k__doc_group(k__DocBuilder *__kontur_v_builder, List_String __
 	}
 	k_int _evaluated8 = k__doc_block_end(__kontur_v_lines, ((k_int)(__kontur_v_first)), ((k_int)(__kontur_v_limit)), k_String_view(((*__kontur_v_builder)).__kontur_v_source));
 	k_int __kontur_v_end = ((k_int)(_evaluated8));
-	k_str _eval9 = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89942:31")));
+	k_str _eval9 = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_first, "kontur.c:89951:31")));
 	k_int _eval10 = ((k_int)3LL);
-	k_str _evaluated11 = k__doc_trim(k_str_slice(_eval9, _eval10, 0, true, "kontur.c:89942:38"));
+	k_str _evaluated11 = k__doc_trim(k_str_slice(_eval9, _eval10, 0, true, "kontur.c:89951:38"));
 	k_str __kontur_v_kind = _evaluated11;
 	if (k_str_eq(__kontur_v_kind, K_STR("cards"))) {
 		k_String _evaluated12 = k__doc_cards(__kontur_v_lines, ((k_int)(((k_int)((u64)(__kontur_v_first) + (u64)(((k_int)1LL)))))), ((k_int)(__kontur_v_end)));
@@ -745509,7 +745570,7 @@ static k__DocRows k__doc_group(k__DocBuilder *__kontur_v_builder, List_String __
 		_choice19 = ((k_int)(__kontur_v_sp));
 	}
 	k_int _eval20 = _choice19;
-	k_str __kontur_v_word = k_str_slice(_eval18, 0, _eval20, false, "kontur.c:89947:22");
+	k_str __kontur_v_word = k_str_slice(_eval18, 0, _eval20, false, "kontur.c:89956:22");
 	k_str _eval21 = __kontur_v_kind;
 	k_int _choice22 = {0};
 	if ((__kontur_v_sp < ((k_int)0LL))) {
@@ -745518,7 +745579,7 @@ static k__DocRows k__doc_group(k__DocBuilder *__kontur_v_builder, List_String __
 		_choice22 = ((k_int)(((k_int)((u64)(__kontur_v_sp) + (u64)(((k_int)1LL))))));
 	}
 	k_int _eval23 = _choice22;
-	k_str __kontur_v_title = k_str_slice(_eval21, _eval23, 0, true, "kontur.c:89948:23");
+	k_str __kontur_v_title = k_str_slice(_eval21, _eval23, 0, true, "kontur.c:89957:23");
 	bool __kontur_v_saved = ((*__kontur_v_builder)).__kontur_v_rule;
 	if (k_str_eq(__kontur_v_word, K_STR("rule"))) {
 		bool _assigned24 = true;
@@ -745642,7 +745703,7 @@ static k_String k__doc_render(k__DocBuilder *__kontur_v_builder, List_String __k
 		if (!_condition4) break;
 		k_TempMark _tm5 = k_temp_mark();
 		{
-			k_str __kontur_v_line = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:89983:27")));
+			k_str __kontur_v_line = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:89992:27")));
 			k_str _evaluated6 = k__doc_trim(__kontur_v_line);
 			k_str __kontur_v_trimmed = _evaluated6;
 			if (((__kontur_v_trimmed).len == ((k_int)0LL))) {
@@ -745716,7 +745777,7 @@ static k_String k__doc_render(k__DocBuilder *__kontur_v_builder, List_String __k
 						k_text_str(&_tx32, K_STR("<p class=\"lead\">"));
 						k_str _eval33 = __kontur_v_line;
 						k_int _eval34 = ((k_int)2LL);
-						k_String _evaluated35 = (k_String_drop(&_t2), _t2 = k__doc_inline(k_str_slice(_eval33, _eval34, 0, true, "kontur.c:90003:58")), _t2);
+						k_String _evaluated35 = (k_String_drop(&_t2), _t2 = k__doc_inline(k_str_slice(_eval33, _eval34, 0, true, "kontur.c:90012:58")), _t2);
 						k_text_str(&_tx32, k_String_view(_evaluated35));
 						k_String _formatted36 = (k_text_str(&_tx32, K_STR("</p>")), k_text_owned(&_tx32));
 						k_String _assigned37 = k_String_take(&_formatted36);
@@ -745734,7 +745795,7 @@ static k_String k__doc_render(k__DocBuilder *__kontur_v_builder, List_String __k
 						if (_evaluated40) {
 							k_str _eval41 = __kontur_v_line;
 							k_int _eval42 = ((k_int)7LL);
-							k_str _evaluated43 = k__doc_trim(k_str_slice(_eval41, _eval42, 0, true, "kontur.c:90005:55"));
+							k_str _evaluated43 = k__doc_trim(k_str_slice(_eval41, _eval42, 0, true, "kontur.c:90014:55"));
 							k_String _evaluated44 = k__doc_group_marker(_evaluated43);
 							k_String _assigned45 = _evaluated44;
 							{
@@ -746038,7 +746099,7 @@ static k_String k__doc_layout(k_str __kontur_v_template, k_str __kontur_v_body) 
 					k_str _eval10 = __kontur_v_body;
 					k_int _eval11 = __kontur_v_start;
 					k_int _eval12 = __kontur_v_end;
-					k_text_str(&_tx9, k_str_slice(_eval10, _eval11, _eval12, false, "kontur.c:90089:60"));
+					k_text_str(&_tx9, k_str_slice(_eval10, _eval11, _eval12, false, "kontur.c:90098:60"));
 					((void)_eval8, (k_text_str(&_tx9, K_STR("</div>\n")), k_text_into(_eval8, &_tx9)));
 					(void)(((void)0));
 					k_text_free(&_tx9);
@@ -746060,7 +746121,7 @@ static k_String k__doc_layout(k_str __kontur_v_template, k_str __kontur_v_body) 
 				continue;
 			}
 			k_int __kontur_v_start = ((k_int)(((k_int)((u64)(__kontur_v_at) + (u64)((__kontur_v_heading).len)))));
-			k_int __kontur_v_level = ((k_int)(((k_int)((u64)(((k_int)k_str_at(__kontur_v_body, ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL)))), "kontur.c:90097:30"))) - (u64)(((k_int)48LL))))));
+			k_int __kontur_v_level = ((k_int)(((k_int)((u64)(((k_int)k_str_at(__kontur_v_body, ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL)))), "kontur.c:90106:30"))) - (u64)(((k_int)48LL))))));
 			k_int _evaluated19 = k__text_find(__kontur_v_body, K_STR("\""), ((k_int)(__kontur_v_start)));
 			k_int __kontur_v_end = ((k_int)(_evaluated19));
 			k_int _evaluated20 = k__text_find(__kontur_v_body, K_STR(">"), ((k_int)(__kontur_v_start)));
@@ -746090,7 +746151,7 @@ static k_String k__doc_layout(k_str __kontur_v_template, k_str __kontur_v_body) 
 			k_str _eval29 = __kontur_v_body;
 			k_int _eval30 = __kontur_v_first;
 			k_int _eval31 = __kontur_v_at;
-			k_String_push(&(__kontur_v_page).__kontur_v_sections, k_str_slice(_eval29, _eval30, _eval31, false, "kontur.c:90104:36"));
+			k_String_push(&(__kontur_v_page).__kontur_v_sections, k_str_slice(_eval29, _eval30, _eval31, false, "kontur.c:90113:36"));
 			(void)(((void)0));
 			k_int _assigned32 = ((k_int)(__kontur_v_at));
 			__kontur_v_first = _assigned32;
@@ -746100,14 +746161,14 @@ static k_String k__doc_layout(k_str __kontur_v_template, k_str __kontur_v_body) 
 			k_str _eval36 = __kontur_v_body;
 			k_int _eval37 = ((k_int)((u64)(__kontur_v_title) + (u64)(((k_int)1LL))));
 			k_int _eval38 = __kontur_v_close;
-			k__doc_chapter(&__kontur_v_page, k_str_slice(_eval33, _eval34, _eval35, false, "kontur.c:90106:36"), k_str_slice(_eval36, _eval37, _eval38, false, "kontur.c:90106:54"), ((k_int)(__kontur_v_level)), false);
+			k__doc_chapter(&__kontur_v_page, k_str_slice(_eval33, _eval34, _eval35, false, "kontur.c:90115:36"), k_str_slice(_eval36, _eval37, _eval38, false, "kontur.c:90115:54"), ((k_int)(__kontur_v_level)), false);
 			(void)(((void)0));
 		}
 		k_temp_back(_tm3);
 	}
 	k_str _eval39 = __kontur_v_body;
 	k_int _eval40 = __kontur_v_first;
-	k_String_push(&(__kontur_v_page).__kontur_v_sections, k_str_slice(_eval39, _eval40, 0, true, "kontur.c:90108:32"));
+	k_String_push(&(__kontur_v_page).__kontur_v_sections, k_str_slice(_eval39, _eval40, 0, true, "kontur.c:90117:32"));
 	(void)(((void)0));
 	k_String_push(&(__kontur_v_page).__kontur_v_sections, K_STR("\n</section>"));
 	(void)(((void)0));
@@ -746185,7 +746246,7 @@ static List_k__DocPage k__doc_book(k_int __kontur_v_root) {
 				k_str _v18;
 				k_str _eval19 = __kontur_v_line;
 				k_int _eval20 = ((k_int)3LL);
-				k_str _evaluated21 = k__doc_trim(k_str_slice(_eval19, _eval20, 0, true, "kontur.c:90136:38"));
+				k_str _evaluated21 = k__doc_trim(k_str_slice(_eval19, _eval20, 0, true, "kontur.c:90145:38"));
 				k_str * _eval22 = (_v18 = _evaluated21, &_v18);
 				k_String _evaluated23 = ((void)_eval22, k_String_from((*_eval22)));
 				k_String _assigned24 = _evaluated23;
@@ -746239,7 +746300,7 @@ static List_k__DocPage k__doc_book(k_int __kontur_v_root) {
 			k_str _eval43 = __kontur_v_line;
 			k_int _eval44 = ((k_int)((u64)(__kontur_v_at) + (u64)(((k_int)2LL))));
 			k_int _eval45 = ((k_int)((u64)((__kontur_v_line).len) - (u64)(((k_int)1LL))));
-			k_str __kontur_v_path = k_str_slice(_eval43, _eval44, _eval45, false, "kontur.c:90143:26");
+			k_str __kontur_v_path = k_str_slice(_eval43, _eval44, _eval45, false, "kontur.c:90152:26");
 			bool _evaluated46 = k__sh_starts(__kontur_v_path, K_STR("guide/"));
 			bool _evaluated47 = (!_evaluated46);
 			bool _lazy48 = _evaluated47;
@@ -746748,7 +746809,7 @@ static k_String k__lab_key(k__LabCatalog *__kontur_v_catalog, k__LabExample *__k
 			if ((__kontur_v_i < ((k_int)0LL))) {
 				break;
 			}
-			k__LabExample __kontur_v_previous = (*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_i, "kontur.c:90274:42"));
+			k__LabExample __kontur_v_previous = (*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_i, "kontur.c:90283:42"));
 			bool _lazy25 = (!k_str_eq(k_String_view((__kontur_v_previous).__kontur_v_source), k_String_view(((*__kontur_v_e)).__kontur_v_source)));
 			if (!_lazy25) {
 				_lazy25 = (!k_str_eq(k_String_view((__kontur_v_previous).__kontur_v_anchor), k_String_view(((*__kontur_v_e)).__kontur_v_anchor)));
@@ -747140,7 +747201,7 @@ static void k__lab_close_topic(k__LabCatalog *__kontur_v_catalog, k__LabChapter 
 		k_String _assigned6 = _evaluated5;
 		{
 			k_String _n7 = _assigned6;
-			k_String *_p8 = &((*List_k__LabTopic_at(&((*__kontur_v_catalog)).__kontur_v_topics, _index1, "kontur.c:90362:27"))).__kontur_v_text;
+			k_String *_p8 = &((*List_k__LabTopic_at(&((*__kontur_v_catalog)).__kontur_v_topics, _index1, "kontur.c:90371:27"))).__kontur_v_text;
 			k_String_drop(_p8);
 			*_p8 = _n7;
 		}
@@ -747187,9 +747248,9 @@ static void k__lab_topic(k__LabCatalog *__kontur_v_catalog, k__LabChapter *__kon
 		bool _condition9 = (__kontur_v_level >= ((k_int)2LL));
 		if (!_condition9) break;
 		{
-			k_int __kontur_v_index = ((k_int)(((k_int)((u64)((((*__kontur_v_chapter)).__kontur_v_ancestors).a[k_check_index(__kontur_v_level, 5, "kontur.c:90375:39")]) - (u64)(((k_int)1LL))))));
+			k_int __kontur_v_index = ((k_int)(((k_int)((u64)((((*__kontur_v_chapter)).__kontur_v_ancestors).a[k_check_index(__kontur_v_level, 5, "kontur.c:90384:39")]) - (u64)(((k_int)1LL))))));
 			if ((__kontur_v_index >= ((k_int)0LL))) {
-				k_String _evaluated10 = k_String_clone(((*List_k__LabTopic_at(&((*__kontur_v_catalog)).__kontur_v_topics, __kontur_v_index, "kontur.c:90377:40"))).__kontur_v_id);
+				k_String _evaluated10 = k_String_clone(((*List_k__LabTopic_at(&((*__kontur_v_catalog)).__kontur_v_topics, __kontur_v_index, "kontur.c:90386:40"))).__kontur_v_id);
 				k_String _assigned11 = _evaluated10;
 				{
 					k_String _n12 = _assigned11;
@@ -747199,7 +747260,7 @@ static void k__lab_topic(k__LabCatalog *__kontur_v_catalog, k__LabChapter *__kon
 				}
 				k_int _index14 = __kontur_v_index;
 				bool _assigned15 = true;
-				((*List_k__LabTopic_at(&((*__kontur_v_catalog)).__kontur_v_topics, _index14, "kontur.c:90378:31"))).__kontur_v_child = _assigned15;
+				((*List_k__LabTopic_at(&((*__kontur_v_catalog)).__kontur_v_topics, _index14, "kontur.c:90387:31"))).__kontur_v_child = _assigned15;
 				break;
 			}
 			k_int _old16 = __kontur_v_level;
@@ -747213,14 +747274,14 @@ static void k__lab_topic(k__LabCatalog *__kontur_v_catalog, k__LabChapter *__kon
 		{
 			k_int _index21 = __kontur_v_i;
 			k_int _assigned22 = ((k_int)(((k_int)0LL)));
-			(((*__kontur_v_chapter)).__kontur_v_ancestors).a[k_check_index(_index21, 5, "kontur.c:90384:30")] = _assigned22;
+			(((*__kontur_v_chapter)).__kontur_v_ancestors).a[k_check_index(_index21, 5, "kontur.c:90393:30")] = _assigned22;
 		}
 	}
 	k_int _assigned23 = ((k_int)((((*__kontur_v_catalog)).__kontur_v_topics).len));
 	((*__kontur_v_chapter)).__kontur_v_index = _assigned23;
 	k_int _index24 = ((*__kontur_v_heading)).__kontur_v_level;
 	k_int _assigned25 = ((k_int)(((k_int)((u64)(((*__kontur_v_chapter)).__kontur_v_index) + (u64)(((k_int)1LL))))));
-	(((*__kontur_v_chapter)).__kontur_v_ancestors).a[k_check_index(_index24, 5, "kontur.c:90387:26")] = _assigned25;
+	(((*__kontur_v_chapter)).__kontur_v_ancestors).a[k_check_index(_index24, 5, "kontur.c:90396:26")] = _assigned25;
 	k_String _evaluated26 = k_String_clone(((*__kontur_v_heading)).__kontur_v_title);
 	k_String _assigned27 = _evaluated26;
 	{
@@ -747304,7 +747365,7 @@ static k__LabCatalog k__lab_doc_catalog(k_int __kontur_v_root) {
 				bool _condition17 = (__kontur_v_i < (__kontur_v_lines).len);
 				if (!_condition17) break;
 				{
-					k_str __kontur_v_line = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:90402:31")));
+					k_str __kontur_v_line = k_String_view((*List_String_at(&__kontur_v_lines, __kontur_v_i, "kontur.c:90411:31")));
 					k_str _evaluated18 = k__doc_trim(__kontur_v_line);
 					k_str __kontur_v_directive = _evaluated18;
 					bool _evaluated19 = k__sh_starts(__kontur_v_directive, K_STR("```"));
@@ -747336,7 +747397,7 @@ static k__LabCatalog k__lab_doc_catalog(k_int __kontur_v_root) {
 						k_str _v26;
 						k_str _eval27 = __kontur_v_line;
 						k_int _eval28 = ((k_int)7LL);
-						k_str _evaluated29 = k__doc_trim(k_str_slice(_eval27, _eval28, 0, true, "kontur.c:90414:50"));
+						k_str _evaluated29 = k__doc_trim(k_str_slice(_eval27, _eval28, 0, true, "kontur.c:90423:50"));
 						k_str * _eval30 = (_v26 = _evaluated29, &_v26);
 						k_String _evaluated31 = ((void)_eval30, k_String_from((*_eval30)));
 						k_String _assigned32 = _evaluated31;
@@ -747440,7 +747501,7 @@ static k__LabCatalog k__lab_doc_catalog(k_int __kontur_v_root) {
 	for (k_int __kontur_v_j = _start61, _end63 = _limit62; __kontur_v_j < _end63; __kontur_v_j++) {
 		k_TempMark _tm64 = k_temp_mark();
 		{
-			k__LabTopic __kontur_v_t = (*List_k__LabTopic_at(&(__kontur_v_catalog).__kontur_v_topics, __kontur_v_j, "kontur.c:90441:33"));
+			k__LabTopic __kontur_v_t = (*List_k__LabTopic_at(&(__kontur_v_catalog).__kontur_v_topics, __kontur_v_j, "kontur.c:90450:33"));
 			k_Text _tx65 = (k_Text){0};
 			k_text_str(&_tx65, k_String_view((__kontur_v_t).__kontur_v_group));
 			k_text_str(&_tx65, K_STR(" "));
@@ -747499,7 +747560,7 @@ static k__LabCatalog k__lab_doc_catalog(k_int __kontur_v_root) {
 			k_String _assigned95 = _evaluated94;
 			{
 				k_String _n96 = _assigned95;
-				k_String *_p97 = &((*List_k__LabTopic_at(&(__kontur_v_catalog).__kontur_v_topics, _index93, "kontur.c:90449:27"))).__kontur_v_tags;
+				k_String *_p97 = &((*List_k__LabTopic_at(&(__kontur_v_catalog).__kontur_v_topics, _index93, "kontur.c:90458:27"))).__kontur_v_tags;
 				k_String_drop(_p97);
 				*_p97 = _n96;
 			}
@@ -747575,7 +747636,7 @@ static void k__lab_legacy(k_int __kontur_v_root, k__LabCatalog *__kontur_v_catal
 	for (k_int __kontur_v_i = _start19, _end21 = _limit20; __kontur_v_i < _end21; __kontur_v_i++) {
 		k_TempMark _tm22 = k_temp_mark();
 		{
-			k__LabExample __kontur_v_e = (*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_i, "kontur.c:90473:35"));
+			k__LabExample __kontur_v_e = (*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_i, "kontur.c:90482:35"));
 			k_Text _tx23 = (k_Text){0};
 			k_text_str(&_tx23, k_String_view((__kontur_v_e).__kontur_v_origin));
 			k_text_str(&_tx23, K_STR("\n"));
@@ -747667,7 +747728,7 @@ static void k__lab_legacy(k_int __kontur_v_root, k__LabCatalog *__kontur_v_catal
 				if (!_condition58) break;
 				k_TempMark _tm59 = k_temp_mark();
 				{
-					k__LabExample __kontur_v_e = (*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_j, "kontur.c:90489:39"));
+					k__LabExample __kontur_v_e = (*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_j, "kontur.c:90498:39"));
 					if (((__kontur_v_e).__kontur_v_legacy < ((k_int)0LL))) {
 						k_int _assigned60 = ((k_int)(__kontur_v_j));
 						__kontur_v_fallback = _assigned60;
@@ -747704,7 +747765,7 @@ static void k__lab_legacy(k_int __kontur_v_root, k__LabCatalog *__kontur_v_catal
 							__kontur_v_chosen = _assigned71;
 						}
 					}
-					k_int _assigned72 = ((k_int)((*List_int_at(&__kontur_v_next, __kontur_v_j, "kontur.c:90501:25"))));
+					k_int _assigned72 = ((k_int)((*List_int_at(&__kontur_v_next, __kontur_v_j, "kontur.c:90510:25"))));
 					__kontur_v_j = _assigned72;
 				}
 				k_temp_back(_tm59);
@@ -747721,14 +747782,14 @@ static void k__lab_legacy(k_int __kontur_v_root, k__LabCatalog *__kontur_v_catal
 				k_int _index75 = __kontur_v_chosen;
 				k_int _evaluated76 = k__jv_int(((k_int)(__kontur_v_old)), K_STR("legacyIndex"), ((k_int)(((k_int)0LL))));
 				k_int _assigned77 = ((k_int)(_evaluated76));
-				((*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, _index75, "kontur.c:90507:33"))).__kontur_v_legacy = _assigned77;
+				((*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, _index75, "kontur.c:90516:33"))).__kontur_v_legacy = _assigned77;
 				List_String * _eval78 = &((*__kontur_v_catalog)).__kontur_v_aliases;
 				k_String _evaluated79 = k__jv_text(((k_int)(__kontur_v_old)), K_STR("legacyKey"));
 				k_String _eval80 = _evaluated79;
 				((void)_eval78, (void)_eval80, List_String_push(_eval78, _eval80));
 				(void)(((void)0));
 				List_String * _eval81 = &((*__kontur_v_catalog)).__kontur_v_targets;
-				k_String _evaluated82 = k_String_clone(((*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_chosen, "kontur.c:90509:54"))).__kontur_v_key);
+				k_String _evaluated82 = k_String_clone(((*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_chosen, "kontur.c:90518:54"))).__kontur_v_key);
 				k_String _eval83 = _evaluated82;
 				((void)_eval81, (void)_eval83, List_String_push(_eval81, _eval83));
 				(void)(((void)0));
@@ -747821,7 +747882,7 @@ static void k__lab_member(k_String *__kontur_v_json, k_str __kontur_v_key, k_str
 }
 
 static void k__lab_example_json(k_String *__kontur_v_json, k_String *__kontur_v_identity, k__LabCatalog *__kontur_v_catalog, k__LabLinks *__kontur_v_links, k_int __kontur_v_i) {
-	k__LabExample __kontur_v_e = (*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_i, "kontur.c:90542:31"));
+	k__LabExample __kontur_v_e = (*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_i, "kontur.c:90551:31"));
 	if ((__kontur_v_i != ((k_int)0LL))) {
 		k_String_push(__kontur_v_json, K_STR(", "));
 		(void)(((void)0));
@@ -747881,7 +747942,7 @@ static void k__lab_example_json(k_String *__kontur_v_json, k_String *__kontur_v_
 		__kontur_v_related = _assigned12;
 	}
 	if ((__kontur_v_related >= ((k_int)0LL))) {
-		k__lab_member(__kontur_v_json, K_STR("relatedKey"), k_String_view(((*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_related, "kontur.c:90564:61"))).__kontur_v_key));
+		k__lab_member(__kontur_v_json, K_STR("relatedKey"), k_String_view(((*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_related, "kontur.c:90573:61"))).__kontur_v_key));
 		(void)(((void)0));
 	} else {
 		k__lab_member(__kontur_v_json, K_STR("relatedKey"), K_STR(""));
@@ -747965,7 +748026,7 @@ static k_String k__lab_index(k__LabCatalog *__kontur_v_catalog) {
 			(void)(((void)0));
 			k_String _t3 = {0};
 			k_String * _eval17 = &__kontur_v_json;
-			k_String _evaluated18 = (k_String_drop(&_t3), _t3 = k__jv_quote(k_String_view((*List_String_at(&((*__kontur_v_catalog)).__kontur_v_targets, __kontur_v_i, "kontur.c:90592:47"))), false), _t3);
+			k_String _evaluated18 = (k_String_drop(&_t3), _t3 = k__jv_quote(k_String_view((*List_String_at(&((*__kontur_v_catalog)).__kontur_v_targets, __kontur_v_i, "kontur.c:90601:47"))), false), _t3);
 			k_String _eval19 = _evaluated18;
 			((void)_eval17, (void)_eval19, k_String_push(_eval17, k_String_view(_eval19)));
 			(void)(((void)0));
@@ -747979,7 +748040,7 @@ static k_String k__lab_index(k__LabCatalog *__kontur_v_catalog) {
 	for (k_int __kontur_v_i = _start20, _end22 = _limit21; __kontur_v_i < _end22; __kontur_v_i++) {
 		k_TempMark _tm23 = k_temp_mark();
 		{
-			k__LabTopic __kontur_v_t = (*List_k__LabTopic_at(&((*__kontur_v_catalog)).__kontur_v_topics, __kontur_v_i, "kontur.c:90596:33"));
+			k__LabTopic __kontur_v_t = (*List_k__LabTopic_at(&((*__kontur_v_catalog)).__kontur_v_topics, __kontur_v_i, "kontur.c:90605:33"));
 			if ((__kontur_v_i != ((k_int)0LL))) {
 				k_String_push(&__kontur_v_json, K_STR(", "));
 				(void)(((void)0));
@@ -749103,7 +749164,7 @@ static k_int k__lab_source(k__LabSources *__kontur_v_table, k_str __kontur_v_lan
 	((void)_eval26, (void)_eval28, k_String_push(_eval26, k_String_view(_eval28)));
 	(void)(((void)0));
 	k_String_drop(&_t2);
-	k__lab_member(&((*__kontur_v_table)).__kontur_v_output, K_STR("code"), k_String_view((*List_String_at(&((*__kontur_v_table)).__kontur_v_texts, __kontur_v_index, "kontur.c:90788:55"))));
+	k__lab_member(&((*__kontur_v_table)).__kontur_v_output, K_STR("code"), k_String_view((*List_String_at(&((*__kontur_v_table)).__kontur_v_texts, __kontur_v_index, "kontur.c:90797:55"))));
 	(void)(((void)0));
 	k_String_push(&((*__kontur_v_table)).__kontur_v_output, K_STR("}"));
 	(void)(((void)0));
@@ -749159,7 +749220,7 @@ static void k__lab_peers(k__LabSources *__kontur_v_table, k__LabCase *__kontur_v
 		if (_evaluated17) {
 			k_str _eval18 = k_String_view(((*__kontur_v_test)).__kontur_v_source);
 			k_int _eval19 = ((k_int)((u64)((((*__kontur_v_test)).__kontur_v_source).len) - (u64)(((k_int)2LL))));
-			k_String _evaluated20 = k_String_from(k_str_slice(_eval18, 0, _eval19, false, "kontur.c:90808:33"));
+			k_String _evaluated20 = k_String_from(k_str_slice(_eval18, 0, _eval19, false, "kontur.c:90817:33"));
 			k_String _assigned21 = _evaluated20;
 			{
 				k_String _n22 = _assigned21;
@@ -749241,7 +749302,7 @@ static k_String k__lab_sources(k_int __kontur_v_root, k__LabCatalog *__kontur_v_
 				k_int _assigned12 = ((k_int)((((*__kontur_v_catalog)).__kontur_v_examples).len));
 				__kontur_v_example = _assigned12;
 				k__LabCatalog * _eval13 = __kontur_v_catalog;
-				k__LabExample _evaluated14 = k__lab_bench_example(&__kontur_v_test, k_String_view((*List_String_at(&(__kontur_v_table).__kontur_v_texts, __kontur_v_source, "kontur.c:90835:71"))));
+				k__LabExample _evaluated14 = k__lab_bench_example(&__kontur_v_test, k_String_view((*List_String_at(&(__kontur_v_table).__kontur_v_texts, __kontur_v_source, "kontur.c:90844:71"))));
 				k__LabExample _eval15 = _evaluated14;
 				((void)_eval13, (void)_eval15, k__lab_add(_eval13, _eval15));
 				(void)(((void)0));
@@ -749263,7 +749324,7 @@ static k_String k__lab_sources(k_int __kontur_v_root, k__LabCatalog *__kontur_v_
 			((void)_eval21, (void)_eval23, List_String_push(_eval21, _eval23));
 			(void)(((void)0));
 			List_String * _eval24 = &((*__kontur_v_catalog)).__kontur_v_targets;
-			k_String _evaluated25 = k_String_clone(((*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_example, "kontur.c:90839:50"))).__kontur_v_key);
+			k_String _evaluated25 = k_String_clone(((*List_k__LabExample_at(&((*__kontur_v_catalog)).__kontur_v_examples, __kontur_v_example, "kontur.c:90848:50"))).__kontur_v_key);
 			k_String _eval26 = _evaluated25;
 			((void)_eval24, (void)_eval26, List_String_push(_eval24, _eval26));
 			(void)(((void)0));
@@ -749282,7 +749343,7 @@ static k_int k__lab_skip_space(k_str __kontur_v_text, k_int __kontur_v_start) {
 	for (;;) {
 		bool _lazy1 = (__kontur_v_i < (__kontur_v_text).len);
 		if (_lazy1) {
-			bool _evaluated2 = k__sh_space(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:90850:42"));
+			bool _evaluated2 = k__sh_space(k_str_at(__kontur_v_text, __kontur_v_i, "kontur.c:90859:42"));
 			_lazy1 = _evaluated2;
 		}
 		bool _evaluated3 = _lazy1;
@@ -749315,7 +749376,7 @@ static k_str k__lab_css(k_str __kontur_v_css, k_str __kontur_v_selector) {
 			k_int __kontur_v_body = ((k_int)(_evaluated4));
 			bool _lazy5 = (__kontur_v_body < (__kontur_v_css).len);
 			if (_lazy5) {
-				_lazy5 = (k_str_at(__kontur_v_css, __kontur_v_body, "kontur.c:90865:37") == ((u8)123LL));
+				_lazy5 = (k_str_at(__kontur_v_css, __kontur_v_body, "kontur.c:90874:37") == ((u8)123LL));
 			}
 			if (_lazy5) {
 				k_int _evaluated6 = k__text_find(__kontur_v_css, K_STR("}"), ((k_int)(__kontur_v_body)));
@@ -749324,7 +749385,7 @@ static k_str k__lab_css(k_str __kontur_v_css, k_str __kontur_v_selector) {
 					k_str _eval7 = __kontur_v_css;
 					k_int _eval8 = __kontur_v_at;
 					k_int _eval9 = ((k_int)((u64)(__kontur_v_end) + (u64)(((k_int)1LL))));
-					k_str _r10 = k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:90868:31");
+					k_str _r10 = k_str_slice(_eval7, _eval8, _eval9, false, "kontur.c:90877:31");
 					return _r10;
 				}
 			}
@@ -749352,7 +749413,7 @@ static k_str k__lab_css(k_str __kontur_v_css, k_str __kontur_v_selector) {
 	(void)(((void)0));
 	k_str _eval18 = __kontur_v_css;
 	k_int _eval19 = ((k_int)0LL);
-	k_str _r20 = k_str_slice(_eval18, 0, _eval19, false, "kontur.c:90873:19");
+	k_str _r20 = k_str_slice(_eval18, 0, _eval19, false, "kontur.c:90882:19");
 	return _r20;
 }
 
@@ -749396,7 +749457,7 @@ static k_String k__lab_theme(k_str __kontur_v_template) {
 	k_str _eval12 = __kontur_v_template;
 	k_int _eval13 = ((k_int)((u64)(__kontur_v_first) + (u64)(((k_int)1LL))));
 	k_int _eval14 = __kontur_v_end;
-	k_str __kontur_v_css = k_str_slice(_eval12, _eval13, _eval14, false, "kontur.c:90883:25");
+	k_str __kontur_v_css = k_str_slice(_eval12, _eval13, _eval14, false, "kontur.c:90892:25");
 	k_String __kontur_v_out = ((k_String){0});
 	k_String_push(&__kontur_v_out, K_STR("/* made by kontur self lab from lang/docs/template.html: not to be edited */\n"));
 	(void)(((void)0));
@@ -749465,7 +749526,7 @@ static k_String k__lab_highlight(k_str __kontur_v_template) {
 	k_str _eval19 = __kontur_v_template;
 	k_int _eval20 = ((k_int)((u64)(__kontur_v_start) + (u64)((__kontur_v_first).len)));
 	k_int _eval21 = __kontur_v_finish;
-	k_str __kontur_v_code = k_str_slice(_eval19, _eval20, _eval21, false, "kontur.c:90905:26");
+	k_str __kontur_v_code = k_str_slice(_eval19, _eval20, _eval21, false, "kontur.c:90914:26");
 	k_int _evaluated22 = k__text_find(__kontur_v_code, K_STR("function hl("), ((k_int)(((k_int)0LL))));
 	k_int _eval23 = ((k_int)(_evaluated22));
 	k_int _eval24 = ((k_int)(((k_int)0LL)));
@@ -749865,7 +749926,7 @@ static bool k__self_lab(k_int __kontur_v_root, k_int __kontur_v_requested) {
 		k_Text _tx86 = (k_Text){.temporary = true};
 		k_text_str(&_tx86, k_String_view(__kontur_v_path));
 		k_text_str(&_tx86, K_STR(": "));
-		k_text_int(&_tx86, (i64)((i64)k_sdiv((i64)(__kontur_v_size), (i64)(((i64)1024LL)), "kontur.c:90993:50")));
+		k_text_int(&_tx86, (i64)((i64)k_sdiv((i64)(__kontur_v_size), (i64)(((i64)1024LL)), "kontur.c:91002:50")));
 		k_str _evaluated87 = (k_text_str(&_tx86, K_STR(" KB\n")), k_text_temp(&_tx86));
 		_choice85 = _evaluated87;
 		k_text_free(&_tx86);
@@ -749873,7 +749934,7 @@ static bool k__self_lab(k_int __kontur_v_root, k_int __kontur_v_requested) {
 		k_Text _tx88 = (k_Text){.temporary = true};
 		k_text_str(&_tx88, k_String_view(__kontur_v_path));
 		k_text_str(&_tx88, K_STR(": "));
-		k_text_int(&_tx88, (i64)((i64)k_sdiv((i64)(__kontur_v_size), (i64)(((i64)1024LL)), "kontur.c:90993:81")));
+		k_text_int(&_tx88, (i64)((i64)k_sdiv((i64)(__kontur_v_size), (i64)(((i64)1024LL)), "kontur.c:91002:81")));
 		k_str _evaluated89 = (k_text_str(&_tx88, K_STR(" КБ\n")), k_text_temp(&_tx88));
 		_choice85 = _evaluated89;
 		k_text_free(&_tx88);
@@ -749934,7 +749995,7 @@ static k_int k__bench_wait(k_int __kontur_v_child, bool __kontur_v_stop, k_int *
 		k_int _r7 = ((k_int)(_evaluated6));
 		return _r7;
 	}
-	k_panic("kontur.c:91032:9", "конец процедуры без return");
+	k_panic("kontur.c:91041:9", "конец процедуры без return");
 }
 
 static Result_k__BenchSample__String k__bench_run(k__Bench *__kontur_v_b, List_String __kontur_v_words) {
@@ -749950,14 +750011,14 @@ static Result_k__BenchSample__String k__bench_run(k__Bench *__kontur_v_b, List_S
 		if (_evaluated4) {
 			k_Text _tx6 = (k_Text){.temporary = true};
 			k_text_str(&_tx6, K_STR("cannot start "));
-			k_text_str(&_tx6, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91043:61"))));
+			k_text_str(&_tx6, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91052:61"))));
 			k_str _evaluated7 = (k_text_temp(&_tx6));
 			_choice5 = _evaluated7;
 			k_text_free(&_tx6);
 		} else {
 			k_Text _tx8 = (k_Text){.temporary = true};
 			k_text_str(&_tx8, K_STR("не запустить "));
-			k_text_str(&_tx8, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91043:89"))));
+			k_text_str(&_tx8, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91052:89"))));
 			k_str _evaluated9 = (k_text_temp(&_tx8));
 			_choice5 = _evaluated9;
 			k_text_free(&_tx8);
@@ -750000,7 +750061,7 @@ static Result_k__BenchSample__String k__bench_run(k__Bench *__kontur_v_b, List_S
 		k_str _choice29 = {0};
 		if (_evaluated28) {
 			k_Text _tx30 = (k_Text){0};
-			k_text_str(&_tx30, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91050:48"))));
+			k_text_str(&_tx30, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91059:48"))));
 			k_text_str(&_tx30, K_STR(" failed (code "));
 			k_text_int(&_tx30, (i64)__kontur_v_code);
 			k_text_str(&_tx30, K_STR("): "));
@@ -750014,7 +750075,7 @@ static Result_k__BenchSample__String k__bench_run(k__Bench *__kontur_v_b, List_S
 		} else {
 			k_Text _tx33 = (k_Text){0};
 			k_text_str(&_tx33, K_STR("сбой "));
-			k_text_str(&_tx33, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91050:129"))));
+			k_text_str(&_tx33, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91059:129"))));
 			k_text_str(&_tx33, K_STR(" (код "));
 			k_text_int(&_tx33, (i64)__kontur_v_code);
 			k_text_str(&_tx33, K_STR("): "));
@@ -750159,7 +750220,7 @@ static Result_f64__String k__bench_build(List_String __kontur_v_words, k_int __k
 static Result_f64__String k__bench_number(k_str __kontur_v_s) {
 	bool _lazy1 = ((__kontur_v_s).len != ((k_int)0LL));
 	if (_lazy1) {
-		bool _evaluated2 = k__digit(k_str_at(__kontur_v_s, ((k_int)0LL), "kontur.c:91082:33"));
+		bool _evaluated2 = k__digit(k_str_at(__kontur_v_s, ((k_int)0LL), "kontur.c:91091:33"));
 		_lazy1 = _evaluated2;
 	}
 	bool _evaluated3 = _lazy1;
@@ -750374,7 +750435,7 @@ static k_int k__self_bench(k_int __kontur_v_root, k_int __kontur_v_args) {
 	(void)(((void)0));
 	k_String_drop(&__kontur_v_duration);
 	k_String_drop(&__kontur_v_option);
-	k_panic("kontur.c:91107:9", "конец процедуры без return");
+	k_panic("kontur.c:91116:9", "конец процедуры без return");
 }
 
 static Result_k__BenchProgram__String k__bench_program(k__Bench *__kontur_v_b, k_str __kontur_v_name) {
@@ -750709,7 +750770,7 @@ static Result_k__BenchProgram__String k__bench_program(k__Bench *__kontur_v_b, k
 	k_String_drop(&_t20);
 	k_String_drop(&_t19);
 	k_String_drop(&_t18);
-	List_f64_push(&(__kontur_v_row).__kontur_v_quick, (*List_f64_at(&(__kontur_v_row).__kontur_v_build, ((k_int)2LL), "kontur.c:91158:33")));
+	List_f64_push(&(__kontur_v_row).__kontur_v_quick, (*List_f64_at(&(__kontur_v_row).__kontur_v_build, ((k_int)2LL), "kontur.c:91167:33")));
 	(void)(((void)0));
 	k_String __kontur_v_answer = ((k_String){0});
 	List_String _t23 = {0};
@@ -751103,14 +751164,14 @@ static Result_void__String k__bench_programs(k__Bench *__kontur_v_b) {
 									if (_evaluated65) {
 										k_Text _tx67 = (k_Text){.temporary = true};
 										k_text_str(&_tx67, K_STR(" "));
-										k_text_float_prec(&_tx67, (f64)((*List_k__BenchSample_at(&((*__kontur_v_row)).__kontur_v_runs, __kontur_v_i, "kontur.c:91202:62"))).__kontur_v_elapsed, 2);
+										k_text_float_prec(&_tx67, (f64)((*List_k__BenchSample_at(&((*__kontur_v_row)).__kontur_v_runs, __kontur_v_i, "kontur.c:91211:62"))).__kontur_v_elapsed, 2);
 										k_str _evaluated68 = (k_text_str(&_tx67, K_STR(" s |")), k_text_temp(&_tx67));
 										_choice66 = _evaluated68;
 										k_text_free(&_tx67);
 									} else {
 										k_Text _tx69 = (k_Text){.temporary = true};
 										k_text_str(&_tx69, K_STR(" "));
-										k_text_float_prec(&_tx69, (f64)((*List_k__BenchSample_at(&((*__kontur_v_row)).__kontur_v_runs, __kontur_v_i, "kontur.c:91202:96"))).__kontur_v_elapsed, 2);
+										k_text_float_prec(&_tx69, (f64)((*List_k__BenchSample_at(&((*__kontur_v_row)).__kontur_v_runs, __kontur_v_i, "kontur.c:91211:96"))).__kontur_v_elapsed, 2);
 										k_str _evaluated70 = (k_text_str(&_tx69, K_STR(" с |")), k_text_temp(&_tx69));
 										_choice66 = _evaluated70;
 										k_text_free(&_tx69);
@@ -751126,14 +751187,14 @@ static Result_void__String k__bench_programs(k__Bench *__kontur_v_b) {
 									if (_evaluated74) {
 										k_Text _tx76 = (k_Text){.temporary = true};
 										k_text_str(&_tx76, K_STR(" "));
-										k_text_float_prec(&_tx76, (f64)((*List_f64_at(&((*__kontur_v_row)).__kontur_v_build, __kontur_v_i, "kontur.c:91204:63")) * 1000.0), 0);
+										k_text_float_prec(&_tx76, (f64)((*List_f64_at(&((*__kontur_v_row)).__kontur_v_build, __kontur_v_i, "kontur.c:91213:63")) * 1000.0), 0);
 										k_str _evaluated77 = (k_text_str(&_tx76, K_STR(" ms |")), k_text_temp(&_tx76));
 										_choice75 = _evaluated77;
 										k_text_free(&_tx76);
 									} else {
 										k_Text _tx78 = (k_Text){.temporary = true};
 										k_text_str(&_tx78, K_STR(" "));
-										k_text_float_prec(&_tx78, (f64)((*List_f64_at(&((*__kontur_v_row)).__kontur_v_build, __kontur_v_i, "kontur.c:91204:100")) * 1000.0), 0);
+										k_text_float_prec(&_tx78, (f64)((*List_f64_at(&((*__kontur_v_row)).__kontur_v_build, __kontur_v_i, "kontur.c:91213:100")) * 1000.0), 0);
 										k_str _evaluated79 = (k_text_str(&_tx78, K_STR(" мс |")), k_text_temp(&_tx78));
 										_choice75 = _evaluated79;
 										k_text_free(&_tx78);
@@ -751149,14 +751210,14 @@ static Result_void__String k__bench_programs(k__Bench *__kontur_v_b) {
 									if (_evaluated83) {
 										k_Text _tx85 = (k_Text){.temporary = true};
 										k_text_str(&_tx85, K_STR(" "));
-										k_text_float_prec(&_tx85, (f64)((*List_f64_at(&((*__kontur_v_row)).__kontur_v_quick, __kontur_v_i, "kontur.c:91206:63")) * 1000.0), 0);
+										k_text_float_prec(&_tx85, (f64)((*List_f64_at(&((*__kontur_v_row)).__kontur_v_quick, __kontur_v_i, "kontur.c:91215:63")) * 1000.0), 0);
 										k_str _evaluated86 = (k_text_str(&_tx85, K_STR(" ms |")), k_text_temp(&_tx85));
 										_choice84 = _evaluated86;
 										k_text_free(&_tx85);
 									} else {
 										k_Text _tx87 = (k_Text){.temporary = true};
 										k_text_str(&_tx87, K_STR(" "));
-										k_text_float_prec(&_tx87, (f64)((*List_f64_at(&((*__kontur_v_row)).__kontur_v_quick, __kontur_v_i, "kontur.c:91206:100")) * 1000.0), 0);
+										k_text_float_prec(&_tx87, (f64)((*List_f64_at(&((*__kontur_v_row)).__kontur_v_quick, __kontur_v_i, "kontur.c:91215:100")) * 1000.0), 0);
 										k_str _evaluated88 = (k_text_str(&_tx87, K_STR(" мс |")), k_text_temp(&_tx87));
 										_choice84 = _evaluated88;
 										k_text_free(&_tx87);
@@ -751172,18 +751233,18 @@ static Result_void__String k__bench_programs(k__Bench *__kontur_v_b) {
 									if (_evaluated92) {
 										k_Text _tx94 = (k_Text){.temporary = true};
 										k_text_str(&_tx94, K_STR(" "));
-										k_text_float_prec(&_tx94, (f64)(((f64)(*List_int_at(&((*__kontur_v_row)).__kontur_v_size, __kontur_v_i, "kontur.c:91208:66"))) / 1024.0), 1);
+										k_text_float_prec(&_tx94, (f64)(((f64)(*List_int_at(&((*__kontur_v_row)).__kontur_v_size, __kontur_v_i, "kontur.c:91217:66"))) / 1024.0), 1);
 										k_text_str(&_tx94, K_STR(" KiB / "));
-										k_text_float_prec(&_tx94, (f64)(((f64)(*List_int_at(&((*__kontur_v_row)).__kontur_v_stripped, __kontur_v_i, "kontur.c:91208:107"))) / 1024.0), 1);
+										k_text_float_prec(&_tx94, (f64)(((f64)(*List_int_at(&((*__kontur_v_row)).__kontur_v_stripped, __kontur_v_i, "kontur.c:91217:107"))) / 1024.0), 1);
 										k_str _evaluated95 = (k_text_str(&_tx94, K_STR(" KiB |")), k_text_temp(&_tx94));
 										_choice93 = _evaluated95;
 										k_text_free(&_tx94);
 									} else {
 										k_Text _tx96 = (k_Text){.temporary = true};
 										k_text_str(&_tx96, K_STR(" "));
-										k_text_float_prec(&_tx96, (f64)(((f64)(*List_int_at(&((*__kontur_v_row)).__kontur_v_size, __kontur_v_i, "kontur.c:91208:149"))) / 1024.0), 1);
+										k_text_float_prec(&_tx96, (f64)(((f64)(*List_int_at(&((*__kontur_v_row)).__kontur_v_size, __kontur_v_i, "kontur.c:91217:149"))) / 1024.0), 1);
 										k_text_str(&_tx96, K_STR(" КиБ / "));
-										k_text_float_prec(&_tx96, (f64)(((f64)(*List_int_at(&((*__kontur_v_row)).__kontur_v_stripped, __kontur_v_i, "kontur.c:91208:190"))) / 1024.0), 1);
+										k_text_float_prec(&_tx96, (f64)(((f64)(*List_int_at(&((*__kontur_v_row)).__kontur_v_stripped, __kontur_v_i, "kontur.c:91217:190"))) / 1024.0), 1);
 										k_str _evaluated97 = (k_text_str(&_tx96, K_STR(" КиБ |")), k_text_temp(&_tx96));
 										_choice93 = _evaluated97;
 										k_text_free(&_tx96);
@@ -751199,14 +751260,14 @@ static Result_void__String k__bench_programs(k__Bench *__kontur_v_b) {
 									if (_evaluated101) {
 										k_Text _tx103 = (k_Text){.temporary = true};
 										k_text_str(&_tx103, K_STR(" "));
-										k_text_float_prec(&_tx103, (f64)(((f64)((*List_k__BenchSample_at(&((*__kontur_v_row)).__kontur_v_runs, __kontur_v_i, "kontur.c:91210:66"))).__kontur_v_peak) / 1024.0), 1);
+										k_text_float_prec(&_tx103, (f64)(((f64)((*List_k__BenchSample_at(&((*__kontur_v_row)).__kontur_v_runs, __kontur_v_i, "kontur.c:91219:66"))).__kontur_v_peak) / 1024.0), 1);
 										k_str _evaluated104 = (k_text_str(&_tx103, K_STR(" MiB |")), k_text_temp(&_tx103));
 										_choice102 = _evaluated104;
 										k_text_free(&_tx103);
 									} else {
 										k_Text _tx105 = (k_Text){.temporary = true};
 										k_text_str(&_tx105, K_STR(" "));
-										k_text_float_prec(&_tx105, (f64)(((f64)((*List_k__BenchSample_at(&((*__kontur_v_row)).__kontur_v_runs, __kontur_v_i, "kontur.c:91210:113"))).__kontur_v_peak) / 1024.0), 1);
+										k_text_float_prec(&_tx105, (f64)(((f64)((*List_k__BenchSample_at(&((*__kontur_v_row)).__kontur_v_runs, __kontur_v_i, "kontur.c:91219:113"))).__kontur_v_peak) / 1024.0), 1);
 										k_str _evaluated106 = (k_text_str(&_tx105, K_STR(" МиБ |")), k_text_temp(&_tx105));
 										_choice102 = _evaluated106;
 										k_text_free(&_tx105);
@@ -751267,7 +751328,7 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 			}
 			bool _lazy11 = _lazy10;
 			if (!_lazy11) {
-				_lazy11 = (!k_str_eq(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)0LL), "kontur.c:91234:62"))), __kontur_v_name));
+				_lazy11 = (!k_str_eq(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)0LL), "kontur.c:91243:62"))), __kontur_v_name));
 			}
 			if (_lazy11) {
 				k_str _v12;
@@ -751275,7 +751336,7 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 				k_str _choice14 = {0};
 				if (_evaluated13) {
 					k_Text _tx15 = (k_Text){.temporary = true};
-					k_text_str(&_tx15, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91235:52"))));
+					k_text_str(&_tx15, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91244:52"))));
 					k_text_str(&_tx15, K_STR(": invalid output: "));
 					k_text_str(&_tx15, k_String_view((__kontur_v_run).__kontur_v_output));
 					k_str _evaluated16 = (k_text_temp(&_tx15));
@@ -751283,7 +751344,7 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 					k_text_free(&_tx15);
 				} else {
 					k_Text _tx17 = (k_Text){.temporary = true};
-					k_text_str(&_tx17, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91235:97"))));
+					k_text_str(&_tx17, k_String_view((*List_String_at(&__kontur_v_words, ((k_int)0LL), "kontur.c:91244:97"))));
 					k_text_str(&_tx17, K_STR(": неверный вывод: "));
 					k_text_str(&_tx17, k_String_view((__kontur_v_run).__kontur_v_output));
 					k_str _evaluated18 = (k_text_temp(&_tx17));
@@ -751303,7 +751364,7 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 			bool __kontur_v_phased = ((__kontur_v_fields).len == ((k_int)5LL));
 			bool _lazy24 = (__kontur_v_i > ((k_int)0LL));
 			if (_lazy24) {
-				bool _lazy25 = (!k_str_eq(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)2LL), "kontur.c:91238:32"))), k_String_view((__kontur_v_summary).__kontur_v_answer)));
+				bool _lazy25 = (!k_str_eq(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)2LL), "kontur.c:91247:32"))), k_String_view((__kontur_v_summary).__kontur_v_answer)));
 				if (!_lazy25) {
 					_lazy25 = ((__kontur_v_summary).__kontur_v_phased != __kontur_v_phased);
 				}
@@ -751340,7 +751401,7 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 				k__TaskMeasure_drop(&__kontur_v_summary);
 				return _r37;
 			}
-			Result_f64__String _evaluated38 = k__bench_number(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)1LL), "kontur.c:91241:38"))));
+			Result_f64__String _evaluated38 = k__bench_number(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)1LL), "kontur.c:91250:38"))));
 			Result_f64__String _result39 = _evaluated38;
 			if (!_result39.ok) {
 				Result_k__TaskMeasure__String _failure40 = (Result_k__TaskMeasure__String){.ok = false, .data.error = _result39.data.error};
@@ -751354,11 +751415,11 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 			f64 __kontur_v_prepare = ((f64){0});
 			f64 __kontur_v_exchange = ((f64){0});
 			if (__kontur_v_phased) {
-				bool _evaluated42 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)3LL), "kontur.c:91244:38"))), K_STR("prepare="));
+				bool _evaluated42 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)3LL), "kontur.c:91253:38"))), K_STR("prepare="));
 				bool _evaluated43 = (!_evaluated42);
 				bool _lazy44 = _evaluated43;
 				if (!_lazy44) {
-					bool _evaluated45 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)4LL), "kontur.c:91244:76"))), K_STR("exchange="));
+					bool _evaluated45 = k__sh_starts(k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)4LL), "kontur.c:91253:76"))), K_STR("exchange="));
 					bool _evaluated46 = (!_evaluated45);
 					_lazy44 = _evaluated46;
 				}
@@ -751394,9 +751455,9 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 					k__TaskMeasure_drop(&__kontur_v_summary);
 					return _r59;
 				}
-				k_str _eval60 = k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)3LL), "kontur.c:91247:46")));
+				k_str _eval60 = k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)3LL), "kontur.c:91256:46")));
 				k_int _eval61 = ((k_int)8LL);
-				Result_f64__String _evaluated62 = k__bench_number(k_str_slice(_eval60, _eval61, 0, true, "kontur.c:91247:49"));
+				Result_f64__String _evaluated62 = k__bench_number(k_str_slice(_eval60, _eval61, 0, true, "kontur.c:91256:49"));
 				Result_f64__String _result63 = _evaluated62;
 				if (!_result63.ok) {
 					Result_k__TaskMeasure__String _failure64 = (Result_k__TaskMeasure__String){.ok = false, .data.error = _result63.data.error};
@@ -751408,9 +751469,9 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 				f64 _evaluated65 = _result63.data.value;
 				f64 _assigned66 = _evaluated65;
 				__kontur_v_prepare = _assigned66;
-				k_str _eval67 = k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)4LL), "kontur.c:91248:47")));
+				k_str _eval67 = k_String_view((*List_String_at(&__kontur_v_fields, ((k_int)4LL), "kontur.c:91257:47")));
 				k_int _eval68 = ((k_int)9LL);
-				Result_f64__String _evaluated69 = k__bench_number(k_str_slice(_eval67, _eval68, 0, true, "kontur.c:91248:50"));
+				Result_f64__String _evaluated69 = k__bench_number(k_str_slice(_eval67, _eval68, 0, true, "kontur.c:91257:50"));
 				Result_f64__String _result70 = _evaluated69;
 				if (!_result70.ok) {
 					Result_k__TaskMeasure__String _failure71 = (Result_k__TaskMeasure__String){.ok = false, .data.error = _result70.data.error};
@@ -751434,7 +751495,7 @@ static Result_k__TaskMeasure__String k__bench_task(k__Bench *__kontur_v_b, k_str
 			if (_lazy75) {
 				f64 _assigned76 = __kontur_v_t;
 				(__kontur_v_summary).__kontur_v_best = _assigned76;
-				k_String _evaluated77 = k_String_clone((*List_String_at(&__kontur_v_fields, ((k_int)2LL), "kontur.c:91255:40")));
+				k_String _evaluated77 = k_String_clone((*List_String_at(&__kontur_v_fields, ((k_int)2LL), "kontur.c:91264:40")));
 				k_String _assigned78 = _evaluated77;
 				{
 					k_String _n79 = _assigned78;
@@ -751737,9 +751798,9 @@ static Result_void__String k__bench_tasks(k__Bench *__kontur_v_b) {
 				k_text_str(&_tx99, K_STR(" / "));
 				k_text_float_prec(&_tx99, (f64)(__kontur_v_g).__kontur_v_elapsed, 3);
 				k_text_str(&_tx99, K_STR(" s | "));
-				k_text_int(&_tx99, (i64)((k_int)k_sdiv((i64)((__kontur_v_k).__kontur_v_peak), (i64)(((k_int)1024LL)), "kontur.c:91283:85")));
+				k_text_int(&_tx99, (i64)((k_int)k_sdiv((i64)((__kontur_v_k).__kontur_v_peak), (i64)(((k_int)1024LL)), "kontur.c:91292:85")));
 				k_text_str(&_tx99, K_STR(" / "));
-				k_text_int(&_tx99, (i64)((k_int)k_sdiv((i64)((__kontur_v_g).__kontur_v_peak), (i64)(((k_int)1024LL)), "kontur.c:91283:103")));
+				k_text_int(&_tx99, (i64)((k_int)k_sdiv((i64)((__kontur_v_g).__kontur_v_peak), (i64)(((k_int)1024LL)), "kontur.c:91292:103")));
 				k_str _evaluated100 = (k_text_str(&_tx99, K_STR(" MiB |\n")), k_text_temp(&_tx99));
 				_choice98 = _evaluated100;
 				k_text_free(&_tx99);
@@ -751750,9 +751811,9 @@ static Result_void__String k__bench_tasks(k__Bench *__kontur_v_b) {
 				k_text_str(&_tx101, K_STR(" / "));
 				k_text_float_prec(&_tx101, (f64)(__kontur_v_g).__kontur_v_elapsed, 3);
 				k_text_str(&_tx101, K_STR(" с | "));
-				k_text_int(&_tx101, (i64)((k_int)k_sdiv((i64)((__kontur_v_k).__kontur_v_peak), (i64)(((k_int)1024LL)), "kontur.c:91283:168")));
+				k_text_int(&_tx101, (i64)((k_int)k_sdiv((i64)((__kontur_v_k).__kontur_v_peak), (i64)(((k_int)1024LL)), "kontur.c:91292:168")));
 				k_text_str(&_tx101, K_STR(" / "));
-				k_text_int(&_tx101, (i64)((k_int)k_sdiv((i64)((__kontur_v_g).__kontur_v_peak), (i64)(((k_int)1024LL)), "kontur.c:91283:186")));
+				k_text_int(&_tx101, (i64)((k_int)k_sdiv((i64)((__kontur_v_g).__kontur_v_peak), (i64)(((k_int)1024LL)), "kontur.c:91292:186")));
 				k_str _evaluated102 = (k_text_str(&_tx101, K_STR(" МиБ |\n")), k_text_temp(&_tx101));
 				_choice98 = _evaluated102;
 				k_text_free(&_tx101);
@@ -751794,13 +751855,13 @@ static k_String k__bench_field(k_str __kontur_v_text, k_str __kontur_v_name) {
 			bool _evaluated7 = _lazy6;
 			bool _lazy8 = _evaluated7;
 			if (_lazy8) {
-				_lazy8 = (k_str_at(k_String_view(__kontur_v_line), (__kontur_v_name).len, "kontur.c:91299:69") == ((u8)58LL));
+				_lazy8 = (k_str_at(k_String_view(__kontur_v_line), (__kontur_v_name).len, "kontur.c:91308:69") == ((u8)58LL));
 			}
 			bool _evaluated9 = _lazy8;
 			if (_evaluated9) {
 				k_str _eval10 = k_String_view(__kontur_v_line);
 				k_int _eval11 = ((k_int)((u64)((__kontur_v_name).len) + (u64)(((k_int)1LL))));
-				List_String _evaluated12 = k__lex_words(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:91300:40"));
+				List_String _evaluated12 = k__lex_words(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:91309:40"));
 				List_String __kontur_v_words = _evaluated12;
 				if (((__kontur_v_words).len > ((k_int)0LL))) {
 					k_String _evaluated13 = k_String_clone((&__kontur_v_words)->data[((k_int)0LL)]);
@@ -751844,7 +751905,7 @@ static Result_List_String__String k__bench_cpus(void) {
 				_choice11 = ((k_int)(__kontur_v_dash));
 			}
 			k_int _eval12 = _choice11;
-			k_int _evaluated13 = k__bench_integer(k_str_slice(_eval10, 0, _eval12, false, "kontur.c:91316:41"));
+			k_int _evaluated13 = k__bench_integer(k_str_slice(_eval10, 0, _eval12, false, "kontur.c:91325:41"));
 			k_int __kontur_v_first = ((k_int)(_evaluated13));
 			k_int _choice14 = {0};
 			if ((__kontur_v_dash == ((k_int)-1LL))) {
@@ -751852,7 +751913,7 @@ static Result_List_String__String k__bench_cpus(void) {
 			} else {
 				k_str _eval15 = k_String_view(__kontur_v_entry);
 				k_int _eval16 = ((k_int)((u64)(__kontur_v_dash) + (u64)(((k_int)1LL))));
-				k_int _evaluated17 = k__bench_integer(k_str_slice(_eval15, _eval16, 0, true, "kontur.c:91317:61"));
+				k_int _evaluated17 = k__bench_integer(k_str_slice(_eval15, _eval16, 0, true, "kontur.c:91326:61"));
 				_choice14 = ((k_int)(_evaluated17));
 			}
 			k_int _evaluated18 = _choice14;
@@ -751988,7 +752049,7 @@ static k_int k__bench_ticks(k_int __kontur_v_child) {
 	for (;;) {
 		bool _lazy5 = (__kontur_v_end > ((k_int)0LL));
 		if (_lazy5) {
-			_lazy5 = (k_str_at(k_String_view(__kontur_v_text), ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:91353:28") != ((u8)41LL));
+			_lazy5 = (k_str_at(k_String_view(__kontur_v_text), ((k_int)((u64)(__kontur_v_end) - (u64)(((k_int)1LL)))), "kontur.c:91362:28") != ((u8)41LL));
 		}
 		bool _condition6 = _lazy5;
 		if (!_condition6) break;
@@ -752005,7 +752066,7 @@ static k_int k__bench_ticks(k_int __kontur_v_child) {
 	}
 	k_str _eval10 = k_String_view(__kontur_v_text);
 	k_int _eval11 = __kontur_v_end;
-	List_String _evaluated12 = k__lex_words(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:91359:33"));
+	List_String _evaluated12 = k__lex_words(k_str_slice(_eval10, _eval11, 0, true, "kontur.c:91368:33"));
 	List_String __kontur_v_fields = _evaluated12;
 	k_String _t1 = {0};
 	bool _lazy13 = ((__kontur_v_fields).len < ((k_int)13LL));
@@ -752439,9 +752500,9 @@ static Result_void__String k__bench_request(k__Bench *__kontur_v_b, k__BenchCpu 
 	}
 	k_String _t9 = {0};
 	k_String _t10 = {0};
-	bool _lazy129 = k_str_eq(k_String_view((*List_String_at(&__kontur_v_values, ((k_int)0LL), "kontur.c:91430:18"))), k_String_view((k_String_drop(&_t9), _t9 = k_String_lit(K_STR("0")), _t9)));
+	bool _lazy129 = k_str_eq(k_String_view((*List_String_at(&__kontur_v_values, ((k_int)0LL), "kontur.c:91439:18"))), k_String_view((k_String_drop(&_t9), _t9 = k_String_lit(K_STR("0")), _t9)));
 	if (_lazy129) {
-		_lazy129 = (!k_str_eq(k_String_view((*List_String_at(&__kontur_v_values, ((k_int)3LL), "kontur.c:91430:38"))), k_String_view((k_String_drop(&_t10), _t10 = k_String_lit(K_STR("0")), _t10))));
+		_lazy129 = (!k_str_eq(k_String_view((*List_String_at(&__kontur_v_values, ((k_int)3LL), "kontur.c:91439:38"))), k_String_view((k_String_drop(&_t10), _t10 = k_String_lit(K_STR("0")), _t10))));
 	}
 	if (_lazy129) {
 		k_str _v130;
@@ -752570,19 +752631,19 @@ static Result_void__String k__bench_request(k__Bench *__kontur_v_b, k__BenchCpu 
 		k_text_str(&_tx172, K_STR(" | "));
 		k_text_str(&_tx172, __kontur_v_label);
 		k_text_str(&_tx172, K_STR(" | "));
-		k_text_str(&_tx172, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)0LL), "kontur.c:91443:65"))));
+		k_text_str(&_tx172, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)0LL), "kontur.c:91452:65"))));
 		k_text_str(&_tx172, K_STR(" | "));
-		k_text_str(&_tx172, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)1LL), "kontur.c:91443:79"))));
+		k_text_str(&_tx172, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)1LL), "kontur.c:91452:79"))));
 		k_text_str(&_tx172, K_STR(" µs | "));
-		k_text_str(&_tx172, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)2LL), "kontur.c:91443:96"))));
+		k_text_str(&_tx172, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)2LL), "kontur.c:91452:96"))));
 		k_text_str(&_tx172, K_STR(" µs | "));
-		k_text_str(&_tx172, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)3LL), "kontur.c:91443:113"))));
+		k_text_str(&_tx172, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)3LL), "kontur.c:91452:113"))));
 		k_text_str(&_tx172, K_STR(" | "));
 		k_text_float_prec(&_tx172, (f64)__kontur_v_used, 2);
 		k_text_str(&_tx172, K_STR(" | "));
-		k_text_int(&_tx172, (i64)((k_int)k_sdiv((i64)(__kontur_v_rss), (i64)(((k_int)1024LL)), "kontur.c:91443:137")));
+		k_text_int(&_tx172, (i64)((k_int)k_sdiv((i64)(__kontur_v_rss), (i64)(((k_int)1024LL)), "kontur.c:91452:137")));
 		k_text_str(&_tx172, K_STR(" MiB | "));
-		k_text_int(&_tx172, (i64)((k_int)k_sdiv((i64)(__kontur_v_hwm), (i64)(((k_int)1024LL)), "kontur.c:91443:156")));
+		k_text_int(&_tx172, (i64)((k_int)k_sdiv((i64)(__kontur_v_hwm), (i64)(((k_int)1024LL)), "kontur.c:91452:156")));
 		k_text_str(&_tx172, K_STR(" MiB | "));
 		k_text_int(&_tx172, (i64)__kontur_v_threads);
 		k_str _evaluated173 = (k_text_str(&_tx172, K_STR(" |\n")), k_text_temp(&_tx172));
@@ -752595,19 +752656,19 @@ static Result_void__String k__bench_request(k__Bench *__kontur_v_b, k__BenchCpu 
 		k_text_str(&_tx174, K_STR(" | "));
 		k_text_str(&_tx174, __kontur_v_label);
 		k_text_str(&_tx174, K_STR(" | "));
-		k_text_str(&_tx174, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)0LL), "kontur.c:91443:217"))));
+		k_text_str(&_tx174, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)0LL), "kontur.c:91452:217"))));
 		k_text_str(&_tx174, K_STR(" | "));
-		k_text_str(&_tx174, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)1LL), "kontur.c:91443:231"))));
+		k_text_str(&_tx174, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)1LL), "kontur.c:91452:231"))));
 		k_text_str(&_tx174, K_STR(" мкс | "));
-		k_text_str(&_tx174, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)2LL), "kontur.c:91443:249"))));
+		k_text_str(&_tx174, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)2LL), "kontur.c:91452:249"))));
 		k_text_str(&_tx174, K_STR(" мкс | "));
-		k_text_str(&_tx174, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)3LL), "kontur.c:91443:267"))));
+		k_text_str(&_tx174, k_String_view((*List_String_at(&__kontur_v_values, ((k_int)3LL), "kontur.c:91452:267"))));
 		k_text_str(&_tx174, K_STR(" | "));
 		k_text_float_prec(&_tx174, (f64)__kontur_v_used, 2);
 		k_text_str(&_tx174, K_STR(" | "));
-		k_text_int(&_tx174, (i64)((k_int)k_sdiv((i64)(__kontur_v_rss), (i64)(((k_int)1024LL)), "kontur.c:91443:291")));
+		k_text_int(&_tx174, (i64)((k_int)k_sdiv((i64)(__kontur_v_rss), (i64)(((k_int)1024LL)), "kontur.c:91452:291")));
 		k_text_str(&_tx174, K_STR(" МиБ | "));
-		k_text_int(&_tx174, (i64)((k_int)k_sdiv((i64)(__kontur_v_hwm), (i64)(((k_int)1024LL)), "kontur.c:91443:310")));
+		k_text_int(&_tx174, (i64)((k_int)k_sdiv((i64)(__kontur_v_hwm), (i64)(((k_int)1024LL)), "kontur.c:91452:310")));
 		k_text_str(&_tx174, K_STR(" МиБ | "));
 		k_text_int(&_tx174, (i64)__kontur_v_threads);
 		k_str _evaluated175 = (k_text_str(&_tx174, K_STR(" |\n")), k_text_temp(&_tx174));
@@ -752925,7 +752986,7 @@ static Result_void__String k__bench_http(k__Bench *__kontur_v_b, k_str __kontur_
 				bool __kontur_v_native = _l122->data[_i123];
 				{
 					if ((__kontur_v_i == ((k_int)0LL))) {
-						Result_void__String _evaluated124 = k__bench_request(__kontur_v_b, &__kontur_v_one, __kontur_v_duration, k_String_view((&__kontur_v_names)->data[__kontur_v_i]), k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:91470:70"))), __kontur_v_native);
+						Result_void__String _evaluated124 = k__bench_request(__kontur_v_b, &__kontur_v_one, __kontur_v_duration, k_String_view((&__kontur_v_names)->data[__kontur_v_i]), k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:91479:70"))), __kontur_v_native);
 						Result_void__String _result125 = _evaluated124;
 						if (!_result125.ok) {
 							List_bool_drop(&_t12);
@@ -752940,7 +753001,7 @@ static Result_void__String k__bench_http(k__Bench *__kontur_v_b, k_str __kontur_
 						((void)0);
 						(void)(((void)0));
 					} else {
-						Result_void__String _evaluated127 = k__bench_request(__kontur_v_b, &__kontur_v_two, __kontur_v_duration, k_String_view((&__kontur_v_names)->data[__kontur_v_i]), k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:91472:70"))), __kontur_v_native);
+						Result_void__String _evaluated127 = k__bench_request(__kontur_v_b, &__kontur_v_two, __kontur_v_duration, k_String_view((&__kontur_v_names)->data[__kontur_v_i]), k_String_view((*List_String_at(&__kontur_v_args, __kontur_v_i, "kontur.c:91481:70"))), __kontur_v_native);
 						Result_void__String _result128 = _evaluated127;
 						if (!_result128.ok) {
 							List_bool_drop(&_t12);

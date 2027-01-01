@@ -90,7 +90,7 @@ fun cg_local_storage(s, symbol, t: int, name: &string) {
     }
 }
 
-fun cg_local_cleanup(symbol: int) {
+fun cg_local_cleanup(symbol, scope: int) {
     if kc_tc_symbol(symbol, 4) == 0 || tc_text(4, symbol) == "_" {
         return
     }
@@ -110,9 +110,9 @@ fun cg_local_cleanup(symbol: int) {
         cleanup.push(" k_small_put({rows}.data, (size_t){rows}.cap * sizeof(*{rows}.data));")
     }
     if cleanup.len != 0 {
-        cg_cleanup(&cleanup)
+        cg_scopes[scope - 1].items.push(CgAction{text: cleanup.take()})
     } else {
-        cg_own(cg_at(cg_scope_count() - 1), symbol)
+        cg_own(scope, symbol)
     }
 }
 
@@ -194,15 +194,15 @@ fun cg_variables(s: int) {
             } else {
                 cg_line("{cp_type(field)} {cg_name(symbol)} = {part};")
             }
+            cg_local_cleanup(symbol, temps - 1)
         }
     } else {
         for i in 0..count {
-            cg_variable(s, cg_declaration(s, i), i)
+            symbol := cg_declaration(s, i)
+            cg_variable(s, symbol, i)
+            cg_local_cleanup(symbol, temps - 1)
         }
     }
     // Variables outlive their initializer temporaries.
     cg_end_scope(temps)
-    for i in 0..count {
-        cg_local_cleanup(cg_declaration(s, i))
-    }
 }

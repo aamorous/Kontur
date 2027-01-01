@@ -53,14 +53,14 @@ fun cg_return_value(s, t, count: int) -> string {
     parts: list[string]
     last := -1
     for i in 0..count {
-        if cg_hoists(kc_sc_item(0, s, i)) {
+        if cg_hoists(kc_sc_item(0, s, i)) || kc_expression_has_effect(kc_sc_item(0, s, i)) {
             last = i
         }
     }
     for i in 0..count {
         field := cg_field_type(t, i)
         value := cg_value(kc_sc_item(0, s, i), field)
-        if i < last && kc_tc_type(field, 12) != 0 {
+        if i < last {
             value = cg_hoisted(cg_save(cp_type(field), &value), field)
         }
         parts.push(value)

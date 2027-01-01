@@ -229,6 +229,12 @@ const server = http.createServer((request, response) => {
         const numbers = fs.readFileSync(path.join(fixtures, "469_constant_numbers.k"), "utf8");
         await run(numbers + "\nfun main() {\n    integer_to_single_rounds_once()\n    exact_real_constants()\n}\n", "");
         cases.push("WASM exact f32 and f64 constants through XCC");
+        const initializerCleanup = fs.readFileSync(path.join(fixtures, "../regressions/501_initializer_cleanup.k"), "utf8").replace(/@test\s+fun/g, "fun");
+        await run(initializerCleanup + "\nfun main() {\n    partial_assignment_releases_staged_owner_on_error()\n    partial_declaration_releases_initialized_owner_on_error()\n    missing_later_values_release_earlier_owners()\n    staged_moves_are_released_exactly_once()\n}\n", "");
+        cases.push("WASM cleans earlier owners when a later initializer returns early");
+        const tupleOrder = fs.readFileSync(path.join(fixtures, "../regressions/502_tuple_order.k"), "utf8").replace(/@test\s+fun/g, "fun");
+        await run(tupleOrder + "\nfun main() {\n    tuple_return_reads_each_member_in_source_order()\n    tuple_return_preserves_conditional_evaluation()\n}\n", "");
+        cases.push("WASM returns tuple members in source order");
         const bound = fs.readFileSync(path.join(fixtures, "e_constant_bound_overflow.k"), "utf8");
         const overflow = JSON.parse((await check(bound)).out).diagnostics;
         assert.equal(overflow.length, 1, JSON.stringify(overflow));

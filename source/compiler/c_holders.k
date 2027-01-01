@@ -96,7 +96,13 @@ fun cp_holder_support(output, type_id, element: int, name, item: &string) {
     case TcTypeKind.Channel:
         option := cp_option(element)
         cp_put(output, "static {name} {name}_new(k_int cap, const char *where) {{ return ({name}){{k_chan_new(sizeof({item}), cap, where)}}; }}\n")
-        cp_put(output, "static void {name}_send({name} ch, {item} v, const char *where) {{\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tk_chan_send(ch.p, &v, where);\n}}\n")
+        cp_put(output, "static void {name}_send({name} ch, {item} v, const char *where) {{\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n")
+        if owns {
+            cp_put(output, "\tif (!k_chan_send(ch.p, &v, where)) {cp_drop(element)}(&v);\n")
+        } else {
+            cp_put(output, "\t(void)k_chan_send(ch.p, &v, where);\n")
+        }
+        cp_put(output, "}}\n")
         cp_put(output, "static {option} {name}_recv({name} ch, const char *where) {{\n\t{option} r = {{0}};\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tr.ok = k_chan_recv(ch.p, &r.value, where);\n\treturn r;\n}}\n")
         cp_put(output, "static void {name}_close({name} ch, const char *where) {{\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tif (k_chan_closed(ch.p)) k_panic(where, \"close у закрытого канала: закрывает один — тот, кто шлёт\");\n\tk_chan_close(ch.p);\n}}\n")
         cp_put(output, "static {option} {name}_try_recv({name} ch, const char *where) {{\n\t{option} r = {{0}};\n\tif (!ch.p) k_panic(where, \"канал не создан: chan[T](n)\");\n\tr.ok = k_chan_try_recv(ch.p, &r.value);\n\treturn r;\n}}\n")

@@ -44,6 +44,9 @@ fun cg_frame_send(call: int, sel: &string) {
     }
     cg_line("{sel}[0] = (k_Sel){{.ch = ({ch}).p, .val = (void *)&{source}, .send = true}};")
     cg_wait(sel, cg_position(call))
+    if kc_tc_type(elem, 12) != 0 {
+        cg_line("if (!{sel}[0].ok) {cp_drop(elem)}(&{source});")
+    }
 }
 
 fun cg_frame_receive(s: int, sel: &string) -> bool {

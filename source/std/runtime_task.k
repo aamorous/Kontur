@@ -2410,22 +2410,23 @@ export fun kr_select(cases, count: int, has_default: bool, rotation, where: int)
     return kr_select_blocking(cases, count, has_default, rotation, where)
 }
 
-export fun kr_chan_send(channel, value, where, selection: int) {
+export fun kr_chan_send(channel, value, where, selection: int) -> bool {
     if channel == 0 {
         kr_z_fail(where, 0)
     }
     kr_task_one_turn()
     if !kr_chan_closed(channel) && kr_chan_hand(channel, value) {
-        return
+        return true
     }
     kr_z_ch_lock(channel, true)
     went := !kr_chan_closed(channel) && kr_chan_ring_push(channel, value)
     kr_z_ch_lock(channel, false)
     if went {
         kr_chan_notify(channel, true)
-        return
+        return true
     }
     _ = kr_select(selection, 1, false, 0, where)
+    return kr_case_ok(selection)
 }
 
 export fun kr_chan_recv(channel, value, where, selection: int) -> bool {

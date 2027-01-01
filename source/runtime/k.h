@@ -6476,7 +6476,7 @@ K_RUNTIME_EXPORT k_int kr_select_blocking(k_int,k_int,bool,k_int,k_int);
 K_RUNTIME_EXPORT k_int kr_select(k_int,k_int,bool,k_int,k_int);
 K_RUNTIME_EXPORT k_int kr_select_one_step(k_int,k_int,bool,k_int);
 K_RUNTIME_EXPORT k_int kr_select_step(k_int,k_int,k_int,bool,k_int,k_int);
-K_RUNTIME_EXPORT void kr_chan_send(k_int,k_int,k_int,k_int);
+K_RUNTIME_EXPORT bool kr_chan_send(k_int,k_int,k_int,k_int);
 K_RUNTIME_EXPORT bool kr_chan_recv(k_int,k_int,k_int,k_int);
 static K_UNUSED bool k_chan_has(k_Chan *c) {
 #ifdef K_RUNTIME_KONTUR
@@ -7172,25 +7172,26 @@ static K_UNUSED int k_select_step(k_Wait *sw, k_Sel *cs, int n, bool has_default
 #endif
 }
 
-static K_UNUSED void k_chan_send(k_Chan *c, const void *v, const char *where) {
+static K_UNUSED bool k_chan_send(k_Chan *c, const void *v, const char *where) {
 #ifdef K_RUNTIME_KONTUR
-    k_Sel selection = {c,(void *)v,true,false}; kr_chan_send((k_int)(intptr_t)c,(k_int)(intptr_t)v,(k_int)(intptr_t)where,(k_int)(intptr_t)&selection);
+    k_Sel selection = {c,(void *)v,true,false}; return kr_chan_send((k_int)(intptr_t)c,(k_int)(intptr_t)v,(k_int)(intptr_t)where,(k_int)(intptr_t)&selection);
 #else
 
     if (!c)
         k_panic(where, "канал не создан: chan[T](n)");
     k_one_turn();
     if (!K_LOAD(c->closed) && k_chan_hand(c, v))
-        return;
+        return true;
     K_CH_LOCK(c);
     bool went = !K_LOAD(c->closed) && k_ring_push(c, v);
     K_CH_UNLOCK(c);
     if (went) {
         k_chan_notify(c, true);
-        return;
+        return true;
     }
     k_Sel s = {c, (void *)v, true, false};
     k_select(&s, 1, false, NULL, where);
+    return s.ok;
 
 #endif
 }
@@ -8545,9 +8546,10 @@ static K_UNUSED int k_select_step(k_Wait *sw, k_Sel *cs, int n, bool has_default
     return k_select(cs, n, has_default, rotation, where);
 }
 
-static K_UNUSED void k_chan_send(k_Chan *c, const void *v, const char *where) {
+static K_UNUSED bool k_chan_send(k_Chan *c, const void *v, const char *where) {
     k_Sel s = {c, (void *)v, true, false};
     k_select(&s, 1, false, NULL, where);
+    return s.ok;
 }
 
 static K_UNUSED bool k_chan_recv(k_Chan *c, void *out, const char *where) {

@@ -173,7 +173,7 @@ fun cg_multi_assign(s: int, targets: *list[int]) {
         } else {
             held := cg_fresh("assign")
             cg_line("{cp_type(cg_type(dest))} {held} = {x};")
-            values.push(held)
+            values.push(da_discard(dest) ? held : cg_hoisted(&held, cg_type(dest)))
         }
     }
     for i in 0..targets.len {
