@@ -86,10 +86,10 @@ default:
     rpc.reject(call, &quot;Unknown operation&quot;)?
 }
 </code></pre>
-<p>The <a href="https://github.com/aamorous/Kontur/tree/main/lang/docs/examples/rpc">complete example</a> also demonstrates deletion and a raw byte payload. From the repository root on Linux, start the server in one terminal and the client in a second one.</p>
-<pre><code class="language-sh">./lang/kontur run lang/docs/examples/rpc/server
+<p>The <a href="https://github.com/aamorous/Kontur/tree/main/docs/examples/rpc">complete example</a> also demonstrates deletion and a raw byte payload. From the repository root on Linux, start the server in one terminal and the client in a second one.</p>
+<pre><code class="language-sh">./kontur run docs/examples/rpc/server
 </code></pre>
-<pre><code class="language-sh">./lang/kontur run lang/docs/examples/rpc/client
+<pre><code class="language-sh">./kontur run docs/examples/rpc/client
 </code></pre>
 <p>The client looks up user 42, sends a binary buffer, checks the returned digest and deletes the user. The output starts with <code>42 Kira</code> and ends with <code>Removed: true</code>. Restart the example server to restore its initial data.</p>
 <h3 id="test-the-handler-without-tcp">Test the handler without TCP</h3>

@@ -58,7 +58,7 @@ For a smaller release binary, use `kontur build game.k --size`. This selects `-O
 Split the output to see how Kontur translates a loop, a call or a `defer`. On Linux you can compile the exported program with your system compiler from the repository root.
 
 ```sh
-./lang/kontur c lang/docs/examples/02_fizzbuzz.k --split .build/fizzbuzz-c
+./kontur c docs/examples/02_fizzbuzz.k --split .build/fizzbuzz-c
 cc -std=c99 -O2 -pthread .build/fizzbuzz-c/main.c -lm -o .build/fizzbuzz-c/demo
 .build/fizzbuzz-c/demo
 ```

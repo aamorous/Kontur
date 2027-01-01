@@ -56,7 +56,7 @@ Build from this directory. To reproduce the recorded compiler exactly, build it 
 
 ```sh
 mkdir -p out
-../../lang/kontur build tasks.k -o out/tasks
+../../kontur build tasks.k -o out/tasks
 cargo build --manifest-path rust/Cargo.toml --locked --release --target-dir out/rust
 go build -o out/tasks-go tasks.go
 javac -d out Tasks.java

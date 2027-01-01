@@ -2187,8 +2187,8 @@ fun main() {
 <section class="doc-section" id="section-start">
 <h2 id="start">Installation and your first program</h2>
 <p><b>In the browser</b>, press <b>Run</b> below the program, or use Ctrl+Enter or ⌘+Enter. The editor shows diagnostics next to the affected line. Examples marked <b>Native environment</b> require a local compiler.</p>
-<p><b>On your computer</b>, install Clang. On macOS, run <code>xcode-select --install</code> if needed. If <code>kontur</code> is already on your PATH, skip ahead to <code>hello.k</code> and use <code>kontur</code> in place of <code>./lang/kontur</code>. To bootstrap the compiler, run the following command from the repository root with GCC or Clang. On Windows use MinGW-w64 and name the output <code>lang/kontur.exe</code>.</p>
-<div class="code"><pre>cc -O2 -pthread lang/kontur.c -lm -o lang/kontur</pre></div>
+<p><b>On your computer</b>, install Clang. On macOS, run <code>xcode-select --install</code> if needed. If <code>kontur</code> is already on your PATH, skip ahead to <code>hello.k</code> and use <code>kontur</code> in place of <code>./kontur</code>. To bootstrap the compiler, run the following command from the repository root with GCC or Clang. On Windows use MinGW-w64 and name the output <code>kontur.exe</code>.</p>
+<div class="code"><pre>cc -O2 -pthread kontur.c -lm -o kontur</pre></div>
 <p>Save the program as <code>hello.k</code> in the repository root.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">program</span><pre class="k">import "std:fmt"
 
@@ -2197,8 +2197,8 @@ fun main() {
     fmt.println("Hello, {name}!")  // Embed a value directly in the string.
 }</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ run</button><span class="took">To run this example, open the HTML in a browser with JavaScript enabled.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Output</div><pre>Hello, world!</pre></div></div></div>
 <p>Run it from the same directory. A release build uses Clang and LLVM verification tools.</p>
-<div class="code"><pre>./lang/kontur run hello.k
-./lang/kontur build hello.k -o hello
+<div class="code"><pre>./kontur run hello.k
+./kontur build hello.k -o hello
 ./hello</pre></div>
 <ul>
 <li>Save source files as UTF-8 with the <code>.k</code> extension. Identifiers, strings and comments support Unicode.</li>
@@ -2276,7 +2276,7 @@ fun main(args: list[string]) {
 <section class="doc-section" id="section-c-output">
 <h3 id="c-output">Reading generated C</h3>
 <p>Split the output to see how Kontur translates a loop, a call or a <code>defer</code>. On Linux you can compile the exported program with your system compiler from the repository root.</p>
-<div class="code"><pre>./lang/kontur c lang/docs/examples/02_fizzbuzz.k --split .build/fizzbuzz-c
+<div class="code"><pre>./kontur c docs/examples/02_fizzbuzz.k --split .build/fizzbuzz-c
 cc -std=c99 -O2 -pthread .build/fizzbuzz-c/main.c -lm -o .build/fizzbuzz-c/demo
 .build/fizzbuzz-c/demo</pre></div>
 <p>In <code>main.c</code>, function comments point to the source file and position. The <code>kv_</code> prefix keeps local names separate from C header names. The header <code>kontur_runtime.h</code> holds types, declarations, standard packages and helper functions. Compile only <code>main.c</code> and supply any required external headers, sources and link flags. Each export regenerates both files. The compiler stops before overwriting unrelated files.</p>
@@ -8862,13 +8862,13 @@ Island</pre></div></div></div>
 <section class="doc-section" id="section-archive-cli">
 <h3 id="archive-cli">Command-line compression</h3>
 <p>From the repository root, pack the examples directory and try a single file. Each output path after <code>-o</code> must be unused and its parent directory must exist.</p>
-<div class="code"><pre>./lang/kontur pack examples -o examples.zip
-./lang/kontur unpack examples.zip -o restored
-./lang/kontur pack restored/hello.k -o hello.gz
-./lang/kontur unpack hello.gz -o hello.k --limit 1048576
-./lang/kontur run hello.k
-./lang/kontur pack hello.k -o hello.xz
-./lang/kontur unpack hello.xz -o copy.k</pre></div>
+<div class="code"><pre>./kontur pack examples -o examples.zip
+./kontur unpack examples.zip -o restored
+./kontur pack restored/hello.k -o hello.gz
+./kontur unpack hello.gz -o hello.k --limit 1048576
+./kontur run hello.k
+./kontur pack hello.k -o hello.xz
+./kontur unpack hello.xz -o copy.k</pre></div>
 <p>ZIP entries use paths relative to the input directory. The commands refuse to overwrite files, follow archive links or extract paths containing <code>..</code>. ZIP extraction first creates a temporary directory. The requested destination appears only after all checks pass.</p>
 <p>By default, commands allow 64 MiB of source or decompressed data. <code>--limit</code> accepts 1 to 536870912 bytes. The compressed archive and extracted data may both occupy memory at once. To create XZ files, the full compiler calls the external <code>xz</code> encoder. It reads XZ, ZIP and gzip with built-in decoders. These commands require the full compiler.</p>
 </section>
@@ -9294,21 +9294,22 @@ fun main() {
 <section class="doc-section" id="section-minimal-host">
 <h3 id="minimal-host">A minimal desktop compiler</h3>
 <p>Build a native executable containing the language and standard library.</p>
-<div class="code"><pre>clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur self build --cc clang --minimal -o kontur-mini
+<div class="code"><pre>clang -O2 -pthread kontur.c -lm -o kontur
+./kontur self build --cc clang --minimal -o kontur-mini
 ./kontur-mini check examples/hello.k
 ./kontur-mini run examples/hello.k</pre></div>
-<p>The self-build checks that the resulting compiler regenerates the same C. <code>kontur-mini</code> excludes the engine and project builder. Running native programs requires Clang. The compiler alone can type-check an ordinary Kontur file.</p>
+<p>The self-build checks that the resulting compiler regenerates the same C. <code>kontur-mini</code> excludes the engine and project builder. This build uses Clang to run native programs. The compiler alone can type-check an ordinary Kontur file.</p>
+<p>On Linux x86-64, <code>./kontur self build --minimal --with-tcc</code> embeds TinyCC. The first build downloads pinned sources and verifies SHA-256. Copy <code>kontur-mini</code> to a compatible machine with glibc and its development headers. <code>run</code> and <code>build</code> work there without an external compiler. Use <code>--release --cc clang</code> for optimized releases and <code>#verify</code>. Run untrusted code in an OS sandbox with separate restrictions for compilation and execution.</p>
 
 </section>
 <section class="doc-section" id="section-kontur-web">
 <h3 id="kontur-web">The browser compiler</h3>
 <p>Reading this book only requires a browser. To rebuild the package from source, prepare Git, make, llvm-ar and the WebAssembly toolchain described below.</p>
 <p>Kontur Web checks, formats and runs example programs in a Web Worker. The package includes the Kontur compiler, the XCC C compiler in WebAssembly, its headers and a library. The sandbox does not provide ordinary native libraries, the engine or raw TCP sockets.</p>
-<div class="code"><pre>./lang/kontur self web --refresh
-./lang/kontur self web -o site
-./lang/kontur self web --single -o offline
-./lang/kontur self web --xz -o compact</pre></div>
+<div class="code"><pre>./kontur self web --refresh
+./kontur self web -o site
+./kontur self web --single -o offline
+./kontur self web --xz -o compact</pre></div>
 <table>
 <tr><th>Option</th><th>Files to serve alongside the page</th><th>Best use</th></tr>
 <tr><td>Default</td><td><code>kontur-web.js</code> and <code>kontur-web-…bin</code></td><td>A website. The browser fetches the archive on the first check, format or run.</td></tr>
@@ -9486,11 +9487,11 @@ Cell 1, 1 · steps 0 · X marks the exit</pre></div></div></div>
 </section>
 <section class="doc-section" id="section-portable-export">
 <h3 id="portable-export">A portable export tool</h3>
-<p>By default the export command reads the current package from <code>lang/docs/kontur-web.js</code>. After refreshing it, build a full compiler with an embedded copy to export the browser compiler from a machine without the repository.</p>
-<div class="code"><pre>./lang/kontur self build --cc clang --with-web --check -o kontur-portable
+<p>By default the export command reads the current package from <code>docs/kontur-web.js</code>. After refreshing it, build a full compiler with an embedded copy to export the browser compiler from a machine without the repository.</p>
+<div class="code"><pre>./kontur self build --cc clang --with-web --check -o kontur-portable
 ./kontur-portable self web -o browser</pre></div>
 <p>The portable executable supports all four export combinations. To use <code>--xz</code> you need an XZ encoder as with <code>kontur pack</code>. The browser decoder is included. An export neither runs XCC nor downloads source. The embedded package is the one from the build date. Use <code>--minimal</code> and <code>--with-web</code> for separate distributions.</p>
-<p>Run <code class="wrap">./lang/kontur self web --refresh</code> to rebuild the wasm32 compiler and update the file in <code>lang/docs/</code>. This requires the source tree, Git, make, a C compiler, <code>llvm-ar</code> and the pinned version of XCC. Initial setup may require network access. When available, <code>wasm-opt</code> further optimizes the WebAssembly.</p><div class="group-mark" data-title="Reference"></div>
+<p>Run <code class="wrap">./kontur self web --refresh</code> to rebuild the wasm32 compiler and update the file in <code>docs/</code>. This requires the source tree, Git, make, a C compiler, <code>llvm-ar</code> and the pinned version of XCC. Initial setup may require network access. When available, <code>wasm-opt</code> further optimizes the WebAssembly.</p><div class="group-mark" data-title="Reference"></div>
 
 </section>
 <section class="doc-section" id="section-handbook">

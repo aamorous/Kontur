@@ -66,7 +66,7 @@ fun main(args: list[string]) {
 пример и через системный компилятор.
 
 ```sh
-./lang/kontur c lang/docs/examples/02_fizzbuzz.k --split .build/fizzbuzz-c
+./kontur c docs/examples/02_fizzbuzz.k --split .build/fizzbuzz-c
 cc -std=c99 -O2 -pthread .build/fizzbuzz-c/main.c -lm -o .build/fizzbuzz-c/demo
 .build/fizzbuzz-c/demo
 ```

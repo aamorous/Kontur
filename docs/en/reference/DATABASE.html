@@ -202,10 +202,10 @@ fun main() -&gt; void or string {
 <p>The <code>KONTURDB1</code> journal appends one frame per transaction with a sequence number, length and CRC32. Frame payloads and the estimated index rollback log each have a 64 MiB limit. Split large imports into batches. With <code>durable = true</code> the file is synchronized before an update is acknowledged. Disabling this reduces synchronization cost but a power failure can lose acknowledged updates.</p>
 <p><code>db check</code> reports incomplete tails. Opening a file can truncate the final incomplete record after the schema and indexes have been checked. Preserve a copy of a damaged database before attempting recovery. Use <code>game.backup(&quot;game-copy.db&quot;)?</code> for a consistent snapshot of a running database, including an in-memory one. Schedule large snapshots away from busy periods because they hold a lock.</p>
 <p>With the database closed, run these commands from the compiler checkout.</p>
-<pre><code class="language-sh">./lang/kontur db info game.db
-./lang/kontur db check game.db
-./lang/kontur db compact game.db game-small.db
-./lang/kontur db check game-small.db
+<pre><code class="language-sh">./kontur db info game.db
+./kontur db check game.db
+./kontur db compact game.db game-small.db
+./kontur db check game-small.db
 </code></pre>
 <p><code>compact</code> and <code>backup</code> require an unused destination. Check the result before changing the configured path.</p>
 <h2 id="evolving-a-schema">Evolving a schema</h2>

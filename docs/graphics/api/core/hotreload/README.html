@@ -3,8 +3,8 @@
 <details><summary>На этой странице</summary><ul><li><a href="#запуск-на-linux">Запуск на Linux</a></li><li><a href="#изменения-при-сохранении-файла">Изменения при сохранении файла</a></li><li><a href="#состояние-игры">Состояние игры</a></li><li><a href="#как-устроена-публикация">Как устроена публикация</a></li></ul></details>
 <h2 id="запуск-на-linux">Запуск на Linux</h2>
 <p>Из корня workspace соберите CLI и запустите игру в режиме разработки.</p>
-<pre class="sh"><code>cc -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur run projects/rubezh --watch --renderer vulkan</code></pre>
+<pre class="sh"><code>cc -O2 -pthread kontur.c -lm -o kontur
+./kontur run projects/rubezh --watch --renderer vulkan</code></pre>
 <p>Вместо <code>projects/rubezh</code> подходит путь к другому проекту Kontur с оконным циклом движка. Отредактируйте, например, расчёт скорости или строку в уже существующей функции в <code>scripts/*.k</code> и сохраните файл. Успешная замена заканчивается сообщением <code>hotreload: code replaced; state and graphics preserved</code>. Завершить наблюдение можно через Ctrl+C. Для повторного запуска укажите прежние параметры и каталог сборки.</p>
 <p>Механизм входит в движок. Для замены тела функции не нужны специальные импорты, экспорты или регистрация изменяемых процедур. Обработчики <code>init</code>, <code>update</code>, <code>draw</code>, <code>gui</code>, <code>final</code> и <code>lifecycle</code> остаются на своих местах. Для собственного запуска через <code>system.run</code> действуют те же правила, что и для автоматического поиска скриптов.</p>
 <h2 id="изменения-при-сохранении-файла">Изменения при сохранении файла</h2>

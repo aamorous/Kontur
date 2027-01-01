@@ -38,13 +38,13 @@ fun main() -> void or string {
 Из корня рабочего пространства упакуйте папку готовых примеров и проверьте отдельный файл. Имя после `-o` должно быть свободно. Родительская папка должна существовать.
 
 ```sh
-./lang/kontur pack lang/docs/examples -o examples.zip
-./lang/kontur unpack examples.zip -o restored
-./lang/kontur pack restored/01_hello.k -o hello.gz
-./lang/kontur unpack hello.gz -o hello.k --limit 1048576
-./lang/kontur run hello.k
-./lang/kontur pack hello.k -o hello.xz
-./lang/kontur unpack hello.xz -o copy.k
+./kontur pack docs/examples -o examples.zip
+./kontur unpack examples.zip -o restored
+./kontur pack restored/01_hello.k -o hello.gz
+./kontur unpack hello.gz -o hello.k --limit 1048576
+./kontur run hello.k
+./kontur pack hello.k -o hello.xz
+./kontur unpack hello.xz -o copy.k
 ```
 
 ZIP хранит содержимое исходной папки относительно её корня. Команды отказываются перезаписывать файлы, переходить по архивным ссылкам или извлекать пути с `..`. Распаковка ZIP сначала создаёт временную папку. Готовая папка появляется по выбранному пути после всех проверок.

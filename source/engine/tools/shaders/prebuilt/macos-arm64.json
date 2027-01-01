@@ -1,0 +1,167 @@
+{
+  "platform": "macos-arm64",
+  "source_revisions": {
+    "glslang": {
+      "url": "https://codeload.github.com/KhronosGroup/glslang/tar.gz/e1b562a8bed273a02f30b59b66a5d499793cede5",
+      "revision": "e1b562a8bed273a02f30b59b66a5d499793cede5",
+      "sha256": "907174a24713c6202c146f164bf81783f1fbc79c8cb821a30f18f159eb980312",
+      "tag": "16.6.0"
+    },
+    "spirv-tools": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/ef96ed763b43b59b33b31b362f09a02b729fa1c9",
+      "sha256": "82c62146083fd558735a3171cf97cfc47903ca7d368482e87f94bd44883c0f00",
+      "tag": "v2026.4",
+      "revision": "ef96ed763b43b59b33b31b362f09a02b729fa1c9"
+    },
+    "spirv-cross": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/a0fba56c34a6700f1724bf9b751da5b488a3775c",
+      "sha256": "1e79592b0a498ffb854f7d71e0d5811fcedb87a25201644bbf5dbba438e01264",
+      "tag": "vulkan-sdk-1.4.341.0",
+      "revision": "a0fba56c34a6700f1724bf9b751da5b488a3775c"
+    },
+    "spirv-headers": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/496543121ce6419f23d6fa5d7194ba66c36212d2",
+      "revision": "496543121ce6419f23d6fa5d7194ba66c36212d2",
+      "sha256": "a9bb9c48713245eacf97cc539b6f1d45405a92d8813f8b82e635f0a085ee9898"
+    },
+    "dawn-spirv-tools": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/28f99f74a2a922ff85fc8fd966d6b3d6a45be795",
+      "revision": "28f99f74a2a922ff85fc8fd966d6b3d6a45be795",
+      "sha256": "5aeda0987764f383675b6c99adc7ca9cf63795e9358a575d121f7e27e3803efe"
+    },
+    "dawn-spirv-headers": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/fef168c54ed2e37c314eb251806aaf9877f38465",
+      "revision": "fef168c54ed2e37c314eb251806aaf9877f38465",
+      "sha256": "8492ecada56585ec978260f2fa31c87d9ff0f8a1af47de8c57db69eed16cc2d8"
+    },
+    "abseil-cpp": {
+      "url": "https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp/+archive/56722f9eb6f40fb1a140caffd36e8f1f61b57aaf.tar.gz",
+      "revision": "56722f9eb6f40fb1a140caffd36e8f1f61b57aaf",
+      "sha256": "a52487e72197fcff7624a63d01aebe3fd81bb38c8b39a55df63bb96103ff385c"
+    },
+    "jinja2": {
+      "url": "https://chromium.googlesource.com/chromium/src/third_party/jinja2/+archive/fde3c16799bd5937e4f15aedc9037c89f96236b9.tar.gz",
+      "revision": "fde3c16799bd5937e4f15aedc9037c89f96236b9",
+      "sha256": "93a8a3e779648c7eefe2cca3d7f3a30b3962253d943748f4a6427800457676bd"
+    },
+    "markupsafe": {
+      "url": "https://chromium.googlesource.com/chromium/src/third_party/markupsafe/+archive/4256084ae14175d38a3ff7d739dca83ae49ccec6.tar.gz",
+      "revision": "4256084ae14175d38a3ff7d739dca83ae49ccec6",
+      "sha256": "dd67e6424ee865fbff51d8dd1dbd88e46fd634539ba54b2b52b2d8df54aba255"
+    },
+    "webgpu-headers": {
+      "url": "https://codeload.github.com/webgpu-native/webgpu-headers/tar.gz/a1dc77409bb2b8bd80540cbf4b8db219e123e909",
+      "revision": "a1dc77409bb2b8bd80540cbf4b8db219e123e909",
+      "sha256": "57821050e8eb31295a259bd29f5c0b6ff5c228fd2e77f7cf03c32652c29c23ad"
+    },
+    "dawn": {
+      "url": "https://codeload.github.com/google/dawn/tar.gz/97ae1b10ac9d579f7e6b790ce7fc4faa1041f820",
+      "revision": "97ae1b10ac9d579f7e6b790ce7fc4faa1041f820",
+      "sha256": "d787ef7bbe8d04a79e3c000948b83f6e1f0f530dbfc3987cc128ec8451248970"
+    }
+  },
+  "macos_min": "13.0",
+  "capabilities": {
+    "dxil": false,
+    "dxil_validation": false
+  },
+  "format": "kontur-shaderc-bundle-v2",
+  "archive": "macos-arm64.xz",
+  "sha256": "1856f05515bba27d10825c015ac1851106bd7c3619651b28a555c08b7ef2fee7",
+  "bytes": 3831364,
+  "files": {
+    "bin/kontur-shaderc": {
+      "sha256": "889be9a7f448344c40250faee691f83c1613e522facc7ee9161722726c28853a",
+      "bytes": 25373360
+    }
+  },
+  "aliases": [
+    "glslangValidator",
+    "spirv-opt",
+    "spirv-val",
+    "spirv-cross",
+    "tint"
+  ],
+  "components": {
+    "bin/glslangValidator": {
+      "bytes": 3779160,
+      "sha256": "233d36fbd207f7bf4fb0f010fea2958b0332566164b63ea2610f05eebed84a17"
+    },
+    "bin/spirv-cross": {
+      "bytes": 4117080,
+      "sha256": "387ffc184be76ba53cdd3584496dd98be0fbc3c73b1ab5f2747cc58252413638"
+    },
+    "bin/spirv-opt": {
+      "bytes": 6400728,
+      "sha256": "a5620f399eccfe8d3a1577249ab663d816b93d997b6a280d1f4950257a88e1af"
+    },
+    "bin/spirv-val": {
+      "bytes": 2653896,
+      "sha256": "c654dda5da683816732f3dd224b8f2eab7bdc252bf7ef2911dfaba176d7a28d4"
+    },
+    "bin/tint": {
+      "bytes": 8092568,
+      "sha256": "1b064408a2623c42f7b8cfca1fa2870ffb3a1b774c496c5e514971cef1f73efb"
+    },
+    "licenses/abseil.txt": {
+      "bytes": 11361,
+      "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747"
+    },
+    "licenses/dawn-spirv-headers.txt": {
+      "bytes": 23503,
+      "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613"
+    },
+    "licenses/dawn-spirv-tools.txt": {
+      "bytes": 12900,
+      "sha256": "7d52847928f607914a1218a7afd40d8d0fe1570dcf094205c276c8aa52d5a816"
+    },
+    "licenses/dawn.txt": {
+      "bytes": 11829,
+      "sha256": "0493f897193af1796d5054659f45ec7d4c5af648fa67a99f01d30e55cc805abc"
+    },
+    "licenses/glslang.txt": {
+      "bytes": 54615,
+      "sha256": "17e70c676e1521ff3e4686f04a2053d93a7e28a33be8de7ec37ab0ff72feb677"
+    },
+    "licenses/jinja2.txt": {
+      "bytes": 1475,
+      "sha256": "3b49dcee4105eb37bac10faf1be260408fe85d252b8e9df2e0979fc1e094437b"
+    },
+    "licenses/markupsafe.txt": {
+      "bytes": 1582,
+      "sha256": "0bbe88228fd63d20ec097f64e58d5a0a465123ae139140a18d406c60b48824b5"
+    },
+    "licenses/runtime-libcxx.txt": {
+      "bytes": 16703,
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    "licenses/runtime-libcxxabi.txt": {
+      "bytes": 16706,
+      "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+    },
+    "licenses/runtime-libunwind.txt": {
+      "bytes": 16706,
+      "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
+    },
+    "licenses/runtime-zig.txt": {
+      "bytes": 1080,
+      "sha256": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177"
+    },
+    "licenses/spirv-cross.txt": {
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "licenses/spirv-headers.txt": {
+      "bytes": 23503,
+      "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613"
+    },
+    "licenses/spirv-tools.txt": {
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "licenses/webgpu-headers.txt": {
+      "bytes": 1534,
+      "sha256": "17420d366df90c474bd70ad474694956cdb7fc64be70387a49a45458c4152d22"
+    }
+  }
+}

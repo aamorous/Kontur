@@ -42,8 +42,8 @@ config.game({
     android: {application_id: &quot;dev.aamorous.kontur.codepath&quot;, min_sdk: 29}
 })</code></pre>
 <p>На Android движок попробует GLES 3, затем GLES 2. Точку входа и отрисовку смотрите в <a href="../../../ru.html#commands">примере приложения</a>. Проверьте настройки готового проекта и соберите его из корня репозитория.</p>
-<pre class="sh"><code>./lang/kontur project-tool projects/codepath/main.k config
-./lang/kontur build projects/codepath --os linux</code></pre>
+<pre class="sh"><code>./kontur project-tool projects/codepath/main.k config
+./kontur build projects/codepath --os linux</code></pre>
 <p>Отдельный файл <code>build.k</code> нужен для дополнительных действий на компьютере разработчика. <a href="../../../ru.html#commands">Руководство по сборке</a> описывает подготовку ресурсов, варианты проекта и внешние инструменты.</p>
 <h2 id="управление-производительностью-в-maink">Управление производительностью в main.k</h2>
 <p>Для игры на телефоне сначала выберите частоту кадров, минимальную чёткость 3D и бюджет памяти текстур. Все поля необязательны. В примере обычный предел составляет 60 кадров в секунду, при сильном нагреве он снижается до 30.</p>
@@ -140,9 +140,9 @@ config.game({
 <h3 id="что-включать-при-диагностике">Что включать при диагностике</h3>
 <p><code>window.fps_counter: true</code> показывает частоту кадров. Поле <code>window.profiler: true</code> открывает панель со временем этапов кадра. Оба поля по умолчанию выключены. На клавиатуре F3 переключает панель, F4 приостанавливает сбор показаний. На телефоне удобно включить панель в <code>main.k</code> на время диагностики. Для итогового замера отключите обе накладки.</p>
 <p>Проверьте, какие значения получит приложение после подстановки умолчаний.</p>
-<pre class="sh"><code>./lang/kontur project-tool lang/dev/graphics/examples/mobile/main.k config
-./lang/kontur check lang/dev/graphics/examples/mobile/main.k
-./lang/kontur run lang/dev/graphics/examples/mobile/main.k</code></pre>
+<pre class="sh"><code>./kontur project-tool lang/dev/graphics/examples/mobile/main.k config
+./kontur check lang/dev/graphics/examples/mobile/main.k
+./kontur run lang/dev/graphics/examples/mobile/main.k</code></pre>
 <p><a href="../../../graphics/MOBILE_PERF.html">Руководство по работе на телефонах</a> объясняет, как различить нагрузку на CPU и GPU и проверить результат на целевом устройстве.</p>
 <h2 id="совместимость-с-типизированным-buildk">Совместимость с типизированным build.k</h2>
 <p>В старых проектах настройки могут находиться в <code>build.k</code>. Такой файл начинается со строки <code>// kontur:engine</code>, импортирует <code>"engine:project"</code> и вызывает <code>project.configure(config)</code> из <code>main</code>. Тип <code>project.Config</code> описывает окно, приоритеты рендереров, оптимизацию по платформам, ресурсы, Android, Apple и TLS. Пропущенные поля получают обычные нулевые значения Контура. В частности, указывайте ui_zoom и размеры окна явно. <code>omit_default_permissions: true</code> отключает разрешения Android по умолчанию.</p>

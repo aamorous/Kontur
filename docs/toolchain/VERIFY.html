@@ -18,11 +18,11 @@ fun positive(x: int) -&gt; int = x &gt; 0 ? x : 0</code></pre>
 <p>Условия <code>in:</code> ограничивают область доказательства <code>out:</code>. Компилятор не проверяет каждый вызов на соответствие <code>in:</code> и не использует эти условия для удаления ветвей. Если приложению нужна проверка внешних данных при выполнении, её по-прежнему пишут в теле функции.</p>
 <h2 id="как-запустить">Как запустить</h2>
 <p>На Linux нужны Clang, библиотека Z3 и системные файлы целевой архитектуры. Команды из корня репозитория используют пример с шестью функциями.</p>
-<pre class="sh"><code>lang/kontur verify lang/dev/tests/461_verify.k
-lang/kontur verify lang/dev/tests/461_verify.k minimum
-lang/kontur ir lang/dev/tests/461_verify.k --pretty --hir --function minimum
-lang/kontur ir lang/dev/tests/461_verify.k --pretty --optimized --function minimum
-lang/kontur build lang/dev/tests/461_verify.k -o /tmp/verified</code></pre>
+<pre class="sh"><code>kontur verify lang/dev/tests/461_verify.k
+kontur verify lang/dev/tests/461_verify.k minimum
+kontur ir lang/dev/tests/461_verify.k --pretty --hir --function minimum
+kontur ir lang/dev/tests/461_verify.k --pretty --optimized --function minimum
+kontur build lang/dev/tests/461_verify.k -o /tmp/verified</code></pre>
 <ul>
 <li><code>verify</code> без имени проверяет все отмеченные функции. С именем можно отдельно сверить реализацию функции, даже если у неё нет <code>#verify</code>.</li>
 <li><code>build</code> и <code>build-source</code> в режиме выпуска проверяют отмеченные функции перед публикацией файла, в том числе при повторной сборке с кешем. Если доказательство не получено, предыдущий выпуск остаётся на месте.</li>

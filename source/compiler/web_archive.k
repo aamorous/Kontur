@@ -276,7 +276,7 @@ when build.os != "web" {
         }
         bundle := kc_self_web_loader()
         if root == 0 && (refresh || bundle == 0) {
-            cli_fatal((kc_english() ? "kontur self web: offline export without --refresh requires lang/ sources or a --with-web build" : "kontur self web: нужны исходники lang/ или сборка --with-web для автономного экспорта без --refresh"))
+            cli_fatal((kc_english() ? "kontur self web: offline export requires the source checkout or a --with-web build" : "kontur self web: для автономного экспорта нужны исходники или сборка --with-web"))
         }
         docs := root == 0 ? 0 : development_path(root, "docs")
         if refresh {

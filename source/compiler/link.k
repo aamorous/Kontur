@@ -83,6 +83,9 @@ when build.os != "web" {
     // Incremental builds and required proofs share a private directory on
     // the destination filesystem. The verifier reads the actual linked image.
     export fun kc_program_build(file, output, options: int, terminal, verifying, keep: bool) -> bool {
+        if tinycc_active && !verifying {
+            return tinycc_build(file, output, options, keep)
+        }
         plan := cc_build_mode(options, terminal, verifying, keep)
         config := cc_configuration(options)
         web := tc_text(13, 0) == "web"

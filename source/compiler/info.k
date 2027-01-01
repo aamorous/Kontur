@@ -204,6 +204,14 @@ fun info_runtime(code: &string) -> string {
     return result
 }
 
+fun info_tinycc() -> bool {
+    when build.os != "web" {
+        return tinycc_active
+    } else {
+        return false
+    }
+}
+
 fun info_program(file: int, code: &string) {
     cli_write((kc_english() ? "\nProgram {tr_text(file)}\n" : "\nПрограмма {tr_text(file)}\n"))
     for i in 0..cp_count(CpTable.Packages) {
@@ -211,7 +219,8 @@ fun info_program(file: int, code: &string) {
     }
     cli_write((kc_english() ? "  runtime: {info_runtime(code)}\n" : "  из рантайма: {info_runtime(code)}\n"))
     cli_write((kc_english() ? "  functions: {cp_count(CpTable.Procedures)}, generated C: {info_line_count(code)} lines, {code.len / 1024} KB\n" : "  процедур: {cp_count(CpTable.Procedures)}; C: строк {info_line_count(code)}, {code.len / 1024} КБ\n"))
-    cli_write((kc_english() ? "  target {tc_text(13, 0)}/{tc_text(14, 0)}: {tr_text(cc_driver())}\n" : "  соберётся под {tc_text(13, 0)}/{tc_text(14, 0)}: {tr_text(cc_driver())}\n"))
+    driver := info_tinycc() ? "TinyCC" : tr_text(cc_driver())
+    cli_write((kc_english() ? "  target {tc_text(13, 0)}/{tc_text(14, 0)}: {driver}\n" : "  соберётся под {tc_text(13, 0)}/{tc_text(14, 0)}: {driver}\n"))
 }
 
 fun cli_info(args, os, arch: int) -> int {
@@ -229,8 +238,8 @@ fun cli_info(args, os, arch: int) -> int {
     cli_write((kc_english() ? "  built by {tr_text(kc_info_built_by())}, runtime and std: {tr_text(kc_info_origin())}\n" : "  собран: {tr_text(kc_info_built_by())}; рантайм и std: {tr_text(kc_info_origin())}\n"))
     cli_write((kc_english() ? "  host: {host}/{machine}, {kc_info_cpus()} CPUs (task worker count)\n" : "  эта машина: {host}/{machine}, процессоров {kc_info_cpus()} (столько потоков у задач)\n"))
     kc_info_target(kc_cli_host(true), kc_cli_host(false))
-    cc := cc_driver()
-    version := info_version(cc)
+    cc := info_tinycc() ? tc_native_text("TinyCC") : cc_driver()
+    version := info_tinycc() ? (kc_english() ? "embedded" : "встроенный").clone() : info_version(cc)
     if version.len == 0 {
         version = (kc_english() ? "cannot start" : "не запускается").clone()
     }

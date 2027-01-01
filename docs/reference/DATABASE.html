@@ -225,36 +225,36 @@ if !saved {
 </ul>
 <p>Неполный хвост журнала обнаруживает <code>db check</code>. Обычное открытие после проверки схемы и индексов может отсечь последнюю незавершённую запись. Полностью записанный кадр с неверной контрольной суммой вызывает ошибку. CRC32 обнаруживает случайную порчу. Подлинность содержимого она не гарантирует. Храните файл и резервные копии в закрытом каталоге на локальной файловой системе с работающими блокировками. Шифрование диска при необходимости настраивается средствами ОС.</p>
 <p><code>game.backup("game-copy.db")?</code> создаёт согласованную копию текущих данных даже для базы в памяти. Снимок удерживает блокировку, поэтому большие копии планируйте вне пиков. История изменений занимает место в исходном файле и влияет на время открытия. Для удаления истории остановите сервис, создайте компактную копию под новым именем и проверьте её перед переключением.</p>
-<pre class="sh"><code>./lang/kontur db info game.db
-./lang/kontur db check game.db
-./lang/kontur db compact game.db game-small.db
-./lang/kontur db check game-small.db</code></pre>
+<pre class="sh"><code>./kontur db info game.db
+./kontur db check game.db
+./kontur db compact game.db game-small.db
+./kontur db check game-small.db</code></pre>
 <p>Файловые команды требуют свободный файл. <code>compact</code> и <code>backup</code> отказываются перезаписывать существующий результат. Смена пути в конфиге остаётся под контролем владельца сервиса.</p>
 <p><a id="monitoring"></a></p>
 <h2 id="работающий-сервис-и-доступ-с-пк">Работающий сервис и доступ с ПК</h2>
-<p><a href="https://github.com/aamorous/Kontur/tree/main/lang/docs/examples/database">Готовый пример</a> загружает конфиг, открывает базу, готовит индекс и обслуживает запросы рейтинга по RPC на <code>127.0.0.1:19080</code>. Клиент получает только имя и очки. Публичной операции для произвольного чтения таблицы или изменения баланса нет. В примере ограничены размер запроса, число мест, очередь подключений, количество обработчиков и время соединения.</p>
+<p><a href="https://github.com/aamorous/Kontur/tree/main/docs/examples/database">Готовый пример</a> загружает конфиг, открывает базу, готовит индекс и обслуживает запросы рейтинга по RPC на <code>127.0.0.1:19080</code>. Клиент получает только имя и очки. Публичной операции для произвольного чтения таблицы или изменения баланса нет. В примере ограничены размер запроса, число мест, очередь подключений, количество обработчиков и время соединения.</p>
 <p>Сборка из корня репозитория на Linux с установленным компилятором C.</p>
-<pre class="sh"><code>cc -O2 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0
-/tmp/kontur-stage0 self build --check -o lang/kontur
-./lang/kontur build lang/docs/examples/database/main.k --strict-c -o /tmp/game
-/tmp/game demo lang/docs/examples/database/memory.conf
+<pre class="sh"><code>cc -O2 -pthread kontur.c -lm -o /tmp/kontur-stage0
+/tmp/kontur-stage0 self build --check -o kontur
+./kontur build docs/examples/database/main.k --strict-c -o /tmp/game
+/tmp/game demo docs/examples/database/memory.conf
 mkdir -m 700 /tmp/kontur-game
-cp lang/docs/examples/database/game.conf /tmp/kontur-game/game.conf
+cp docs/examples/database/game.conf /tmp/kontur-game/game.conf
 /tmp/game serve /tmp/kontur-game/game.conf</code></pre>
 <p>Во втором терминале запустите <code>/tmp/game top</code>. Для завершения сервиса нажмите Ctrl+C в первом терминале. На диске останется <code>/tmp/kontur-game/game.db</code>.</p>
 <p>Диагностика по умолчанию отключена. Если она нужна, сервер явно открывает <code>dbadmin.listen(settings.admin, game.monitor()?)?</code> и запускает <code>dbadmin.serve</code> в отдельной задаче. Само открытие базы сокет не создаёт. <code>std:dbadmin</code> показывает схему, число строк и индексов, счётчики транзакций и кэша. Через этот интерфейс нет операций чтения строк, редактирования схемы, выполнения кода или произвольных запросов.</p>
 <p>Для локальной проверки после остановки примера создайте ключ.</p>
-<pre class="sh"><code>./lang/kontur db keygen /tmp/kontur-game/admin.key</code></pre>
+<pre class="sh"><code>./kontur db keygen /tmp/kontur-game/admin.key</code></pre>
 <p>В <code>/tmp/kontur-game/game.conf</code> замените три настройки диагностики.</p>
 <pre class="ini"><code>admin.enabled = true
 admin.port = 19001
 admin.key_file = admin.key</code></pre>
 <p>Снова запустите сервис командой <code>/tmp/game serve /tmp/kontur-game/game.conf</code>. Во втором терминале из корня репозитория запросите метаданные.</p>
-<pre class="sh"><code>./lang/kontur db info --connect 127.0.0.1:19001 --config /tmp/kontur-game/game.conf</code></pre>
+<pre class="sh"><code>./kontur db info --connect 127.0.0.1:19001 --config /tmp/kontur-game/game.conf</code></pre>
 <p>На VPS используйте отдельную учётную запись сервиса. Передайте копию ключа на доверенный ПК по защищённому каналу. Ключ хранится отдельным файлом владельца с правами <code>0600</code> в закрытом каталоге. Не включайте его в Git, APK, URL, журнал или команды клиента. Сетевой обмен проверяет обе стороны через HMAC со случайными значениями, сам секрет по сети не передаётся. За шифрование удалённого соединения отвечает SSH. Сервер диагностики слушает только loopback. Для диагностики сервера с <code>admin.port = 9001</code> откройте туннель с ПК.</p>
 <pre class="sh"><code>ssh -N -L 127.0.0.1:19001:127.0.0.1:9001 user@vps</code></pre>
 <p>Пока туннель работает, можно запустить на ПК отдельную команду.</p>
-<pre class="sh"><code>./lang/kontur db info --connect 127.0.0.1:19001 --key-file private.key</code></pre>
+<pre class="sh"><code>./kontur db info --connect 127.0.0.1:19001 --key-file private.key</code></pre>
 <p>Одной копии компилятора для подключения недостаточно. Для смены секрета создайте новый ключ, замените старый файл на сервере и обновите доверенные клиенты. Файл читается при каждом подключении. Проверка закрытых файлов ключа доступна в Linux, macOS, Android и iOS. Обладатель прав на чтение самого файла базы может получить данные в обход интерфейса диагностики.</p>
 <h2 id="что-выбрать-для-сервиса">Что выбрать для сервиса</h2>
 <p><code>std:db</code> подходит для одного процесса, операций по ключу и рейтингов. Один файл обслуживает один экземпляр. Время длительного сканирования, снимка или синхронизации напрямую влияет на ожидание других запросов. Пакетная запись позволяет синхронизировать данные всей группы один раз. Если для сервиса важна скорость чтения, сохраняйте несколько постоянных соединений и обслуживайте их независимыми задачами. <code>get_many</code> читает список ключей в исходном порядке, а <a href="../reference/NETWORKING.html"><code>rpc.pipeline</code></a> позволяет отправить несколько отдельных запросов, не ожидая каждого ответа. Для записи посмотрите пример очереди начислений в режиме <code>service-parallel</code>. В нём задачи соединений читают самостоятельно, а задача записи собирает независимые изменения и подтверждает их после <code>update_many</code>. В рабочем сервисе учитывайте ограничение очереди, проверку прав, отклонение неверных ключей и повтор запросов после потери ответа.</p>

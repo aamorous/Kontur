@@ -1,0 +1,60 @@
+# Общая конфигурация для проверки встроенных инструментов сборки.
+# Настройки приложений находятся в их собственных project.manifest.
+[game]
+title = "K Engine SDK"
+version = "0.31"
+version_code = 31
+scripts = "auto"
+
+[window]
+width = 1000
+height = 650
+screen_width = 640
+screen_height = 640
+clear = [0.25, 0.27, 0.3, 1.0]
+event_driven = true
+round_scale = true
+fps_counter = true
+profiler = false
+# 0: частота дисплея. Игра может поставить потолок, например 120.
+max_fps = 0
+fixed_dt = 0.0
+ui_zoom = 1.0
+native_ui = false
+gamepads = false
+
+# native: выбор при запуске и запасной backend, включая Android Vulkan → GLES.
+[renderers]
+linux = "native"
+android = "native"
+windows = "native"
+macos = "metal"
+ios = "metal"
+web = "webgl2"
+
+[optimize]
+linux = "speed"
+android = "size"
+windows = "speed"
+macos = "speed"
+ios = "speed"
+web = "size"
+
+# Runtime resources; relative to assets/. Embedded application fonts/UI stay separate.
+[assets]
+include = []
+
+# Идентификаторы установленных приложений: сохраняют отдельные данные ОС.
+[android]
+application_id = "org.kontur.qet.kengine"
+min_sdk = 29
+target_sdk = 35
+icon = "icon_192.png"
+opens = ["kntr", "qet", "glb", "gltf", "stl", "step", "pdf", "svg", "dxf"]
+
+[apple]
+bundle_id = "org.kontur.qet"
+
+# Свои флаги для when build.<имя>; -D из CLI имеет приоритет.
+# Пример: demo = true, quality = "mobile".
+[defines]

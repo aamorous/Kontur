@@ -4,7 +4,7 @@
 <main>
 <h1 id="how-kontur-builds-itself">How Kontur builds itself</h1>
 <details><summary>On this page</summary><ul><li><a href="#first-build">First build</a></li><li><a href="#inspect-and-verify">Inspect and verify</a></li><li><a href="#making-a-change">Making a change</a></li><li><a href="#where-to-read-the-implementation">Where to read the implementation</a></li><li><a href="#choosing-a-distribution">Choosing a distribution</a></li><li><a href="#browser-compiler">Browser compiler</a></li><li><a href="#checking-compiler-passes">Checking compiler passes</a></li></ul></details>
-<p>A fresh checkout needs a C compiler and the single file <code>lang/kontur.c</code> to get started. That file contains the editable implementation in Kontur, a native bridge, the embedded runtime and packages, and a generated C copy of the compiler for bootstrapping.</p>
+<p>A fresh checkout needs a C compiler and the single file <code>kontur.c</code> to get started. That file contains the editable implementation in Kontur, a native bridge, the embedded runtime and packages, and a generated C copy of the compiler for bootstrapping.</p>
 <pre><code class="language-text">Clang or GCC + kontur.c              → bootstrap compiler (stage 0)
 stage 0 + editable Kontur source     → compiler C
 C compiler + compiler C + bridge     → hosted Kontur compiler
@@ -13,17 +13,17 @@ hosted compiler + same source        → compiler C again
 <p>The last step makes a reproducibility check possible. It can detect differences between generations even when both executables start successfully.</p>
 <h2 id="first-build">First build</h2>
 <p>Run these commands from the repository root on Linux or macOS.</p>
-<pre><code class="language-sh">clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur run examples/tasks.k
+<pre><code class="language-sh">clang -O2 -pthread kontur.c -lm -o kontur
+./kontur run examples/tasks.k
 </code></pre>
 <p>The program prints <code>25</code>. Stage 0 locates the source using <code>KONTUR_ROOT</code>, the executable directory and the recorded source path. It looks for Clang, GCC or <code>cc</code>, builds a working compiler in a cache keyed by the source content and checks repeated generation. Progress goes to standard error so the output of <code>check</code>, <code>lsp</code> and <code>c</code> remains usable.</p>
-<p>For a compiler kept outside the source directory, set <code>KONTUR_ROOT</code> to the directory containing <code>kontur.c</code>, for example <code>export KONTUR_ROOT=&quot;$PWD/lang&quot;</code> from the checkout root. The <code>self</code> commands need that source. A working compiler can check ordinary Kontur programs with its embedded packages.</p>
+<p>For a compiler kept outside the source directory, set <code>KONTUR_ROOT</code> to the directory containing <code>kontur.c</code>, for example <code>export KONTUR_ROOT=&quot;$PWD&quot;</code> from the checkout root. The <code>self</code> commands need that source. A working compiler can check ordinary Kontur programs with its embedded packages.</p>
 <p>On Linux, GCC can bootstrap Kontur. Keep Clang for native releases. A release checks LLVM IR and runs static analysis on imported C and C++ even when it can reuse an object. Target SDKs and headers have their own requirements.</p>
 <h2 id="inspect-and-verify">Inspect and verify</h2>
-<pre><code class="language-sh">./lang/kontur self stage
-./lang/kontur self file compiler/loans.k
-./lang/kontur self seed --check
-./lang/kontur self build --cc clang --check -o ./kontur
+<pre><code class="language-sh">./kontur self stage
+./kontur self file compiler/loans.k
+./kontur self seed --check
+./kontur self build --cc clang --check -o ./kontur
 ./kontur self verify-ir
 ./kontur test
 </code></pre>
@@ -65,16 +65,16 @@ hosted compiler + same source        → compiler C again
 </tbody></table>
 <p>A successful comparison establishes that the generators agree on this source. Test programs, sanitizer runs and <a href="VERIFY.html">function proofs</a> answer different questions.</p>
 <h2 id="making-a-change">Making a change</h2>
-<p>Search <code>lang/kontur.c</code> for the relevant <code>//@file compiler/</code> marker. The <a href="https://github.com/aamorous/Kontur/tree/main/source">source tree</a> contains readable mirrors. Keep those files in sync with the corresponding sections. Write the change in the editable section and regenerate the bootstrap code.</p>
-<pre><code class="language-sh">export KONTUR_ROOT=&quot;$PWD/lang&quot;
-./lang/kontur self fmt
-./lang/kontur self toc
-./lang/kontur self build --cc clang --check -o ./kontur-next
+<p>Search <code>kontur.c</code> for the relevant <code>//@file compiler/</code> marker. The <a href="https://github.com/aamorous/Kontur/tree/main/source">source tree</a> contains readable mirrors. Keep those files in sync with the corresponding sections. Write the change in the editable section and regenerate the bootstrap code.</p>
+<pre><code class="language-sh">export KONTUR_ROOT=&quot;$PWD&quot;
+./kontur self fmt
+./kontur self toc
+./kontur self build --cc clang --check -o ./kontur-next
 ./kontur-next self verify-ir
 ./kontur-next self seed --write
 ./kontur-next self seed --check
-clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur self seed --check
+clang -O2 -pthread kontur.c -lm -o kontur
+./kontur self seed --check
 </code></pre>
 <p><code>self fmt</code> checks token preservation, and <code>self toc</code> refreshes the section directory. The seed update uses a temporary file and checks for concurrent changes. If the embedded runtime changes, rebuild stage 0 before <code>self build --check</code>. An old compiler carries its earlier runtime into generated C and can differ from the next stage even after a message-only change.</p>
 <p>An older compiler must be able to parse the next source. When introducing syntax, first add support using the existing syntax, build and check a new generation, then adopt the feature in the compiler itself.</p>
@@ -120,8 +120,8 @@ clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
 </ul>
 <p>The minimal build can compress library resources and expand them on first use. The application receives only the runtime features and package code it needs.</p>
 <h2 id="browser-compiler">Browser compiler</h2>
-<pre><code class="language-sh">./lang/kontur self web -o public
-./lang/kontur self web --single -o offline
+<pre><code class="language-sh">./kontur self web -o public
+./kontur self web --single -o offline
 </code></pre>
 <p>An export can reuse the prepared browser package. <code>--xz</code> trades download size for decoding work. Use <code>self web --refresh</code> after changing the language. A refresh requires the WebAssembly toolchain and XCC dependencies. The <a href="../web/README.html">browser integration guide</a> covers loader files, cancellation, diagnostics, input and offline operation.</p>
 <h2 id="checking-compiler-passes">Checking compiler passes</h2>

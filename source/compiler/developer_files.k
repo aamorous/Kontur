@@ -1,6 +1,9 @@
 // Tests and benchmarks live in dev/, examples under docs/. Keep the older
 // layouts readable when checking a different source tree.
 fun development_path(root: int, relative: &string) -> int {
+    if relative == "web" && kc_path_kind(package_child(root, "source/web")) == 2 {
+        return package_child(root, "source/web")
+    }
     slash := text_find(relative, "/", 0)
     group := &relative[..slash < 0 ? relative.len : slash]
     base := group == "examples" ? "docs" : (group == "bench" || group == "tests") ? "dev" : ""

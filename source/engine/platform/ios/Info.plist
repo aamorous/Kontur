@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The .app `build ios` / `build ios-sim` builds: portrait, full screen (the
+     empty UILaunchScreen asks for the whole screen, not a letterboxed old
+     iPhone size). NSAllowsArbitraryLoads lets http:// and ws:// through
+     too (iOS otherwise allows https only): handy for a local server while
+     developing; take it out if the game only talks https. Change the
+     identifier / name for your game. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>engine</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.example.engine</string>
+	<key>CFBundleName</key>
+	<string>Engine</string>
+	<key>CFBundleDisplayName</key>
+	<string>Engine</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>MinimumOSVersion</key>
+	<string>14.0</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>UIDeviceFamily</key>
+	<array>
+		<integer>1</integer>
+		<integer>2</integer>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIRequiresFullScreen</key>
+	<true/>
+	<key>UIStatusBarHidden</key>
+	<true/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>

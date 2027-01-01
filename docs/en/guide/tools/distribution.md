@@ -9,13 +9,15 @@ The full `kontur` compiler builds applications and includes the engine and its a
 Build a native executable containing the language and standard library.
 
 ```sh
-clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur self build --cc clang --minimal -o kontur-mini
+clang -O2 -pthread kontur.c -lm -o kontur
+./kontur self build --cc clang --minimal -o kontur-mini
 ./kontur-mini check examples/hello.k
 ./kontur-mini run examples/hello.k
 ```
 
-The self-build checks that the resulting compiler regenerates the same C. `kontur-mini` excludes the engine and project builder. Running native programs requires Clang. The compiler alone can type-check an ordinary Kontur file.
+The self-build checks that the resulting compiler regenerates the same C. `kontur-mini` excludes the engine and project builder. This build uses Clang to run native programs. The compiler alone can type-check an ordinary Kontur file.
+
+On Linux x86-64, `./kontur self build --minimal --with-tcc` embeds TinyCC. The first build downloads pinned sources and verifies SHA-256. Copy `kontur-mini` to a compatible machine with glibc and its development headers. `run` and `build` work there without an external compiler. Use `--release --cc clang` for optimized releases and `#verify`. Run untrusted code in an OS sandbox with separate restrictions for compilation and execution.
 
 ### The browser compiler
 
@@ -24,10 +26,10 @@ Reading this book only requires a browser. To rebuild the package from source, p
 Kontur Web checks, formats and runs example programs in a Web Worker. The package includes the Kontur compiler, the XCC C compiler in WebAssembly, its headers and a library. The sandbox does not provide ordinary native libraries, the engine or raw TCP sockets.
 
 ```sh
-./lang/kontur self web --refresh
-./lang/kontur self web -o site
-./lang/kontur self web --single -o offline
-./lang/kontur self web --xz -o compact
+./kontur self web --refresh
+./kontur self web -o site
+./kontur self web --single -o offline
+./kontur self web --xz -o compact
 ```
 
 | Option | Files to serve alongside the page | Best use |
@@ -197,13 +199,13 @@ export fun kontur_on_key(key: i32) -> bool {
 
 ### A portable export tool
 
-By default the export command reads the current package from `lang/docs/kontur-web.js`. After refreshing it, build a full compiler with an embedded copy to export the browser compiler from a machine without the repository.
+By default the export command reads the current package from `docs/kontur-web.js`. After refreshing it, build a full compiler with an embedded copy to export the browser compiler from a machine without the repository.
 
 ```sh
-./lang/kontur self build --cc clang --with-web --check -o kontur-portable
+./kontur self build --cc clang --with-web --check -o kontur-portable
 ./kontur-portable self web -o browser
 ```
 
 The portable executable supports all four export combinations. To use `--xz` you need an XZ encoder as with `kontur pack`. The browser decoder is included. An export neither runs XCC nor downloads source. The embedded package is the one from the build date. Use `--minimal` and `--with-web` for separate distributions.
 
-Run `./lang/kontur self web --refresh` to rebuild the wasm32 compiler and update the file in `lang/docs/`. This requires the source tree, Git, make, a C compiler, `llvm-ar` and the pinned version of XCC. Initial setup may require network access. When available, `wasm-opt` further optimizes the WebAssembly.
+Run `./kontur self web --refresh` to rebuild the wasm32 compiler and update the file in `docs/`. This requires the source tree, Git, make, a C compiler, `llvm-ar` and the pinned version of XCC. Initial setup may require network access. When available, `wasm-opt` further optimizes the WebAssembly.

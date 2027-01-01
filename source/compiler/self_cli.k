@@ -29,8 +29,10 @@ export fun kc_self_root() -> int {
 }
 
 fun self_usage() -> int {
-    cli_write((kc_english() ? "kontur self — compiler development (in lang/, next to kontur.c)\n" : "kontur self — работа над самим языком (в lang/, где kontur.c):\n"), true)
-    cli_write((kc_english() ? "  kontur self build [--minimal | --with-web] [--check] [--debug] [-o program]   build the compiler and optionally compare generated C\n" : "  kontur self build [--minimal | --with-web] [--check] [--debug] [-o программа]   собрать компилятор на Kontur, сверить повторную генерацию C\n"), true)
+    cli_write((kc_english() ? "kontur self — compiler development\n" : "kontur self — работа над компилятором\n"), true)
+    cli_write((kc_english() ? "  kontur self pack [--check] [--minimal]   generate kontur.c from source/ or check it without writing\n" : "  kontur self pack [--check] [--minimal]   собрать kontur.c из source/ или сверить без записи\n"), true)
+    cli_write((kc_english() ? "  kontur self build [--minimal [--with-tcc] | --with-web] [--check] [--debug] [-o program]   build the compiler and optionally compare generated C\n" : "  kontur self build [--minimal [--with-tcc] | --with-web] [--check] [--debug] [-o программа]   собрать компилятор на Kontur, сверить повторную генерацию C\n"), true)
+    cli_write((kc_english() ? "    --with-tcc   fetch verified TinyCC sources and embed the compiler for Linux x86-64\n" : "    --with-tcc   скачать и проверить исходники TinyCC, встроить компилятор для Linux x86-64\n"), true)
     cli_write((kc_english() ? "  kontur self engine DIR     extract engine sources and shaders to a new directory\n" : "  kontur self engine ПАПКА    извлечь исходники движка и шейдеры в новую папку\n"), true)
     cli_write((kc_english() ? "  kontur self stage          show the language of this compiler stage\n" : "  kontur self stage          язык текущей ступени компилятора\n"), true)
     cli_write((kc_english() ? "  kontur self seed [--check|--write]   verify or update the bootstrap section in kontur.c\n" : "  kontur self seed [--check|--write]   сверить или обновить загрузочную секцию kontur.c\n"), true)
@@ -91,6 +93,8 @@ fun cli_self(args: int) -> int {
     }
     when build.os != "web" {
         switch what {
+        case "pack":
+            return self_pack(args)
         case "stage":
             cli_write(kc_self_bootstrap() ? "c-bootstrap\n" : "kontur\n")
             return 0

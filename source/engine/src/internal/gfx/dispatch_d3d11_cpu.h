@@ -1,0 +1,24 @@
+/* Private embedded recorder symbols in a combined Windows renderer build. */
+#define kg_cpu_set_gl_loader kg_d3d11_cpu_set_gl_loader
+#define kg_cpu_open kg_d3d11_cpu_open
+#define kg_cpu_get_caps kg_d3d11_cpu_get_caps
+#define kg_cpu_close kg_d3d11_cpu_close
+#define kg_cpu_error kg_d3d11_cpu_error
+#define kg_cpu_get_stats kg_d3d11_cpu_get_stats
+#define kg_cpu_set_profiling kg_d3d11_cpu_set_profiling
+#define kg_cpu_buffer kg_d3d11_cpu_buffer
+#define kg_cpu_dynamic_buffer kg_d3d11_cpu_dynamic_buffer
+#define kg_cpu_write_buffer kg_d3d11_cpu_write_buffer
+#define kg_cpu_texture kg_d3d11_cpu_texture
+#define kg_cpu_compressed_texture kg_d3d11_cpu_compressed_texture
+#define kg_cpu_sampler kg_d3d11_cpu_sampler
+#define kg_cpu_pipeline kg_d3d11_cpu_pipeline
+#define kg_cpu_target kg_d3d11_cpu_target
+#define kg_cpu_destroy kg_d3d11_cpu_destroy
+#define kg_cpu_begin_frame kg_d3d11_cpu_begin_frame
+#define kg_cpu_upload kg_d3d11_cpu_upload
+#define kg_cpu_begin_pass kg_d3d11_cpu_begin_pass
+#define kg_cpu_draw_command kg_d3d11_cpu_draw_command
+#define kg_cpu_end_pass kg_d3d11_cpu_end_pass
+#define kg_cpu_submit kg_d3d11_cpu_submit
+#define kg_cpu_cancel_frame kg_d3d11_cpu_cancel_frame

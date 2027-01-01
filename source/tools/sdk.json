@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "component": "k-lang",
+  "include": [
+    "kontur.c",
+    "vendor/**"
+  ],
+  "exclude": ["vendor/mbedtls/**"],
+  "export_prefix": "lang"
+}

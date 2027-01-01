@@ -28,7 +28,7 @@ when build.os != "web" {
     // Bind a native driver only for commands which actually generate code
     // for the target. A C binding may still need its own external tools.
     export fun kc_cli_default_driver(args: int) -> int {
-        if cc_explicit() != 0 || cli_env("CC").len > 0 {
+        if tinycc_active || cc_explicit() != 0 || cli_env("CC").len > 0 {
             return 0
         }
         if kc_native_word(args, -1) < 2 {

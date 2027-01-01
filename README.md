@@ -112,17 +112,19 @@ The first test starts 100,000 tasks and collects one answer from each. The secon
 
 ## Run locally
 
-On Linux or macOS, you’ll need Git and Clang.
+On Linux or macOS, Clang and [one file](https://raw.githubusercontent.com/aamorous/Kontur/main/kontur.c) are enough to get started. Clone the repository for the examples.
 
 ```sh
 git clone https://github.com/aamorous/Kontur.git
 cd Kontur
-clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur run examples/tasks.k
+clang -O2 -pthread kontur.c -lm -o kontur
+./kontur run examples/tasks.k
 ```
 
-The first run builds and caches the working compiler. The example prints `25`.
+The first run builds and caches the working compiler. The example prints `25`. Keep `kontur.c` next to the bootstrap executable.
+
+On Linux x86-64, `./kontur self build --minimal --with-tcc` makes [a single executable with TinyCC](docs/install.md#kontur-mini-with-tinycc-on-linux-x86-64). Use `./kontur-mini run examples/tasks.k` on a machine with glibc development files.
 
 Compiler messages default to English. Use `--lang ru` for Russian.
 
-[Compiler source](docs/source.en.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Third-party notices](third_party/)
+[Compiler](source/compiler/) · [Standard library](source/std/) · [Engine](source/engine/) · [Source guide](docs/source.en.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Third-party notices](third_party/)

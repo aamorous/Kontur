@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-visual"
+        />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <!-- An installable web app (the build writes these next to the page: tools/builder/web.odin) -->
+        <link rel="manifest" href="manifest.webmanifest" />
+        <link rel="apple-touch-icon" href="icon_192.png" />
+        <meta name="theme-color" content="#0c0d12" />
+        <title>engine</title>
+        <style>
+            html,
+            body {
+                margin: 0;
+                padding: 0;
+                height: 100%;
+                overflow: hidden;
+                background: #0c0d12;
+            }
+            /* The canvas fills the page (the window layer draws at its CSS size times the
+               screen's pixel density); the rest keeps the page from scrolling,
+               zooming or selecting text while you play. */
+            canvas {
+                display: block;
+                width: 100%;
+                height: 100%;
+                touch-action: none;
+                user-select: none;
+                -webkit-user-select: none;
+                outline: none;
+            }
+            /* The loading screen shown while the browser downloads the game (before
+               any game code can run — the in-game splash scene takes over after). It
+               is that splash's backdrop (scripts/scenes/splash_script.odin) drawn in
+               HTML, with no text and so no font: the game's 640 x 960 screen fitted to
+               the middle of the window as the game fits it (--u: one game pixel), the
+               horizon at its y 700 (--h, down from the window's top) with the dusk
+               sky above it and the ground below reaching the window's edges, a gold
+               bar in a stone frame at 820 — so when the game starts, one fades into
+               the other in place and the splash's title comes up over it. */
+            #loading {
+                position: fixed;
+                inset: 0;
+                transition: opacity 0.3s;
+                --u: min(100vw / 640, 100vh / 960);
+                --h: calc(50vh + 220 * var(--u));
+                background: linear-gradient(
+                    #12142a,
+                    #18172b calc(var(--h) * 0.25),
+                    #2c1f2d calc(var(--h) * 0.5),
+                    #4b2c2f calc(var(--h) * 0.75),
+                    #783e30 var(--h),
+                    #161a18 var(--h)
+                );
+            }
+            #loading.gone {
+                opacity: 0;
+                pointer-events: none;
+            }
+            #loading .stage {
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: calc(640 * var(--u));
+                height: calc(960 * var(--u));
+                transform: translate(-50%, -50%);
+            }
+            #loading .stage::before {
+                content: "";
+                position: absolute;
+                top: 0;
+                left: 0;
+                width: calc(2 * var(--u));
+                height: calc(2 * var(--u));
+                opacity: 0.75;
+                box-shadow:
+                    calc(341 * var(--u)) calc(85 * var(--u)) #fff0d2,
+                    calc(414 * var(--u)) calc(341 * var(--u)) #fff0d2,
+                    calc(59 * var(--u)) calc(45 * var(--u)) #fff0d2,
+                    calc(558 * var(--u)) calc(56 * var(--u)) #fff0d2,
+                    calc(384 * var(--u)) calc(306 * var(--u)) #fff0d2,
+                    calc(69 * var(--u)) calc(267 * var(--u)) #fff0d2,
+                    calc(229 * var(--u)) calc(27 * var(--u)) #fff0d2,
+                    calc(98 * var(--u)) calc(230 * var(--u)) #fff0d2,
+                    calc(438 * var(--u)) calc(43 * var(--u)) #fff0d2,
+                    calc(256 * var(--u)) calc(54 * var(--u)) #fff0d2,
+                    calc(574 * var(--u)) calc(225 * var(--u)) #fff0d2,
+                    calc(70 * var(--u)) calc(297 * var(--u)) #fff0d2,
+                    calc(136 * var(--u)) calc(122 * var(--u)) #fff0d2,
+                    calc(606 * var(--u)) calc(39 * var(--u)) #fff0d2,
+                    calc(600 * var(--u)) calc(307 * var(--u)) #fff0d2,
+                    calc(416 * var(--u)) calc(33 * var(--u)) #fff0d2;
+            }
+            #loading .bar {
+                position: absolute;
+                top: calc(820 * var(--u));
+                left: calc(160 * var(--u));
+                width: calc(320 * var(--u));
+                height: calc(40 * var(--u));
+                box-sizing: border-box;
+                padding: calc(9 * var(--u));
+                background: #2a221a;
+                border: calc(3 * var(--u)) solid #7d8088;
+                box-shadow: inset 0 0 0 calc(2 * var(--u)) #4a4c52;
+                overflow: hidden;
+            }
+            #loading .fill {
+                height: 100%;
+                width: 0;
+                background: #d6a040;
+                transition: width 0.2s;
+            }
+            #loading .fill.failed {
+                width: 100%;
+                background: #b0402c;
+            }
+            #loading .fill.unknown {
+                width: 30%;
+                animation: slide 1.1s ease-in-out infinite alternate;
+            }
+            @keyframes slide {
+                from {
+                    transform: translateX(-100%);
+                }
+                to {
+                    transform: translateX(333%);
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                #loading .fill.unknown {
+                    animation: none;
+                    width: 100%;
+                    opacity: 0.4;
+                }
+            }
+            /* A phone held sideways: the game is portrait (as on Android and iOS,
+               and the installed web app), so in a browser tab, where the page can't
+               hold the screen upright, it asks to turn the phone — a picture, no
+               words — and the game waits paused underneath. A computer's wide window
+               (no touch, or taller than a phone lying down) plays as it is. */
+            #rotate {
+                display: none;
+                position: fixed;
+                inset: 0;
+                z-index: 2;
+                align-items: center;
+                justify-content: center;
+                background: #12142a;
+            }
+            #rotate svg {
+                width: min(30vw, 40vh);
+                height: auto;
+                animation: turn 2.4s ease-in-out infinite;
+            }
+            @keyframes turn {
+                0%,
+                30% {
+                    transform: rotate(-90deg);
+                }
+                60%,
+                100% {
+                    transform: rotate(0deg);
+                }
+            }
+            @media (orientation: landscape) and (pointer: coarse) and (max-height: 600px) {
+                #rotate {
+                    display: flex;
+                }
+            }
+            /* (not while typing: a keyboard that shrinks the page leaves it wider than tall, the phone upright) */
+            html.typing #rotate {
+                display: none !important;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                #rotate svg {
+                    animation: none;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+        <div id="loading">
+            <div class="stage">
+                <div class="bar"><div class="fill unknown" id="fill"></div></div>
+            </div>
+        </div>
+        <div id="rotate" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <rect
+                    x="20"
+                    y="6"
+                    width="24"
+                    height="44"
+                    rx="4"
+                    fill="#2a221a"
+                    stroke="#d6a040"
+                    stroke-width="3"
+                />
+                <path d="M28 44h8" stroke="#d6a040" stroke-width="3" />
+                <path
+                    d="M10 40a24 24 0 0 0 14 18M24 58l-5 1M24 58l-1-5"
+                    stroke="#eedec4"
+                    stroke-width="3"
+                />
+            </svg>
+        </div>
+        <!-- STORE: the build puts the store's script here (STORE_WEB = YANDEX: the Yandex Games SDK, window.engineYandex; FACEBOOK: FBInstant, window.engineFacebook) -->
+        <script>
+            var SIDEWAYS = window.matchMedia(
+                "(orientation: landscape) and (pointer: coarse) and (max-height: 600px)",
+            );
+            var Module = {
+                canvas: document.getElementById("canvas"),
+                // Emscripten reports download progress as "Downloading data... (12345/67890)".
+                setStatus: function (text) {
+                    if (!text) return;
+                    var m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+                    var fill = document.getElementById("fill");
+                    if (m && +m[2] > 0) {
+                        fill.classList.remove("unknown");
+                        fill.style.width = Math.round((100 * m[1]) / m[2]) + "%";
+                        // On Facebook's Instant Games: how far, on its own loading screen
+                        if (window.engineFacebook)
+                            window.engineFacebook
+                                .then(function (fb) {
+                                    fb.setLoadingProgress(Math.round((100 * m[1]) / m[2]));
+                                })
+                                .catch(function () {});
+                    }
+                },
+                onRuntimeInitialized: function () {
+                    document.getElementById("loading").classList.add("gone");
+                    // On Yandex Games: the game is loaded (its LoadingAPI: the portal's own loading screen goes)
+                    if (window.engineYandex)
+                        window.engineYandex
+                            .then(function (s) {
+                                if (s.features && s.features.LoadingAPI) s.features.LoadingAPI.ready();
+                            })
+                            .catch(function () {});
+                    // On Facebook's Instant Games: its loading screen goes, the game shows (it waits for this)
+                    if (window.engineFacebook)
+                        window.engineFacebook
+                            .then(function (fb) {
+                                fb.setLoadingProgress(100);
+                                return fb.startGameAsync();
+                            })
+                            .catch(function (e) {
+                                console.error("FBInstant.startGameAsync:", e);
+                            });
+                    // The game is Odin compiled to a wasm object with no C main: its entry
+                    // point is odin_start (.internal/app/main.odin); the window layer keeps it
+                    // running after it returns (a requestAnimationFrame loop).
+                    try {
+                        Module._odin_start();
+                    } catch (e) {
+                        if (e !== "unwind") throw e;
+                    }
+                    // Leaving the page: scripts' _final runs and the save is written now.
+                    window.addEventListener("pagehide", function () {
+                        Module._platform_pagehide();
+                    });
+
+                    // Another tab, or the browser put away: paused (the sound stops, the
+                    // save is written; a phone may close a hidden page without a pagehide).
+                    // Turned sideways (#rotate up): paused the same way.
+                    function paused() {
+                        return (
+                            document.hidden ||
+                            (SIDEWAYS.matches && !document.documentElement.classList.contains("typing"))
+                        );
+                    }
+
+                    document.addEventListener("visibilitychange", function () {
+                        Module._platform_visibility(paused());
+                    });
+                    SIDEWAYS.addEventListener("change", function () {
+                        Module._platform_visibility(paused());
+                    });
+                    if (SIDEWAYS.matches) Module._platform_visibility(true);
+                    // The game's files kept in the browser (sw.js): the next start loads
+                    // from there, and it runs offline. Not where it can't (http://, a
+                    // sandboxed frame): the page runs as it is.
+                    try {
+                        if ("serviceWorker" in navigator)
+                            navigator.serviceWorker.register("sw.js").catch(function () {});
+                    } catch (e) {}
+                },
+                print: function (text) {
+                    console.log(text);
+                },
+                printErr: function (text) {
+                    console.error(text);
+                },
+            };
+            // Something broke: the loading screen comes back with the bar red (what
+            // went wrong is in the browser's console).
+            window.onerror = function () {
+                document.getElementById("loading").classList.remove("gone");
+                document.getElementById("fill").className = "fill failed";
+            };
+        </script>
+        {{{ SCRIPT }}}
+    </body>
+</html>

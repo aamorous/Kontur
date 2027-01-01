@@ -2,9 +2,13 @@
 /lang/kontur.exe
 /kontur
 /kontur.exe
+/kontur-mini
+/kontur-mini.exe
+/kontur-next
+/kontur-next.exe
+/kontur-web/
 /hello
 /hello.exe
-/.build/
 **/.kontur/
 **/.build/
 /lang/docs/kontur-web.js

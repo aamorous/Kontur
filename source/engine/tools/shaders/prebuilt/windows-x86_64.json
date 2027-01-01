@@ -1,0 +1,199 @@
+{
+  "platform": "windows-x86_64",
+  "source_revisions": {
+    "glslang": {
+      "url": "https://codeload.github.com/KhronosGroup/glslang/tar.gz/e1b562a8bed273a02f30b59b66a5d499793cede5",
+      "revision": "e1b562a8bed273a02f30b59b66a5d499793cede5",
+      "sha256": "907174a24713c6202c146f164bf81783f1fbc79c8cb821a30f18f159eb980312",
+      "tag": "16.6.0"
+    },
+    "spirv-tools": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/ef96ed763b43b59b33b31b362f09a02b729fa1c9",
+      "sha256": "82c62146083fd558735a3171cf97cfc47903ca7d368482e87f94bd44883c0f00",
+      "tag": "v2026.4",
+      "revision": "ef96ed763b43b59b33b31b362f09a02b729fa1c9"
+    },
+    "spirv-cross": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Cross/tar.gz/a0fba56c34a6700f1724bf9b751da5b488a3775c",
+      "sha256": "1e79592b0a498ffb854f7d71e0d5811fcedb87a25201644bbf5dbba438e01264",
+      "tag": "vulkan-sdk-1.4.341.0",
+      "revision": "a0fba56c34a6700f1724bf9b751da5b488a3775c"
+    },
+    "spirv-headers": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/496543121ce6419f23d6fa5d7194ba66c36212d2",
+      "revision": "496543121ce6419f23d6fa5d7194ba66c36212d2",
+      "sha256": "a9bb9c48713245eacf97cc539b6f1d45405a92d8813f8b82e635f0a085ee9898"
+    },
+    "dawn-spirv-tools": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/28f99f74a2a922ff85fc8fd966d6b3d6a45be795",
+      "revision": "28f99f74a2a922ff85fc8fd966d6b3d6a45be795",
+      "sha256": "5aeda0987764f383675b6c99adc7ca9cf63795e9358a575d121f7e27e3803efe"
+    },
+    "dawn-spirv-headers": {
+      "url": "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/fef168c54ed2e37c314eb251806aaf9877f38465",
+      "revision": "fef168c54ed2e37c314eb251806aaf9877f38465",
+      "sha256": "8492ecada56585ec978260f2fa31c87d9ff0f8a1af47de8c57db69eed16cc2d8"
+    },
+    "abseil-cpp": {
+      "url": "https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp/+archive/56722f9eb6f40fb1a140caffd36e8f1f61b57aaf.tar.gz",
+      "revision": "56722f9eb6f40fb1a140caffd36e8f1f61b57aaf",
+      "sha256": "a52487e72197fcff7624a63d01aebe3fd81bb38c8b39a55df63bb96103ff385c"
+    },
+    "jinja2": {
+      "url": "https://chromium.googlesource.com/chromium/src/third_party/jinja2/+archive/fde3c16799bd5937e4f15aedc9037c89f96236b9.tar.gz",
+      "revision": "fde3c16799bd5937e4f15aedc9037c89f96236b9",
+      "sha256": "93a8a3e779648c7eefe2cca3d7f3a30b3962253d943748f4a6427800457676bd"
+    },
+    "markupsafe": {
+      "url": "https://chromium.googlesource.com/chromium/src/third_party/markupsafe/+archive/4256084ae14175d38a3ff7d739dca83ae49ccec6.tar.gz",
+      "revision": "4256084ae14175d38a3ff7d739dca83ae49ccec6",
+      "sha256": "dd67e6424ee865fbff51d8dd1dbd88e46fd634539ba54b2b52b2d8df54aba255"
+    },
+    "webgpu-headers": {
+      "url": "https://codeload.github.com/webgpu-native/webgpu-headers/tar.gz/a1dc77409bb2b8bd80540cbf4b8db219e123e909",
+      "revision": "a1dc77409bb2b8bd80540cbf4b8db219e123e909",
+      "sha256": "57821050e8eb31295a259bd29f5c0b6ff5c228fd2e77f7cf03c32652c29c23ad"
+    },
+    "dawn": {
+      "url": "https://codeload.github.com/google/dawn/tar.gz/97ae1b10ac9d579f7e6b790ce7fc4faa1041f820",
+      "revision": "97ae1b10ac9d579f7e6b790ce7fc4faa1041f820",
+      "sha256": "d787ef7bbe8d04a79e3c000948b83f6e1f0f530dbfc3987cc128ec8451248970"
+    },
+    "dxc": {
+      "url": "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/dxc_2025_07_14.zip",
+      "sha256": "9ad895a6b039e3a8f8c22a1009f866800b840a74b50db9218d13319e215ea8a4",
+      "tag": "v1.8.2505.1",
+      "revision": "b106a961d09221b3c5bdb37be45b679257da08b8"
+    }
+  },
+  "windows_min": "10.0.18362",
+  "format": "kontur-shaderc-bundle-v2",
+  "archive": "windows-x86_64.xz",
+  "sha256": "36c437e6c1a1b989dbbf325051620cc11d4f626d505ec86b042c928b065b6e0c",
+  "bytes": 9932956,
+  "files": {
+    "bin/kontur-shaderc.exe": {
+      "sha256": "3c4e946f02fc10d097f114de9134ef75fa4531ee11c838c8f94345934234b8b0",
+      "bytes": 41450206
+    }
+  },
+  "aliases": [
+    "glslangValidator",
+    "spirv-opt",
+    "spirv-val",
+    "spirv-cross",
+    "tint",
+    "dxc",
+    "dxv"
+  ],
+  "components": {
+    "bin/dxc.exe": {
+      "sha256": "ce11bb02f6027055e0b9f8c062d13b14f373c876a16557a4fa744314117d31e7",
+      "bytes": 1258040
+    },
+    "bin/dxv.exe": {
+      "sha256": "ea66db59468c2d2521bfedc16d784f6485e183687d5880dd98f82550c20dabb0",
+      "bytes": 202784
+    },
+    "bin/glslangValidator.exe": {
+      "sha256": "0fa7eee537f32328298fc2f3113e59c98181f69783858f8274731b9160c1bcbb",
+      "bytes": 3481600
+    },
+    "bin/spirv-cross.exe": {
+      "sha256": "3e78a3ef74bd02ef1417adc6365fc8341d3a670417bcf34c1b07d033ac83ef00",
+      "bytes": 3076608
+    },
+    "bin/spirv-opt.exe": {
+      "sha256": "602735efdd02a31b91299216c3a566abac78efc146780b498cad35ce9790a9fa",
+      "bytes": 4582912
+    },
+    "bin/spirv-val.exe": {
+      "sha256": "39566867471e516ad8bfccc2db6a96825044476857084b28f6d4c648492a5a8e",
+      "bytes": 2217472
+    },
+    "bin/tint.exe": {
+      "sha256": "73a9cf6ecbb7ce95c15231cf4a1f02efa49ac197ba754dc533e4e8315ac00db5",
+      "bytes": 6970880
+    },
+    "lib/dxcompiler.dll": {
+      "sha256": "5888d3e590f5bfd8743484e7f31313996734adec5741506271a5c6368cbe8ba9",
+      "bytes": 17837088
+    },
+    "lib/dxil.dll": {
+      "sha256": "0cf5fa4b90f74550166108b3870c883f4a85243976b246b1da3ea90ad5b92015",
+      "bytes": 1494048
+    },
+    "licenses/abseil.txt": {
+      "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747",
+      "bytes": 11361
+    },
+    "licenses/dawn-spirv-headers.txt": {
+      "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613",
+      "bytes": 23503
+    },
+    "licenses/dawn-spirv-tools.txt": {
+      "sha256": "7d52847928f607914a1218a7afd40d8d0fe1570dcf094205c276c8aa52d5a816",
+      "bytes": 12900
+    },
+    "licenses/dawn.txt": {
+      "sha256": "0493f897193af1796d5054659f45ec7d4c5af648fa67a99f01d30e55cc805abc",
+      "bytes": 11829
+    },
+    "licenses/dxc-LICENSE-LLVM.txt": {
+      "sha256": "729615317e28dd03907e46f0fc3b5e88f7853cee61d1a1471d2749335516b46f",
+      "bytes": 1979
+    },
+    "licenses/dxc-LICENSE-MIT.txt": {
+      "sha256": "903df5512f7d02609fed0c780a9b704f5a3eeb6e4d84ebe42a29845c81899a3c",
+      "bytes": 1093
+    },
+    "licenses/dxc-LICENSE-MS.txt": {
+      "sha256": "734f72f239fe7b07b4c7203f294c1a7ce27095687278bab7e56d630d7c672963",
+      "bytes": 13163
+    },
+    "licenses/glslang.txt": {
+      "sha256": "17e70c676e1521ff3e4686f04a2053d93a7e28a33be8de7ec37ab0ff72feb677",
+      "bytes": 54615
+    },
+    "licenses/jinja2.txt": {
+      "sha256": "3b49dcee4105eb37bac10faf1be260408fe85d252b8e9df2e0979fc1e094437b",
+      "bytes": 1475
+    },
+    "licenses/markupsafe.txt": {
+      "sha256": "0bbe88228fd63d20ec097f64e58d5a0a465123ae139140a18d406c60b48824b5",
+      "bytes": 1582
+    },
+    "licenses/runtime-libcxx.txt": {
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+      "bytes": 16703
+    },
+    "licenses/runtime-libcxxabi.txt": {
+      "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c",
+      "bytes": 16706
+    },
+    "licenses/runtime-libunwind.txt": {
+      "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d",
+      "bytes": 16706
+    },
+    "licenses/runtime-mingw-w64.txt": {
+      "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+      "bytes": 2326
+    },
+    "licenses/runtime-zig.txt": {
+      "sha256": "5c537d6853e005298a285d508cff9ac7192cea23576c840d485b2b586a7ff177",
+      "bytes": 1080
+    },
+    "licenses/spirv-cross.txt": {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    },
+    "licenses/spirv-headers.txt": {
+      "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613",
+      "bytes": 23503
+    },
+    "licenses/spirv-tools.txt": {
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "bytes": 11358
+    }
+  }
+}

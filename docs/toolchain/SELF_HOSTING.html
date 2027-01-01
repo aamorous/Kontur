@@ -1,14 +1,14 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Самосборка компилятора · Контур</title><link rel="stylesheet" href="../reference.css"><link rel="alternate" hreflang="en" href="../en/toolchain/SELF_HOSTING.html"></head><body id="top"><header><nav><a href="../ru.html#top">Kontur</a><a href="../ru.html#handbook">Справочники</a><a href="#top">Наверх</a><a lang="en" hreflang="en" onclick="try { localStorage.setItem(&#39;kontur-book-language&#39;, this.hreflang) } catch (_) {}" href="../en/toolchain/SELF_HOSTING.html">English</a></nav></header><main>
 <h1 id="самосборка-компилятора">Самосборка компилятора</h1>
 <details><summary>На этой странице</summary><ul><li><a href="#как-изменить-исходник">Как изменить исходник</a></li><li><a href="#за-что-отвечает-каждая-часть">За что отвечает каждая часть</a></li><li><a href="#команды-разработки">Команды разработки</a></li><li><a href="#выбор-состава-компилятора">Выбор состава компилятора</a></li><li><a href="#kontur-web">Kontur Web</a></li><li><a href="#проверка-проходов">Проверка проходов</a></li></ul></details>
-<p>Для первой сборки нужен один <a href="https://github.com/aamorous/Kontur/blob/main/lang/kontur.c">kontur.c</a>. В начале файла между маркерами <code>KONTUR SOURCE</code> находится редактируемый исходник на Контуре. Комментарии <code>//@file compiler/…</code> разделяют модули. Ниже лежат нативный адаптер, платформенные операции, runtime, стандартные пакеты и движок. Загрузочную секцию в конце файла генерирует сам компилятор.</p>
+<p>Для первой сборки нужен один <a href="https://github.com/aamorous/Kontur/blob/main/kontur.c">kontur.c</a>. В начале файла между маркерами <code>KONTUR SOURCE</code> находится редактируемый исходник на Контуре. Комментарии <code>//@file compiler/…</code> разделяют модули. Ниже лежат нативный адаптер, платформенные операции, runtime, стандартные пакеты и движок. Загрузочную секцию в конце файла генерирует сам компилятор.</p>
 <pre class="text"><code>GCC или Clang + kontur.c                              → stage0
 stage0 + KONTUR SOURCE                                → C первого поколения
 GCC или Clang + C первого поколения + нативная часть  → kontur
 kontur + тот же KONTUR SOURCE                         → C второго поколения</code></pre>
 <p>Из корня workspace можно проверить всю цепочку и запустить пример.</p>
-<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD/lang&quot;
-cc -O2 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0
+<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD&quot;
+cc -O2 -pthread kontur.c -lm -o /tmp/kontur-stage0
 /tmp/kontur-stage0 self fmt --check
 /tmp/kontur-stage0 self seed --check
 /tmp/kontur-stage0 self build --cc clang --check -o /tmp/kontur
@@ -18,8 +18,8 @@ cc -O2 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0
 /tmp/kontur test lang/dev/tests --plain --strict-c</code></pre>
 <p>При первом обычном вызове stage0 ищет <code>kontur.c</code> рядом с собой, по пути исходника при сборке и в <code>KONTUR_ROOT</code>. Для самосборки он ищет Clang, затем GCC и <code>cc</code>. Он собирает рабочий компилятор в каталоге кеша и проверяет повторяемость генерации. Путь в кеше зависит от содержимого исходного файла. Прогресс идёт в stderr, поэтому вывод <code>check</code>, LSP и <code>kontur c</code> остаётся пригодным для разбора с первого запуска. Команды разработки <code>self fmt</code>, <code>self seed</code> и <code>self build</code> доступны в stage0.</p>
 <p>На Linux с одним GCC можно явно собрать оба поколения и посмотреть MIR.</p>
-<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD/lang&quot;
-gcc -O2 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0
+<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD&quot;
+gcc -O2 -pthread kontur.c -lm -o /tmp/kontur-stage0
 /tmp/kontur-stage0 self build --cc gcc --check -o /tmp/kontur
 /tmp/kontur self verify-ir
 /tmp/kontur check lang/dev/tests/461_verify.k
@@ -30,19 +30,19 @@ gcc -O2 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0
 <p>Рабочий исходник начинается на второй строке <code>kontur.c</code>. Найдите нужный раздел поиском по <code>//@file compiler/</code>. Чтобы прочитать один раздел, используйте <code>kontur self file compiler/loans.k</code> для заимствований или <code>kontur self file compiler/c_expressions.k</code> для генерации выражений. Команда <code>kontur self source</code> выводит весь исходник на Контуре.</p>
 <p>Команда <code>kontur self fmt</code> форматирует только этот исходник. Она сверяет токены, сохраняет вид переводов строк и оставляет остальные байты файла без изменений. <code>kontur self fmt --check</code> проверяет форматирование без записи. После изменения числа строк обновите оглавление командой <code>kontur self toc</code>. Она пересчитывает ссылки на разделы и пропускает содержимое встроенных файлов. При изменении заголовков сохраняются исходные переводы строк.</p>
 <p>Правьте исходники в соответствующем разделе <code>kontur.c</code>. Чтобы собрать обновлённый компилятор, нужен рабочий предыдущий компилятор, понимающий этот исходник. Для несовместимого изменения синтаксиса сначала добавьте поддержку новой записи, затем переведите на неё сам компилятор.</p>
-<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD/lang&quot;
+<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD&quot;
 /tmp/kontur self fmt
 /tmp/kontur self toc
 /tmp/kontur self build --cc clang --check -o /tmp/kontur-next
 /tmp/kontur-next self verify-ir
 /tmp/kontur-next self seed --write
 /tmp/kontur-next self seed --check
-cc -O2 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0-next
+cc -O2 -pthread kontur.c -lm -o /tmp/kontur-stage0-next
 /tmp/kontur-stage0-next self seed --check</code></pre>
 <p>Обновление секции выполняется через временный файл с проверкой, что исходник за это время не изменился. В Git хранится только общий файл с актуальной секцией. Кеш сборки и полученные исполняемые файлы остаются локальными. Проверки самосборки и импортов охватывают форматирование, извлечение исходных разделов и графы из тысяч пакетов.</p>
 <p>Если правка затронула встроенный <code>runtime/k.h</code>, перед <code>self build --check</code> соберите свежий stage0. Старая программа переносит в сгенерированный C свою копию рантайма. Даже замена текста сообщения об ошибке изменит результат первого и второго проходов. Для быстрой проверки из корня workspace выполните</p>
-<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD/lang&quot;
-clang -O0 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0
+<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD&quot;
+clang -O0 -pthread kontur.c -lm -o /tmp/kontur-stage0
 /tmp/kontur-stage0 self build --debug --cc clang --check -o /tmp/kontur-next
 /tmp/kontur-next self seed --write
 /tmp/kontur-next self seed --check</code></pre>
@@ -200,7 +200,7 @@ clang -O0 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0
 </table>
 <p>Параметр <code>-o путь</code> задаёт имя файла. По умолчанию минимальная версия называется <code>kontur-mini</code>. При явном выборе Clang минимальная сборка использует <code>-Oz</code>, с остальными драйверами <code>-Os</code>. При линковке удаляются неиспользуемые секции. Это параметры сборки самого компилятора. Выпуск пользовательских программ сохраняет собственный режим оптимизации и обязательные проверки Clang.</p>
 <h3 id="компактная-сборка-для-linux">Компактная сборка для Linux</h3>
-<pre class="sh"><code>./lang/kontur self build --minimal --cc clang -o /tmp/kontur-mini
+<pre class="sh"><code>./kontur self build --minimal --cc clang -o /tmp/kontur-mini
 /tmp/kontur-mini check lang/dev/tests/475_mir_lanes.k</code></pre>
 <p>В такую сборку входят компилятор и стандартная библиотека. Движок, его сборщик и материалы сайта остаются снаружи. При наличии встроенной поддержки XZ самосборка сжимает ресурсы библиотеки. При первом обращении компилятор распаковывает их в памяти и сверяет длину. Последующие обращения в том же процессе читают уже распакованные данные. Это уменьшает файл на диске ценой работы при открытии библиотеки. Программы пользователя такую копию библиотеки не получают.</p>
 <p>На Linux при одиночном драйвере Clang самосборка сначала проверяет, можно ли применить LTO и объединение одинаковых функций через LLD. Если связка недоступна, остаётся обычная компоновка. В обоих случаях самосборка проверяет повторяемость генерации C.</p>
@@ -209,14 +209,14 @@ clang -O0 -pthread lang/kontur.c -lm -o /tmp/kontur-stage0
 <h3 id="как-уменьшить-браузерную-сборку">Как уменьшить браузерную сборку</h3>
 <p>Обычный экспорт <code>kontur self web --xz -o site</code> берёт готовый пакет. Ни Zig, ни XCC для экспорта не нужны. Модуль с компилятором загружается при первом запуске примера. Чтение книги и навигация доступны без него.</p>
 <p>При пересборке самого пакета разработчик может использовать Zig 0.15.2 как драйвер Clang для WASI и <code>wasm-opt</code> для уплотнения модулей.</p>
-<pre class="sh"><code>KONTUR_WEB_CC=zig ./lang/kontur self web --refresh
-./lang/kontur self web --xz -o site</code></pre>
+<pre class="sh"><code>KONTUR_WEB_CC=zig ./kontur self web --refresh
+./kontur self web --xz -o site</code></pre>
 <p>Значение <code>KONTUR_WEB_CC=wcc</code> и отсутствие этой переменной оставляют сборку через XCC. В обоих вариантах программы пользователей внутри браузера собирает одна и та же закреплённая версия WCC. Веб-сборка сохраняет однопоточный планировщик задач. Нативные потоки и сокеты для компьютеров исключаются из загружаемых исходников рантайма.</p>
 <h3 id="обновление-после-изменения-языка">Обновление после изменения языка</h3>
 <p>Запустите из корня workspace с уже собранным компилятором. Нужны Git, Make, C-компилятор и <code>llvm-ar</code>. Для ускорения упаковки можно установить <code>gzip</code>. Для уменьшения размера WebAssembly установите <code>wasm-opt</code>, для дополнительной проверки — <code>wasm-validate</code>.</p>
-<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD/lang&quot;
+<pre class="sh"><code>export KONTUR_ROOT=&quot;$PWD&quot;
 /tmp/kontur self web --refresh</code></pre>
-<p>Команда готовит XCC в отдельной рабочей папке, применяет патчи из <code>lang/web</code> и пересобирает <code>lang/docs/kontur-web.js</code>. Сборка идёт в новой временной папке. Без дополнительных настроек компилятор скачает исходники XCC. Для повторной или автономной сборки укажите в <code>XCC_DIR</code> путь к локальному клону XCC с нужной ревизией. Если путь ещё не существует, компилятор скачает туда XCC. Текущая ветка, правки и результаты прежних сборок в существующей папке останутся без изменений. Проверочный прогон <code>wasm-validate</code> охватывает оба модуля, если инструмент установлен.</p>
+<p>Команда готовит XCC в отдельной рабочей папке, применяет патчи из <code>lang/web</code> и пересобирает <code>docs/kontur-web.js</code>. Сборка идёт в новой временной папке. Без дополнительных настроек компилятор скачает исходники XCC. Для повторной или автономной сборки укажите в <code>XCC_DIR</code> путь к локальному клону XCC с нужной ревизией. Если путь ещё не существует, компилятор скачает туда XCC. Текущая ветка, правки и результаты прежних сборок в существующей папке останутся без изменений. Проверочный прогон <code>wasm-validate</code> охватывает оба модуля, если инструмент установлен.</p>
 <h2 id="проверка-проходов">Проверка проходов</h2>
 <p><code>kontur self verify-ir</code> проверяет корректные графы и преднамеренные нарушения структуры, типов, доминирования, входов <code>phi</code>, тегов optional и времени жизни владельцев.</p>
 <p>Проверка и оптимизатор SSA используют типизированный <code>MirGraph</code>. Списки блоков, значений, входов <code>phi</code> и аргументов вызовов остаются на Контуре между проходами. Оптимизатор проверяет допустимость замены, доминирование определения и наблюдаемые эффекты. После оптимизации граф проверяется повторно. Подробности и примеры вывода есть в <a href="../toolchain/IR.html">IR.md</a>.</p>

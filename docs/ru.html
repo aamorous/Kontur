@@ -2178,8 +2178,8 @@ fun main() {
 <section class="doc-section" id="section-start">
 <h2 id="start">Установка и первая программа</h2>
 <p><b>В браузере</b> нажмите «Запустить» под программой. Устанавливать ничего не нужно. Редактор показывает ошибки возле строки. Запуск с клавиатуры — Ctrl+Enter или ⌘+Enter. Примеры с пометкой «Нативная среда» требуют локального компилятора.</p>
-<p><b>На компьютере</b> понадобится Clang для сборки программ. Если у вас уже есть команда <code>kontur</code>, перейдите к файлу <code>hello.k</code> и используйте её вместо <code>./lang/kontur</code>. Если у вас исходники, соберите компилятор из корня рабочего пространства с помощью GCC или Clang. На Windows используйте MinGW-w64 и укажите выходной файл <code>lang/kontur.exe</code>.</p>
-<div class="code"><pre>cc -O2 -pthread lang/kontur.c -lm -o lang/kontur</pre></div>
+<p><b>На компьютере</b> понадобится Clang для сборки программ. Если у вас уже есть команда <code>kontur</code>, перейдите к файлу <code>hello.k</code> и используйте её вместо <code>./kontur</code>. Если у вас исходники, соберите компилятор из корня рабочего пространства с помощью GCC или Clang. На Windows используйте MinGW-w64 и укажите выходной файл <code>kontur.exe</code>.</p>
+<div class="code"><pre>cc -O2 -pthread kontur.c -lm -o kontur</pre></div>
 <p>Сохраните программу в файл <code>hello.k</code> в корне рабочего пространства.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">import "std:fmt"
 
@@ -2188,8 +2188,8 @@ fun main() {
     fmt.println("привет, {name}!")      // значения — прямо в строке
 }</pre></div><div class="ex-bar example-fallback"><button class="run" type="button" disabled>▶ запустить</button><span class="took">Для запуска откройте HTML в браузере с JavaScript.</span></div><div class="ex-out" hidden><div class="box out"><div class="h">Вывод</div><pre>привет, мир!</pre></div></div></div>
 <p>Запустите её там же. Для выпуска приложения через <code>build</code> нужен Clang с инструментами проверки LLVM.</p>
-<div class="code"><pre>./lang/kontur run hello.k
-./lang/kontur build hello.k -o hello
+<div class="code"><pre>./kontur run hello.k
+./kontur build hello.k -o hello
 ./hello</pre></div>
 <ul>
 <li>Файлы — <code>.k</code>, кодировка UTF-8: имена, строки и комментарии можно писать по-русски.</li>
@@ -2267,7 +2267,7 @@ fun main(args: list[string]) {
 <section class="doc-section" id="section-c-output">
 <h3 id="c-output">Чтение сгенерированного C</h3>
 <p>Чтобы посмотреть, как компилятор переводит цикл, вызов или <code>defer</code>, удобно открыть маленький <code>main.c</code>. Из корня репозитория на Linux можно собрать пример и через системный компилятор.</p>
-<div class="code"><pre>./lang/kontur c lang/docs/examples/02_fizzbuzz.k --split .build/fizzbuzz-c
+<div class="code"><pre>./kontur c docs/examples/02_fizzbuzz.k --split .build/fizzbuzz-c
 cc -std=c99 -O2 -pthread .build/fizzbuzz-c/main.c -lm -o .build/fizzbuzz-c/demo
 .build/fizzbuzz-c/demo</pre></div>
 <p>В <code>main.c</code> комментарии у функций указывают файл и позицию в исходнике. Префикс <code>kv_</code> отделяет пользовательские переменные от имён из заголовков C. В <code>kontur_runtime.h</code> находятся определения типов, объявления, стандартные пакеты и вспомогательные функции. Компилируйте только <code>main.c</code>. Для программ с внешними зависимостями нужны также их заголовки, исходники и флаги линковки. Оба файла создаются заново при следующем экспорте. Если путь занят посторонним файлом, компилятор остановится до записи.</p>
@@ -5588,7 +5588,7 @@ fun main() {
 </section>
 <section class="doc-section" id="section-town">
 <h2 id="town">Пример: игра «Городок»</h2>
-<p>Герои с сумками, лавка, враги в <code>pool</code>, бой, задания, чат, union и json в одной программе. Явные <code>.clone()</code> показывают места, где копия запрошена автором; дополнительные автоматические копии значений показывает <code class="wrap">kontur check town.k --copies</code>. Программа также находится в <code class="wrap">lang/docs/examples/23_town.k</code>.</p>
+<p>Герои с сумками, лавка, враги в <code>pool</code>, бой, задания, чат, union и json в одной программе. Явные <code>.clone()</code> показывают места, где копия запрошена автором; дополнительные автоматические копии значений показывает <code class="wrap">kontur check town.k --copies</code>. Программа также находится в <code class="wrap">docs/examples/23_town.k</code>.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">// town.k — маленькая игра «Городок»: герои, лавка, враги, задания, чат, сохранение.
 // Владеющие строки и составные значения с такими полями перемещаются.
 // .clone() явно запрашивает копию, &amp; заимствует. Контейнеры перемещаются,
@@ -8817,13 +8817,13 @@ map/tiles.bin — 3 байт
 <section class="doc-section" id="section-archive-cli">
 <h3 id="archive-cli">Сжатие из командной строки</h3>
 <p>Из корня рабочего пространства упакуйте папку готовых примеров и проверьте отдельный файл. Имя после <code>-o</code> должно быть свободно. Родительская папка должна существовать.</p>
-<div class="code"><pre>./lang/kontur pack lang/docs/examples -o examples.zip
-./lang/kontur unpack examples.zip -o restored
-./lang/kontur pack restored/01_hello.k -o hello.gz
-./lang/kontur unpack hello.gz -o hello.k --limit 1048576
-./lang/kontur run hello.k
-./lang/kontur pack hello.k -o hello.xz
-./lang/kontur unpack hello.xz -o copy.k</pre></div>
+<div class="code"><pre>./kontur pack docs/examples -o examples.zip
+./kontur unpack examples.zip -o restored
+./kontur pack restored/01_hello.k -o hello.gz
+./kontur unpack hello.gz -o hello.k --limit 1048576
+./kontur run hello.k
+./kontur pack hello.k -o hello.xz
+./kontur unpack hello.xz -o copy.k</pre></div>
 <p>ZIP хранит содержимое исходной папки относительно её корня. Команды отказываются перезаписывать файлы, переходить по архивным ссылкам или извлекать пути с <code>..</code>. Распаковка ZIP сначала создаёт временную папку. Готовая папка появляется по выбранному пути после всех проверок.</p>
 <p>По умолчанию допускается 64 МиБ исходных или распакованных данных. <code>--limit</code> принимает число байт от 1 до 536870912. При выборе предела учитывайте, что сжатый архив и распакованные файлы могут одновременно находиться в памяти. Для создания XZ полный компилятор вызывает внешний кодировщик <code>xz</code>. Чтение XZ, ZIP и gzip встроено. Эти команды есть в полной сборке.</p>
 </section>
@@ -9248,21 +9248,22 @@ fun main() {
 <section class="doc-section" id="section-minimal-host">
 <h3 id="minimal-host">Компилятор для компьютера</h3>
 <p>Чтобы собрать исполняемый файл только с языком и стандартной библиотекой, выполните следующие команды.</p>
-<div class="code"><pre>cc -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur self build --cc clang --minimal -o kontur-mini
-./kontur-mini check lang/docs/examples/01_hello.k
-./kontur-mini run lang/docs/examples/01_hello.k</pre></div>
-<p>При самосборке проверяется, что полученный компилятор повторно генерирует тот же C. В <code>kontur-mini</code> нет движка и сборщика проектов. Для запуска своих программ нужен установленный Clang. Для проверки типов обычного файла на Контуре достаточно самого компилятора.</p>
+<div class="code"><pre>cc -O2 -pthread kontur.c -lm -o kontur
+./kontur self build --cc clang --minimal -o kontur-mini
+./kontur-mini check docs/examples/01_hello.k
+./kontur-mini run docs/examples/01_hello.k</pre></div>
+<p>При самосборке проверяется, что полученный компилятор повторно генерирует тот же C. В <code>kontur-mini</code> нет движка и сборщика проектов. В этой сборке для запуска программ нужен Clang. Для проверки типов обычного файла на Контуре достаточно самого компилятора.</p>
+<p>На Linux x86-64 команда <code>./kontur self build --minimal --with-tcc</code> встраивает TinyCC. При первой сборке Контур скачает исходники выбранной версии и проверит SHA-256. Перенесите <code>kontur-mini</code> на совместимую машину с glibc и её файлами для разработки. Команды <code>run</code> и <code>build</code> работают без внешнего компилятора. Для оптимизированного релиза и <code>#verify</code> укажите <code>--release --cc clang</code>. При работе с чужим кодом изолируйте компиляцию и запуск по отдельности средствами ОС.</p>
 
 </section>
 <section class="doc-section" id="section-kontur-web">
 <h3 id="kontur-web">Компилятор для браузера</h3>
 <p>Для пересборки пакета из исходников нужны Git, make и llvm-ar. Читателю этой книги достаточно браузера.</p>
 <p><code>Kontur Web</code> позволяет проверять, форматировать и запускать учебные программы в браузере. В пакет входят компилятор Контура, компилятор C в WebAssembly из проекта XCC, его заголовки и библиотека. Программы работают в отдельном Web Worker. Доступ к нативным библиотекам, движку и обычным TCP-сокетам ограничен возможностями браузерной версии.</p>
-<div class="code"><pre>./lang/kontur self web --refresh
-./lang/kontur self web -o site
-./lang/kontur self web --single -o offline
-./lang/kontur self web --xz -o compact</pre></div>
+<div class="code"><pre>./kontur self web --refresh
+./kontur self web -o site
+./kontur self web --single -o offline
+./kontur self web --xz -o compact</pre></div>
 <table>
 <tr><th>Вариант</th><th>Что положить рядом со страницей</th><th>Когда выбрать</th></tr>
 <tr><td>По умолчанию</td><td><code>kontur-web.js</code> и файл <code>kontur-web-…bin</code></td><td>Для сайта. Браузер запросит архив при первой проверке, форматировании или запуске</td></tr>
@@ -9270,7 +9271,7 @@ fun main() {
 <tr><td><code>--xz</code></td><td>Загрузчик и более компактный архив</td><td>Когда важен объём передачи. Декодирование выполняется в Worker</td></tr>
 </table>
 <p>Для раздельной поставки разместите оба файла в одной папке на HTTP(S)-сервере. Сначала обновляйте файл с хешем в имени, затем загрузчик. URL архива определяется относительно скрипта. При долговременном кэшировании старых страниц сохраняйте связанные с ними архивы. Варианты <code>--single</code> и <code>--xz</code> можно сочетать.</p>
-<p>Чтобы сделать копию книги без сети, положите <code>lang/docs/index.html</code> рядом с файлом из <code>offline</code>. Для работы ссылок на справочные Markdown-файлы скопируйте также нужные каталоги документации.</p>
+<p>Чтобы сделать копию книги без сети, положите <code>docs/index.html</code> рядом с файлом из <code>offline</code>. Для работы ссылок на справочные Markdown-файлы скопируйте также нужные каталоги документации.</p>
 <div class="ex" data-verb="run"><div class="code"><span class="tag">программа</span><pre class="k">import "std:fmt"
 
 fun main() {
@@ -9440,11 +9441,11 @@ export fun kontur_on_key(key: i32) -&gt; bool {
 </section>
 <section class="doc-section" id="section-portable-export">
 <h3 id="portable-export">Подготовка автономного инструмента</h3>
-<p>Стандартный экспорт берёт актуальный пакет из <code>lang/docs/kontur-web.js</code>. Если вы хотите выполнять экспорт на компьютере без репозитория, один раз создайте полный компилятор с вложенной копией пакета.</p>
-<div class="code"><pre>./lang/kontur self build --cc clang --with-web --check -o kontur-portable
+<p>Стандартный экспорт берёт актуальный пакет из <code>docs/kontur-web.js</code>. Если вы хотите выполнять экспорт на компьютере без репозитория, один раз создайте полный компилятор с вложенной копией пакета.</p>
+<div class="code"><pre>./kontur self build --cc clang --with-web --check -o kontur-portable
 ./kontur-portable self web -o browser</pre></div>
 <p>После переноса доступны все четыре варианта экспорта. Для <code>--xz</code> нужен кодировщик XZ, как для <code>kontur pack</code>. Декодер для браузера уже внутри пакета. Экспорт не запускает XCC и не загружает исходники. Пакет фиксируется в момент сборки. Флаги <code>--minimal</code> и <code>--with-web</code> предназначены для разных поставок.</p>
-<p>Разработчикам языка для обновления самого пакета служит <code class="wrap">./lang/kontur self web --refresh</code>. Команда собирает версию для wasm32 и обновляет файл в <code>lang/docs/</code>. Для пересборки нужны исходники, Git, Make, компилятор C, <code>llvm-ar</code> и закреплённая версия XCC. При первой настройке может потребоваться сеть. При наличии <code>wasm-opt</code> сборка дополнительно оптимизирует WebAssembly.</p><div class="group-mark" data-title="Справочник"></div>
+<p>Разработчикам языка для обновления самого пакета служит <code class="wrap">./kontur self web --refresh</code>. Команда собирает версию для wasm32 и обновляет файл в <code>docs/</code>. Для пересборки нужны исходники, Git, Make, компилятор C, <code>llvm-ar</code> и закреплённая версия XCC. При первой настройке может потребоваться сеть. При наличии <code>wasm-opt</code> сборка дополнительно оптимизирует WebAssembly.</p><div class="group-mark" data-title="Справочник"></div>
 
 </section>
 <section class="doc-section" id="section-handbook">

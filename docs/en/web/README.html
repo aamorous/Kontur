@@ -7,9 +7,9 @@
 <p>Kontur Web checks, formats and runs Kontur source inside a browser worker. The <a href="../../en.html">book</a> ships a self-contained compiler in <a href="https://github.com/aamorous/Kontur/blob/main/docs/kontur-web.js">docs/kontur-web.js</a>. You can copy that file next to your HTML page. The engine and Android SDK are excluded.</p>
 <h2 id="build-and-export">Build and export</h2>
 <p>To regenerate the compiler you need a native Kontur build, Git, make, llvm-ar, a WebAssembly C toolchain and the XCC dependencies. See the <a href="../../en.html#distribution">distribution chapter</a>. From the repository root, run</p>
-<pre><code class="language-sh">clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur self web --refresh
-./lang/kontur self web -o public
+<pre><code class="language-sh">clang -O2 -pthread kontur.c -lm -o kontur
+./kontur self web --refresh
+./kontur self web -o public
 </code></pre>
 <table>
 <thead>
@@ -92,6 +92,6 @@ fun main() {
 <p>While <code>waiting</code> is true, pass a printable ASCII code from 32 to 126 to <code>KonturWeb.sendKey(code)</code>. It returns true when the key is accepted. The worker processes keys in order, with at most 16 pending keystrokes. Waiting for input does not count toward the execution limit. Each callback has its own <code>limitMs</code>. Pass <code>buildMs</code> to give <code>main</code> a budget separate from compilation.</p>
 <p>The <a href="../../en.html#web-maze">WASD maze</a> keeps its state between frames and draws with <code>fmt</code>.</p>
 <h2 id="test">Test</h2>
-<p>Run <code>node lang/web/check.cjs</code> with Playwright and Chromium installed. Set <code>CHROMIUM</code> to override the executable path. You can pass additional export directories to test their bundles as well. See the <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/check.cjs">integration test</a>, <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/loader.js">loader</a> and <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/worker.js">worker</a>.</p>
+<p>Run <code>node source/web/check.cjs</code> with Playwright and Chromium installed. Set <code>CHROMIUM</code> to override the executable path. You can pass additional export directories to test their bundles as well. See the <a href="https://github.com/aamorous/Kontur/blob/main/source/web/check.cjs">integration test</a>, <a href="https://github.com/aamorous/Kontur/blob/main/source/web/loader.js">loader</a> and <a href="https://github.com/aamorous/Kontur/blob/main/source/web/worker.js">worker</a>.</p>
 <footer><a href="../../en.html#handbook">Back to the Kontur Book</a></footer>
 </main></body></html>

@@ -2,6 +2,9 @@
 
     @safe extern fun kc_driver_checks(verify, keep, audit: bool)
 
+    // The normalized build argv no longer contains the release shorthand.
+    build_release_requested: bool
+
     fun driver_backend(name: &string, inherited: bool) {
         if name == "llvm" || name == "liric" {
             cli_fatal("direct MIR to LLVM is disabled (llvm, liric, --jit). Use --backend c or omit --backend.")
@@ -113,6 +116,7 @@
         if profile == "release" && development {
             cli_fatal("build: release conflicts with --dev, --debug or sanitizers")
         }
+        build_release_requested = profile == "release"
         if target.len == 0 && (arch == "wasm" || arch == "wasm32") {
             build_word("--os")
             build_word("web")
@@ -173,6 +177,7 @@
             }
             cli_fatal("direct MIR to LLVM is disabled (llvm, liric, --jit). Use --backend c or omit --backend.")
         }
+        tinycc_active = tinycc_select(&command, verify || audit || build_release_requested)
         kc_driver_checks(verify, keep, audit)
         if command == "test" {
             kc_cli_environment(tc_native_text("KONTUR_BACKEND"), tc_native_text("c"))

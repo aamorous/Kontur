@@ -1,0 +1,24 @@
+/* Private embedded recorder symbols in a combined GL/Vulkan build. */
+#define kg_cpu_set_gl_loader kg_gl2_cpu_set_gl_loader
+#define kg_cpu_open kg_gl2_cpu_open
+#define kg_cpu_get_caps kg_gl2_cpu_get_caps
+#define kg_cpu_close kg_gl2_cpu_close
+#define kg_cpu_error kg_gl2_cpu_error
+#define kg_cpu_get_stats kg_gl2_cpu_get_stats
+#define kg_cpu_set_profiling kg_gl2_cpu_set_profiling
+#define kg_cpu_buffer kg_gl2_cpu_buffer
+#define kg_cpu_dynamic_buffer kg_gl2_cpu_dynamic_buffer
+#define kg_cpu_write_buffer kg_gl2_cpu_write_buffer
+#define kg_cpu_texture kg_gl2_cpu_texture
+#define kg_cpu_compressed_texture kg_gl2_cpu_compressed_texture
+#define kg_cpu_sampler kg_gl2_cpu_sampler
+#define kg_cpu_pipeline kg_gl2_cpu_pipeline
+#define kg_cpu_target kg_gl2_cpu_target
+#define kg_cpu_destroy kg_gl2_cpu_destroy
+#define kg_cpu_begin_frame kg_gl2_cpu_begin_frame
+#define kg_cpu_upload kg_gl2_cpu_upload
+#define kg_cpu_begin_pass kg_gl2_cpu_begin_pass
+#define kg_cpu_draw_command kg_gl2_cpu_draw_command
+#define kg_cpu_end_pass kg_gl2_cpu_end_pass
+#define kg_cpu_submit kg_gl2_cpu_submit
+#define kg_cpu_cancel_frame kg_gl2_cpu_cancel_frame

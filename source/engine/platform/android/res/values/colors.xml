@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The colour the engine clears the screen to (platform.odin): the window's
+     before the game's first frame, the splash screen's (values-v31). -->
+<resources>
+    <color name="game_clear">#0D0D14</color>
+</resources>

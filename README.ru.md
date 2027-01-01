@@ -112,17 +112,19 @@ fun main() {
 
 ## Первый запуск
 
-В Linux и macOS понадобятся Git и Clang.
+В Linux и macOS для начала достаточно Clang и [одного файла](https://raw.githubusercontent.com/aamorous/Kontur/main/kontur.c). Чтобы запустить примеры, клонируйте репозиторий.
 
 ```sh
 git clone https://github.com/aamorous/Kontur.git
 cd Kontur
-clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur --lang ru run examples/tasks.k
+clang -O2 -pthread kontur.c -lm -o kontur
+./kontur --lang ru run examples/tasks.k
 ```
 
-При первом запуске Контур соберёт рабочую версию компилятора и сохранит её в кеше. Пример напечатает `25`.
+При первом запуске Контур соберёт рабочую версию компилятора и сохранит её в кеше. Пример напечатает `25`. Оставьте `kontur.c` рядом с загрузочным компилятором.
+
+На Linux x86-64 команда `./kontur self build --minimal --with-tcc` соберёт [один файл со встроенным TinyCC](docs/install.ru.md#kontur-mini-со-встроенным-tinycc-для-linux-x86-64). На машине с файлами для разработки glibc запустите `./kontur-mini run examples/tasks.k`.
 
 Для сообщений на русском во всех следующих запусках задайте `KONTUR_LANG=ru`.
 
-[Устройство компилятора](docs/source.md) · [Главы на GitHub](docs/doc.md) · [Apache 2.0](LICENSE) · [Сторонние компоненты](third_party/)
+[Компилятор](source/compiler/) · [Стандартная библиотека](source/std/) · [Движок](source/engine/) · [Карта исходников](docs/source.md) · [Главы на GitHub](docs/doc.md) · [Apache 2.0](LICENSE) · [Сторонние компоненты](third_party/)

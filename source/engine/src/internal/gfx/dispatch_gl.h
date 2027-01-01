@@ -1,0 +1,25 @@
+/* Private symbol namespace for a combined native build. */
+#define kg_set_gl_loader kg_gl_set_gl_loader
+#define kg_open kg_gl_open
+#define kg_get_caps kg_gl_get_caps
+#define kg_close kg_gl_close
+#define kg_error kg_gl_error
+#define kg_get_stats kg_gl_get_stats
+#define kg_set_profiling kg_gl_set_profiling
+#define kg_buffer kg_gl_buffer
+#define kg_dynamic_buffer kg_gl_dynamic_buffer
+#define kg_write_buffer kg_gl_write_buffer
+#define kg_texture kg_gl_texture
+#define kg_texture_chunk kg_gl_texture_chunk
+#define kg_compressed_texture kg_gl_compressed_texture
+#define kg_sampler kg_gl_sampler
+#define kg_pipeline kg_gl_pipeline
+#define kg_target kg_gl_target
+#define kg_destroy kg_gl_destroy
+#define kg_begin_frame kg_gl_begin_frame
+#define kg_upload kg_gl_upload
+#define kg_begin_pass kg_gl_begin_pass
+#define kg_draw_command kg_gl_draw_command
+#define kg_end_pass kg_gl_end_pass
+#define kg_submit kg_gl_submit
+#define kg_cancel_frame kg_gl_cancel_frame

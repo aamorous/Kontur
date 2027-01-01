@@ -38,13 +38,13 @@ fun main() -> void or string {
 From the repository root, pack the examples directory and try a single file. Each output path after `-o` must be unused and its parent directory must exist.
 
 ```sh
-./lang/kontur pack examples -o examples.zip
-./lang/kontur unpack examples.zip -o restored
-./lang/kontur pack restored/hello.k -o hello.gz
-./lang/kontur unpack hello.gz -o hello.k --limit 1048576
-./lang/kontur run hello.k
-./lang/kontur pack hello.k -o hello.xz
-./lang/kontur unpack hello.xz -o copy.k
+./kontur pack examples -o examples.zip
+./kontur unpack examples.zip -o restored
+./kontur pack restored/hello.k -o hello.gz
+./kontur unpack hello.gz -o hello.k --limit 1048576
+./kontur run hello.k
+./kontur pack hello.k -o hello.xz
+./kontur unpack hello.xz -o copy.k
 ```
 
 ZIP entries use paths relative to the input directory. The commands refuse to overwrite files, follow archive links or extract paths containing `..`. ZIP extraction first creates a temporary directory. The requested destination appears only after all checks pass.

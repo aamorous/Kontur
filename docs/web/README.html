@@ -3,9 +3,9 @@
 <details><summary>На этой странице</summary><ul><li><a href="#выбор-поставки">Выбор поставки</a></li><li><a href="#проверка-и-запуск">Проверка и запуск</a></li><li><a href="#ввод-во-время-работы">Ввод во время работы</a></li></ul></details>
 <p>Браузерный компилятор проверяет, форматирует и запускает исходный код Контура. В <a href="../index.html">книге</a> он обслуживает редакторы примеров. Чтобы встроить его в свою страницу, достаточно экспортировать файлы из полной версии CLI. Команда не включает движок или Android SDK в пакет.</p>
 <h2 id="выбор-поставки">Выбор поставки</h2>
-<pre class="sh"><code>cc -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur self web --refresh
-./lang/kontur self web -o public</code></pre>
+<pre class="sh"><code>cc -O2 -pthread kontur.c -lm -o kontur
+./kontur self web --refresh
+./kontur self web -o public</code></pre>
 <p>Поместите HTML рядом с файлами из <code>public</code> и подключите <code>&lt;script src="kontur-web.js"&gt;&lt;/script&gt;</code> как обычный скрипт. Скрипт публикует <code>window.KonturWeb</code>. При первом вызове он запрашивает <code>kontur-web-&lt;хеш&gt;.bin</code> относительно своего адреса. Публикуйте оба файла вместе. Отдавайте <code>.bin</code> как <code>application/octet-stream</code>. Его содержимое уже сжато, поэтому не назначайте ему вручную заголовок <code>Content-Encoding: gzip</code>. При смене версии сохраните старый <code>.bin</code>, пока клиенты могут получать прежний загрузчик из кеша.</p>
 <table>
 <thead>
@@ -33,7 +33,7 @@
 </tr>
 </tbody>
 </table>
-<p>Для экспорта <code>--xz</code> нужен тот же кодировщик, что и для <code>kontur pack</code>. Декодер WebAssembly собирается один раз при <code>kontur self web --refresh</code>. Он хранится в служебной строке <code>lang/docs/kontur-web.js</code>. Экспорт удаляет эту строку во всех вариантах и добавляет декодер только в загрузчик XZ.</p>
+<p>Для экспорта <code>--xz</code> нужен тот же кодировщик, что и для <code>kontur pack</code>. Декодер WebAssembly собирается один раз при <code>kontur self web --refresh</code>. Он хранится в служебной строке <code>docs/kontur-web.js</code>. Экспорт удаляет эту строку во всех вариантах и добавляет декодер только в загрузчик XZ.</p>
 <p>Для gzip браузеру нужен <code>DecompressionStream</code>. Для всех вариантов нужны WebAssembly и Web Worker. Если на сайте включена Content Security Policy, проверьте разрешения на WebAssembly, собственные скрипты, запрос архива и создание Worker из <code>blob:</code>. Запускайте чужой код на отдельном источнике без доступа к пользовательским данным.</p>
 <h2 id="проверка-и-запуск">Проверка и запуск</h2>
 <p>Попробуйте передать содержимое следующего файла в редактор.</p>
@@ -105,5 +105,5 @@ ASCII-символа от 32 до 126 через <code>KonturWeb.sendKey(code)</
 <p><a href="../ru.html#web-maze">Лабиринт с WASD</a> показывает, как
 сохранить позицию между нажатиями и рисовать кадры через обычный
 <code>fmt</code>.</p>
-<p>Смотрите <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/check.cjs">интеграционный тест</a>, <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/loader.js">загрузчик</a> и <a href="https://github.com/aamorous/Kontur/blob/main/lang/web/worker.js">исполнение в Worker</a>. Для сборки пакета из исходников и переноса экспортёра на другой компьютер откройте <a href="../ru.html#distribution">главу о поставке</a>.</p>
+<p>Смотрите <a href="https://github.com/aamorous/Kontur/blob/main/source/web/check.cjs">интеграционный тест</a>, <a href="https://github.com/aamorous/Kontur/blob/main/source/web/loader.js">загрузчик</a> и <a href="https://github.com/aamorous/Kontur/blob/main/source/web/worker.js">исполнение в Worker</a>. Для сборки пакета из исходников и переноса экспортёра на другой компьютер откройте <a href="../ru.html#distribution">главу о поставке</a>.</p>
 </main></body></html>

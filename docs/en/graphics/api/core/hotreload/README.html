@@ -6,9 +6,9 @@
 <details><summary>On this page</summary><ul><li><a href="#try-it-on-linux">Try it on Linux</a></li><li><a href="#what-happens-when-you-save">What happens when you save</a></li><li><a href="#preserving-state">Preserving state</a></li><li><a href="#module-lifetime">Module lifetime</a></li></ul></details>
 <h2 id="try-it-on-linux">Try it on Linux</h2>
 <p>Use a full compiler and a project with an engine window loop. From the repository root, create a project and start it in watch mode.</p>
-<pre><code class="language-sh">clang -O2 -pthread lang/kontur.c -lm -o lang/kontur
-./lang/kontur init --engine cube
-./lang/kontur run cube --watch
+<pre><code class="language-sh">clang -O2 -pthread kontur.c -lm -o kontur
+./kontur init --engine cube
+./kontur run cube --watch
 </code></pre>
 <p>Change the body of an existing game script function and save it. A successful reload prints <code>hotreload: code replaced; state and graphics preserved</code>. Stop watching with Ctrl+C. To restart with the same build, keep the directory and command-line options.</p>
 <p>The engine handles reloads for scripts and <code>system.run</code> callbacks such as <code>init</code>, <code>update</code>, <code>draw</code>, <code>gui</code> and <code>final</code>. A normal change to a function body requires no extra import, registration or export.</p>

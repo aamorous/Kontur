@@ -5,7 +5,7 @@ when build.os != "web" {
 
     struct SelfBuild {
         source, output, work, unit, stage: int
-        debug, check, language_only, minimal, with_web: bool
+        debug, check, language_only, minimal, with_web, with_tcc: bool
     }
 
     fun self_foreign() -> bool =
@@ -21,6 +21,8 @@ when build.os != "web" {
                 plan.debug = true
             } else if arg == "--with-web" {
                 plan.with_web = true
+            } else if arg == "--with-tcc" {
+                plan.with_tcc = true
             } else if arg == "--minimal" {
                 plan.minimal = true
                 plan.language_only = true
@@ -31,7 +33,7 @@ when build.os != "web" {
                 i += 1
                 plan.output = kc_native_word(args, i)
             } else {
-                cli_fatal((kc_english() ? "kontur self build [--minimal | --with-web] [--check] [--debug] [-o program]" : "kontur self build [--minimal | --with-web] [--check] [--debug] [-o программа]"))
+                cli_fatal((kc_english() ? "kontur self build [--minimal [--with-tcc] | --with-web] [--check] [--debug] [-o program]" : "kontur self build [--minimal [--with-tcc] | --with-web] [--check] [--debug] [-o программа]"))
             }
             i += 1
         }
@@ -40,6 +42,9 @@ when build.os != "web" {
         }
         if self_foreign() {
             cli_fatal((kc_english() ? "kontur self build: select the host platform" : "kontur self build: укажите платформу текущей машины"))
+        }
+        if plan.with_tcc && (!plan.minimal || tc_text(13, 0) != "linux" || tc_text(14, 0) != "amd64") {
+            cli_fatal("kontur self build: --with-tcc requires --minimal on Linux x86-64")
         }
         if plan.output == 0 {
             plan.output = package_child(root, plan.minimal ? "kontur-mini" : "kontur")
@@ -58,10 +63,12 @@ when build.os != "web" {
         return plan
     }
 
-    // Only the full host has the archive encoder. A language-only host can
-    // still rebuild itself from a checkout, using the plain resource table.
+    // Asking a bootstrap executable to run "pack" would first build the
+    // entire hosted compiler, including the engine. Use the system XZ
+    // encoder when available for a direct TinyCC bootstrap.
     fun self_mini_header(plan: &SelfBuild) -> int {
-        if kc_self_language_only() {
+        direct := plan.with_tcc && (kc_self_bootstrap() || kc_self_language_only()) && kc_host_program(tc_native_text("xz"), false)
+        if !direct && kc_self_language_only() {
             return kc_self_files(plan.source)
         }
         library := self_library(plan.source, false)
@@ -71,7 +78,11 @@ when build.os != "web" {
         }
         file := tr_text(path)
         compressed := "{file}.xz"
-        host_run("kontur pack", {tr_text(kc_sh_fs(6, 0, 0)), "pack", file.clone(), "-o", compressed.clone()})
+        if direct {
+            host_run("xz", {"xz", "--threads=1", "--check=crc32", "-6", "--keep", "--", file.clone()})
+        } else {
+            host_run("kontur pack", {tr_text(kc_sh_fs(6, 0, 0)), "pack", file.clone(), "-o", compressed.clone()})
+        }
         packed := asset_bytes(tc_native_text(&compressed))
         if packed.len == 0 || packed.len >= library.len {
             return kc_self_files(plan.source)
@@ -105,7 +116,8 @@ when build.os != "web" {
     }
 
     fun self_build_stage(plan: &SelfBuild, code: int) -> bool {
-        cmd := kc_native_words(cc_driver())
+        cc := plan.with_tcc && cc_explicit() == 0 && cli_env("CC").len == 0 ? bootstrap_driver() : cc_driver()
+        cmd := kc_native_words(cc)
         defer kc_cli_release(cmd)
         if kc_native_word(cmd, -1) == 0 {
             return false
@@ -144,6 +156,12 @@ when build.os != "web" {
             web_embed(kc_path_parent(plan.source), plan.work)
             cli_word(cmd, "-DKONTUR_WEB_ARCHIVE")
         }
+        if plan.with_tcc {
+            if !self_tcc_prepare(plan.work, cc) {
+                return false
+            }
+            cli_words(cmd, "-DKONTUR_EMBED_TCC -Wl,-z,relro,-z,now,-z,noexecstack")
+        }
         cli_word(cmd, "-fwrapv")
         cli_word(cmd, "-fno-strict-aliasing")
         if kb_contains(&driver, "clang") {
@@ -161,6 +179,10 @@ when build.os != "web" {
         }
         kc_cli_push(cmd, plan.source)
         kc_cli_push(cmd, plan.unit)
+        if plan.with_tcc {
+            kc_cli_push(cmd, package_child(plan.work, "tinycc/libtcc.a"))
+            cli_word(cmd, "-ldl")
+        }
         cli_words(cmd, !plan.language_only && kc_sp_host_windows() ? "-lm -lbcrypt" : "-lm")
         cli_word(cmd, "-o")
         kc_cli_push(cmd, plan.stage)

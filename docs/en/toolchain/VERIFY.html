@@ -35,10 +35,10 @@ fun main(args: list[string]) {
 }
 </code></pre>
 <p>On Linux with the target system headers and libraries installed, run</p>
-<pre><code class="language-sh">./lang/kontur verify main.k
-./lang/kontur verify main.k minimum
-./lang/kontur compare main.k minimum --no-inline
-./lang/kontur build main.k -o minimum
+<pre><code class="language-sh">./kontur verify main.k
+./kontur verify main.k minimum
+./kontur compare main.k minimum --no-inline
+./kontur build main.k -o minimum
 </code></pre>
 <p><code>verify</code> checks all marked functions. With a function name it can also compare the implementations of an unannotated function. <code>compare</code> lets you inspect the representations side by side. To see a counterexample, change the first <code>&lt;=</code> to <code>&lt;</code> in <code>minimum</code>. The smaller argument can equal the result.</p>
 <h2 id="what-each-command-checks">What each command checks</h2>
